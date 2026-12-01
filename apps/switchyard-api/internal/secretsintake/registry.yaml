@@ -2040,6 +2040,25 @@ targets:
     keys:
       - dhanam_karafiel_signing_secret
 
+  # Karafiel PAC test-mode key (2026-12-01). The invoicing provider uses one
+  # address for live and test; the key alone decides. This is the organisation's
+  # TEST-mode key, used only by Karafiel's out-of-cluster test-stamp probe
+  # (karafiel docs/runbooks/pac-test-stamp.md), which reads it on standard input
+  # and refuses to run with anything but a test-mode key. Operator-supplied,
+  # never generated: the provider issues it. Deliberately NOT projected by any
+  # ExternalSecret, so no pod ever holds it; the intake write is a merge, so it
+  # lands beside the other secret/karafiel properties without touching them.
+  # The live key (pac_api_key) is NOT an intake target and stays that way.
+  karafiel/pac-test-key:
+    label: Karafiel PAC test-mode key
+    description: Test-mode key of the invoicing provider, read only by Karafiel's out-of-cluster test-stamp probe. Operator-supplied through the masked prompt; cannot issue a real invoice; not mounted in any pod.
+    vault_path: secret/karafiel
+    namespace: karafiel
+    keys:
+      - pac_api_key_test
+    generate:
+      disabled: true
+
   # Karafiel → Dhanam cost events (2026-11-05, RFC 0050 Phase 1). The pair of
   # ecosystem-oidc platform karafiel-dhanam-cost-events (audience dhanam-api,
   # scope dhanam-cost-events:write, org-bound to madfam-ecosystem), written

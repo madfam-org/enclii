@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 160)
+	assert.Len(t, reg, 161)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 160)
+	require.Len(t, list, 161)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -114,6 +114,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"karafiel/dhanam-scheduled-payments-client",
 		"karafiel/dhanam-webhook-secret",
 		"karafiel/hcm-signing-bindings",
+		"karafiel/pac-test-key",
 		"karafiel/web-oidc-janua",
 		"lexidrop/oidc-janua",
 		"lexidrop/selva-inference",
@@ -1225,6 +1226,7 @@ func TestKarafielDhanamCostEventsClientTarget(t *testing.T) {
 		"karafiel/dhanam-scheduled-payments-client",
 		"karafiel/dhanam-webhook-secret",
 		"karafiel/hcm-signing-bindings",
+		"karafiel/pac-test-key",
 		"karafiel/web-oidc-janua",
 	}, onKarafiel)
 	for _, name := range onKarafiel {
