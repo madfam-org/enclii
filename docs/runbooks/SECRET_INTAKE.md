@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-11-22
+**Last Updated:** 2026-12-01
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -46,6 +46,10 @@ require separate live provisioning and readiness receipts.
 > lead-intake section adds a shared group id, target ids, key NAMES, Vault
 > paths and Kubernetes object names only. The value is minted inside
 > Switchyard and appears nowhere.
+
+> **Boundary checkpoint (2026-12-01, platform on-call):** The Karafiel PAC
+> test-mode key section adds a target id, a key NAME and a Vault path only. The
+> value is typed at the masked prompt and appears nowhere here.
 
 Operators supply production credentials through Enclii without pasting values into
 agent chat or git. Switchyard merges keys into Vault once; agents poll `intake_id`
@@ -93,6 +97,7 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `dhanam/banxico` | `secret/dhanam` | `banxico_api_token` (ExternalSecret `dhanam-secrets-extended`) |
 | `dhanam/karafiel-callback-secret` | `secret/dhanam` | `karafiel_dhanam_signing_secret` (generated; see [Dhanam ↔ Karafiel webhook keys](#dhanam--karafiel-webhook-keys-2026-10-14)) |
 | `karafiel/dhanam-webhook-secret` | `secret/karafiel` | `dhanam_karafiel_signing_secret` (generated; same section) |
+| `karafiel/pac-test-key` | `secret/karafiel` | `pac_api_key_test`: the invoicing provider's **test-mode** key, operator-supplied at the masked prompt, generation disabled, projected by no ExternalSecret (see [Karafiel PAC test-mode key](#karafiel-pac-test-mode-key-2026-12-01)) |
 | `dhanam/billing-webhook-secret` | `secret/dhanam` | `billing_webhook_secret` (generated; see [Remediation wave](#remediation-wave-phynd-crm-edge-crawler-caller-keys-dhanam-metering-key-2026-11-09)) |
 | `dhanam/referral-webhook-secret` | `secret/dhanam/referral` | `referral_webhook_secret` (generated; same section) |
 | `madfam-crawler/api-key-<caller>` | `secret/madfam-crawler` | `api_key_<caller>` for forgesight, fortuna, tulana, rondelio, avala, tezca (generated; same section) |
@@ -1538,3 +1543,26 @@ listed both in `values` and `generate`).
 - [Vault Operations](./VAULT_OPERATIONS.md)
 - [CLI: secrets intake](../cli/commands/secrets.md#enclii-secrets-intake)
 - Private bridge gaps: `internal-devops/runbooks/2026-06-15-vault-bridge-gaps.md`
+
+## Karafiel PAC test-mode key (2026-12-01)
+
+Target `karafiel/pac-test-key` writes one property, `pac_api_key_test`, into
+`secret/karafiel`. It is the invoicing provider's **test-mode** key: the
+provider uses one address for live and test, and the key alone decides, so a
+test-mode key cannot issue a real invoice.
+
+- **Supplied, never generated.** The provider issues the key; `--generate` is
+  refused for this target.
+- **Not projected.** No ExternalSecret reads this property, so no pod holds it.
+  The only reader is Karafiel's out-of-cluster test-stamp probe (karafiel
+  `docs/runbooks/pac-test-stamp.md`), which takes the key on standard input and
+  refuses to run with anything but a test-mode key.
+- **The live key is not an intake target** and this entry must not be copied to
+  make it one (pinned by `TestKarafielPacTestKeyTarget`).
+
+```bash
+enclii secrets intake submit karafiel/pac-test-key --reason "PAC test-mode key for the test-stamp probe"
+```
+
+The command asks for the value at a masked prompt. The intake write is a merge:
+the other `secret/karafiel` properties are untouched.
