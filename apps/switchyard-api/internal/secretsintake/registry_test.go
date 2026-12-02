@@ -170,6 +170,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"symbiosis-hcm/signing-bindings",
 		"synthetics/dhanam-staging-checkout",
 		"telemetry-gate/runtime",
+		"telemetry-umami/runtime",
 		"telesia/oidc-janua",
 		"telesia/runtime",
 		"telesia/web-session",
