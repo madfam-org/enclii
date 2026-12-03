@@ -419,6 +419,16 @@ export function forbiddenMessage(body: unknown): string {
 }
 
 /**
+ * True when an error thrown by apiRequest is the API refusing a platform
+ * operation (/v1/ops, /v1/providers, /v1/admin require the server-resolved
+ * platform_admin rank). The UI cannot know the rank in advance — it is not a
+ * role string the token carries — so the API's refusal is the signal.
+ */
+export function isPlatformRankRefusal(err: unknown): boolean {
+  return err instanceof Error && err.message.includes("platform_admin");
+}
+
+/**
  * GET request helper
  */
 export async function apiGet<T = unknown>(endpoint: string): Promise<T> {
