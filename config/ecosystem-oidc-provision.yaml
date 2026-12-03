@@ -2378,6 +2378,42 @@ platforms:
         - refresh_token
 
   # ---------------------------------------------------------------------------
+  # crea-portal — portal del equipo de Crea Tu Mundo (portal.creatumundo.mx), la
+  # puerta única que sólo enlaza a MAP, ERP, simulador y las apps de Dirección.
+  # CONFIDENTIAL code client: the Node server runs authorization_code + PKCE (S256)
+  # and exchanges the code through the in-cluster janua-api Service. Like crea-sim,
+  # it is bound to CTM/`crea` at provision time, not here (first-party SSO profiles
+  # carry no organization_id): `--organization-id e6cbd51d-8329-4c4e-8c74-aba643ab4575`.
+  # Janua then refuses the exchange (403) for anyone who is not an active member, and
+  # the portal also checks the signed `orgs` claim (same rule as crea-sim). No
+  # refresh_token, no offline_access: the portal keeps no Janua tokens, only an 8 h
+  # sealed session cookie. madfam:silent_auth is reserved: provisioning needs the
+  # Janua platform-admin session (`--profile admin`, intake via `--intake-profile default`).
+  # Not pinned with a client_id: the first provision run creates it; pin it after.
+  # ---------------------------------------------------------------------------
+  crea-portal:
+    intake_target: crea-portal/ui-oidc
+    intake_key_map:
+      crea_portal_janua_client_id: client_id
+      crea_portal_janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: crea-portal
+      client_key: crea-portal  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: crea-portal
+      description: Portal del equipo de Crea Tu Mundo (portal.creatumundo.mx) — confidential authorization-code + PKCE login, org-bound to CTM/crea at provision; links only, no role grant
+      is_confidential: true
+      website_url: https://portal.creatumundo.mx
+      redirect_uris:
+        - https://portal.creatumundo.mx/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
   # Symbiosis-HCM browser consoles (hcm-admin.madfam.io, hcm-app.madfam.io).
   # PUBLIC browser PKCE login, copied byte for byte from symbiosis-hcm's
   # janua.client.yaml, which pins this id. No intake target, no silent SSO.
