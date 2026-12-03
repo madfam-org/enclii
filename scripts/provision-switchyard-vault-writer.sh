@@ -688,6 +688,17 @@ path "secret/data/janua-staging" {
 path "secret/metadata/janua-staging" {
   capabilities = ["read", "list"]
 }
+# crea-portal — added 2026-12-03 with intake targets crea-portal/ui-oidc and
+# crea-portal/session (both in secret/crea-portal). Exact path only, no child
+# wildcard. Merged in git is not applied in Vault: re-apply this policy
+# (ASSERT_PATH=crea-portal scripts/apply-switchyard-vault-policy-remote.sh)
+# before the first provision run, or it rotates the Janua secret and then 403s.
+path "secret/data/crea-portal" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/crea-portal" {
+  capabilities = ["read", "list"]
+}
 EOF
 
 log "Writing Vault policy ${POLICY_NAME}..."
