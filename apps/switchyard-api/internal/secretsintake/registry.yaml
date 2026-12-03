@@ -1799,6 +1799,29 @@ targets:
     generate:
       disabled: true
 
+  # crea-portal (2026-12-03): portal del equipo de Crea Tu Mundo. Both keys land in
+  # secret/crea-portal, read by the `crea-portal` ExternalSecret (namespace crea-portal):
+  #   ui-oidc  <- `enclii --profile admin secrets provision oidc --platform crea-portal --organization-id e6cbd51d-8329-4c4e-8c74-aba643ab4575 --intake-profile default`
+  #   session  <- `enclii secrets intake submit crea-portal/session --generate crea_portal_session_key`
+  crea-portal/ui-oidc:
+    label: Crea Tu Mundo portal Janua OAuth client
+    description: Confidential org-bound login client of portal.creatumundo.mx, filed by `enclii secrets provision oidc --platform crea-portal`. Values never stored in source.
+    vault_path: secret/crea-portal
+    namespace: crea-portal
+    external_secret: crea-portal  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - crea_portal_janua_client_id
+      - crea_portal_janua_client_secret
+
+  crea-portal/session:
+    label: Crea Tu Mundo portal session sealing key
+    description: Seals the portal session cookie (AES-256-GCM via HKDF). Mint server-side with --generate crea_portal_session_key (never returned); rotating it signs every person out of the portal only.
+    vault_path: secret/crea-portal
+    namespace: crea-portal
+    external_secret: crea-portal  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - crea_portal_session_key
+
   # Isolated training/staging custody: values never stored in source.
   crea-sim/ui-oidc:
     label: Training UI human OAuth client
