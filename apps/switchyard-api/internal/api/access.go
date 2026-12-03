@@ -243,6 +243,10 @@ func (h *Handler) callerTenantIDs(c *gin.Context) []uuid.UUID {
 //  6. The platform rank read from the database, last, so an unresolved rank
 //     costs a query only on the path that would otherwise refuse.
 //
+// A caller that passes through 4 or 5 is then held to its role ON THIS
+// PROJECT (grant or team role) against what the route requires — see
+// checkProjectRole in access_project_role.go. Paths 1–3 and 6 are not.
+//
 // The refusal is 404, not 403. That is this repository's existing convention
 // for a resource the caller may not see — enforceActingTeamForProject
 // (internal/api/services_handlers.go) and every loadXWithAccess helper already
@@ -298,12 +302,16 @@ func (h *Handler) enforceUserProjectAccess(c *gin.Context, projectID uuid.UUID) 
 		respondAppError(c, apperrors.ErrInternal.WithError(err))
 		return false
 	}
+	// Reach established by a grant or by the tenant comparison: the caller
+	// may see the project, and its role THERE now decides what it may do
+	// (access_project_role.go). The platform-rank paths above and below are
+	// not subject to the project role in this change.
 	if hasAccess {
-		return true
+		return h.checkProjectRole(c, projectID)
 	}
 
 	if h.callerReachesProjectTenant(c, userID, projectID) {
-		return true
+		return h.checkProjectRole(c, projectID)
 	}
 
 	if h.callerIsPlatformAdmin(c) {

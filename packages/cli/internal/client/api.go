@@ -124,6 +124,10 @@ func (c *APIClient) handleResponse(resp *http.Response, result interface{}) erro
 	}
 
 	if resp.StatusCode >= 400 {
+		if msg, ok := structuredErrorMessage(body); ok {
+			return APIError{StatusCode: resp.StatusCode, Message: msg}
+		}
+
 		var apiErr struct {
 			Error string `json:"error"`
 		}
@@ -150,6 +154,24 @@ func (c *APIClient) handleResponse(resp *http.Response, result interface{}) erro
 	return nil
 }
 
+// structuredErrorMessage reads the API's structured error shape,
+// {"error":{"code":"...","message":"..."}}, which the older flat decoder
+// above could not, so such a refusal used to surface as raw JSON. For a
+// per-project role refusal (PROJECT_ROLE_REQUIRED) the message names the role
+// needed and the project.
+func structuredErrorMessage(body []byte) (string, bool) {
+	var structured struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &structured); err != nil || structured.Error.Message == "" {
+		return "", false
+	}
+	return structured.Error.Message, true
+}
+
 // GetRaw performs a GET and returns the response body on success.
 func (c *APIClient) GetRaw(ctx context.Context, path string) ([]byte, error) {
 	resp, err := c.makeRequest(ctx, http.MethodGet, path, nil)
@@ -162,6 +184,9 @@ func (c *APIClient) GetRaw(ctx context.Context, path string) ([]byte, error) {
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
+		if msg, ok := structuredErrorMessage(body); ok {
+			return nil, APIError{StatusCode: resp.StatusCode, Message: msg}
+		}
 		var apiErr struct {
 			Error   string `json:"error"`
 			Message string `json:"message"`
@@ -190,6 +215,9 @@ func (c *APIClient) PostRaw(ctx context.Context, path string, body io.Reader) ([
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
+		if msg, ok := structuredErrorMessage(respBody); ok {
+			return nil, APIError{StatusCode: resp.StatusCode, Message: msg}
+		}
 		var apiErr struct {
 			Error   string `json:"error"`
 			Message string `json:"message"`

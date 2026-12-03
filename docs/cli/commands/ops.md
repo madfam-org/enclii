@@ -8,6 +8,10 @@ description: Audited MADFAM operator workflows for Kubernetes, Argo, jobs, stora
 `enclii ops` is the contract-first replacement layer for routine direct
 `kubectl`, Argo, Longhorn, ExternalSecrets, Kyverno, CronJob, and ARC operations.
 
+**Who:** every command here, dry runs and reads included, requires the
+server-resolved `platform_admin` rank (ADR-003); the global `admin` role is not
+enough. See [Per-project roles](../../architecture/PROJECT_ROLES.md#platform-rank-on-ops-and-providers).
+
 Mutating commands are dry-run by default. Use `--apply --reason "..."` only
 when the corresponding server-side adapter is wired and the audit reason is
 clear.

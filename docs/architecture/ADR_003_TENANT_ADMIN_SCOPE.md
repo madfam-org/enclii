@@ -176,6 +176,15 @@ project slug, belongs to the tenant that owns it, and stays on the
 tenant-scoped guard. The per-route table is in
 [the rollout runbook](../runbooks/TENANT_SCOPE_ENFORCEMENT_ROLLOUT.md).
 
+### What a caller may do once it reaches a project
+
+This ADR decides reach. What a caller may then do on the project — its
+`project_access` role and its role in the owning team, which the guard did not
+read — is [Per-project roles](PROJECT_ROLES.md). The same change put every
+`/v1/ops/*` and `/v1/providers/*` route behind the platform rank (they were on
+the `admin` role, i.e. `tenant_admin`), and gave the reconcile route above a
+project `admin` requirement.
+
 ### Production rollout
 
 **Production is in stage 3 (enforcing) since 2026-10-18.** Stage 2 (#798,

@@ -15,22 +15,22 @@ func (h *Handler) registerManagedDataRoutes(protected *gin.RouterGroup) {
 	// Managed-DB plan catalog (P3.1 Sprint 1)
 	protected.GET("/addons/plans", h.ListManagedDBPlans)
 	// Project-specific addon operations
-	protected.POST("/projects/:slug/addons", h.auth.RequireRole(string(types.RoleDeveloper)), h.CreateAddon)
+	protected.POST("/projects/:slug/addons", h.requireRole(types.RoleDeveloper), h.CreateAddon)
 	protected.GET("/projects/:slug/addons", h.ListAddons)
 	protected.GET("/addons/:id", h.GetAddon)
 	protected.GET("/addons/:id/credentials", h.GetAddonCredentials)
 	protected.GET("/addons/:id/events", h.GetAddonEvents) // P3.1 Sprint 1: lifecycle ledger
 	protected.POST("/addons/:id/refresh", h.RefreshAddonStatus)
-	protected.DELETE("/addons/:id", h.auth.RequireRole(string(types.RoleAdmin)), h.DeleteAddon)
-	protected.POST("/addons/:id/bindings", h.auth.RequireRole(string(types.RoleDeveloper)), h.CreateAddonBinding)
-	protected.DELETE("/addons/:id/bindings/:service_id", h.auth.RequireRole(string(types.RoleDeveloper)), h.DeleteAddonBinding)
+	protected.DELETE("/addons/:id", h.requireRole(types.RoleAdmin), h.DeleteAddon)
+	protected.POST("/addons/:id/bindings", h.requireRole(types.RoleDeveloper), h.CreateAddonBinding)
+	protected.DELETE("/addons/:id/bindings/:service_id", h.requireRole(types.RoleDeveloper), h.DeleteAddonBinding)
 
 	// Data API (auto-generated REST over managed Postgres, PostgREST).
 	// See docs/architecture/data-api-postgrest.md.
 	protected.GET("/addons/:id/data-api", h.GetDataAPI)
-	protected.POST("/addons/:id/data-api", h.auth.RequireRole(string(types.RoleDeveloper)), h.EnableDataAPI)
-	protected.DELETE("/addons/:id/data-api", h.auth.RequireRole(string(types.RoleAdmin)), h.DisableDataAPI)
-	protected.POST("/addons/:id/data-api/token", h.auth.RequireRole(string(types.RoleDeveloper)), h.MintDataAPIToken)
+	protected.POST("/addons/:id/data-api", h.requireRole(types.RoleDeveloper), h.EnableDataAPI)
+	protected.DELETE("/addons/:id/data-api", h.requireRole(types.RoleAdmin), h.DisableDataAPI)
+	protected.POST("/addons/:id/data-api/token", h.requireRole(types.RoleDeveloper), h.MintDataAPIToken)
 	protected.GET("/services/:id/bindings", h.GetServiceBindings)
 
 	// Realtime DB change subscriptions (parity gap C2). The WS stream
@@ -41,9 +41,9 @@ func (h *Handler) registerManagedDataRoutes(protected *gin.RouterGroup) {
 	// the mutating enable/disable, matching the other addon mutations.
 	// See docs/architecture/ADR_002_REALTIME_DB_SUBSCRIPTIONS.md.
 	protected.GET("/projects/:slug/addons/:id/realtime", h.RequireProjectAccessBySlug(), h.StreamAddonRealtime)
-	protected.POST("/addons/:id/realtime/tables", h.auth.RequireRole(string(types.RoleDeveloper)), h.EnableAddonRealtimeTable)
+	protected.POST("/addons/:id/realtime/tables", h.requireRole(types.RoleDeveloper), h.EnableAddonRealtimeTable)
 	protected.GET("/addons/:id/realtime/tables", h.ListAddonRealtimeTables)
-	protected.DELETE("/addons/:id/realtime/tables/:schema/:table", h.auth.RequireRole(string(types.RoleDeveloper)), h.DisableAddonRealtimeTable)
+	protected.DELETE("/addons/:id/realtime/tables/:schema/:table", h.requireRole(types.RoleDeveloper), h.DisableAddonRealtimeTable)
 
 	h.registerStorageRoutes(protected)
 }

@@ -355,9 +355,8 @@ export async function apiRequest<T = unknown>(
     }
 
     if (response.status === 403) {
-      throw new Error(
-        "Access denied. You do not have permission to perform this action.",
-      );
+      const body = await response.json().catch(() => ({}));
+      throw new Error(forbiddenMessage(body));
     }
 
     if (!response.ok) {
@@ -392,6 +391,31 @@ export async function apiRequest<T = unknown>(
       externalSignal.removeEventListener("abort", onExternalAbort);
     }
   }
+}
+
+/**
+ * Explains a 403 from the API. A per-project role refusal
+ * (PROJECT_ROLE_REQUIRED) carries the API's own sentence: which role the
+ * action needs, on which project, and the caller's role there. Platform
+ * operations (/v1/ops, /v1/providers, /v1/admin) name the platform_admin
+ * rank. Anything else keeps the generic message.
+ */
+export function forbiddenMessage(body: unknown): string {
+  const generic =
+    "Access denied. You do not have permission to perform this action.";
+  if (!body || typeof body !== "object") return generic;
+  const error = (body as { error?: unknown }).error;
+  if (error && typeof error === "object") {
+    const { code, message } = error as { code?: unknown; message?: unknown };
+    if (code === "PROJECT_ROLE_REQUIRED" && typeof message === "string" && message) {
+      return `${message} A project admin, or an admin of the team that owns the project, can change your role.`;
+    }
+  }
+  const flat = (body as { message?: unknown }).message;
+  if (typeof flat === "string" && flat.includes("platform_admin")) {
+    return "Access denied. This operation is limited to platform operators (platform_admin rank).";
+  }
+  return generic;
 }
 
 /**

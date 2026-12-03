@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -271,7 +272,11 @@ func TestIsPlatformRankPath_ADR003(t *testing.T) {
 		{"/v1/secrets/intake/targets", true},
 		{"/v1/secrets/intake/abc123", true},
 		{"/v1/ops/pods/restart", true},
-		{"/v1/ops/pods/diagnose", false},
+		{"/v1/ops/pods/diagnose", true},
+		{"/v1/ops/capabilities", true},
+		{"/v1/providers/cloudflare/dns-apply", true},
+		{"/v1/providers/porkbun/nameservers-apply", true},
+		{"/v1/providersx", false},
 		{"/v1/admin/projects/acme/reconcile-services", false},
 		{"/v1/projects/acme", false},
 		{"/v1/services/abc/exec", false},
@@ -293,5 +298,43 @@ func TestForbiddenReason_NamesTheRankNotARole(t *testing.T) {
 	tenant := forbiddenReason("/v1/projects/acme")
 	if strings.Contains(tenant, "platform_admin") {
 		t.Errorf("a tenant-scoped 403 must not be explained as a rank problem, got: %s", tenant)
+	}
+}
+
+// TestAPIRequest_ProjectRoleRefusalNamesRoleAndProject: a per-project role
+// refusal is explained with the API's own sentence (role needed, project,
+// the caller's role there), not as a generic or platform-rank 403.
+func TestAPIRequest_ProjectRoleRefusalNamesRoleAndProject(t *testing.T) {
+	body := []byte(`{"error":{"code":"PROJECT_ROLE_REQUIRED","message":"This action needs the \"admin\" role on project \"example\"; your role there is \"developer\".","details":{"project":"example","required_role":"admin","project_role":"developer"}}}`)
+	msg, ok := projectRoleRefusal(body)
+	if !ok {
+		t.Fatal("PROJECT_ROLE_REQUIRED body must be recognised")
+	}
+	for _, want := range []string{`"admin"`, `"example"`, `"developer"`, "project admin"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message %q lacks %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "platform_admin") {
+		t.Errorf("a project-role refusal is not a rank problem: %s", msg)
+	}
+	if _, ok := projectRoleRefusal([]byte(`{"error":"Forbidden"}`)); ok {
+		t.Error("a flat error body is not a project-role refusal")
+	}
+}
+
+// TestAPIRequest_403ProjectRoleSurfacesServerMessage drives apiRequest
+// against a server that refuses on the project role.
+func TestAPIRequest_403ProjectRoleSurfacesServerMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"PROJECT_ROLE_REQUIRED","message":"This action needs the \"developer\" role on project \"example\"; your role there is \"viewer\".","details":{"project":"example","required_role":"developer","project_role":"viewer"}}}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{APIEndpoint: srv.URL, APIToken: "test-token"}
+	err := apiRequest(context.Background(), cfg, "POST", "/v1/projects/example/environments", map[string]string{}, nil)
+	if err == nil || !strings.Contains(err.Error(), `needs the "developer" role on project "example"`) {
+		t.Fatalf("want the project-role sentence, got %v", err)
 	}
 }

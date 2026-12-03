@@ -10,7 +10,7 @@ import (
 // Keep their order and route-specific middleware intact.
 func (h *Handler) registerProjectServiceRoutes(protected *gin.RouterGroup) {
 	// Projects
-	protected.POST("/projects", h.auth.RequireRole(string(types.RoleAdmin)), middleware.RequireTierForProject(h.repos), h.CreateProject)
+	protected.POST("/projects", h.requireRole(types.RoleAdmin), middleware.RequireTierForProject(h.repos), h.CreateProject)
 	protected.GET("/projects", h.ListProjects)
 	protected.GET("/projects/cards", h.ListProjectCards)
 	protected.GET("/project-processes/summary", h.GetProjectProcessSummaries)
@@ -18,34 +18,34 @@ func (h *Handler) registerProjectServiceRoutes(protected *gin.RouterGroup) {
 	protected.GET("/projects/:slug", h.GetProject)
 	protected.GET("/projects/:slug/processes", h.GetProjectProcesses)
 	protected.GET("/projects/:slug/processes/stream", h.StreamProjectProcesses)
-	protected.DELETE("/projects/:slug", h.auth.RequireRole(string(types.RoleAdmin)), h.DeleteProject)
+	protected.DELETE("/projects/:slug", h.requireRole(types.RoleAdmin), h.DeleteProject)
 	// Re-parent a project to a team (its tenant), or un-parent it.
 	// Admin-gated: reparenting changes which tenant owns the project.
-	protected.PUT("/projects/:slug/team", h.auth.RequireRole(string(types.RoleAdmin)), h.SetProjectTeam)
+	protected.PUT("/projects/:slug/team", h.requireRole(types.RoleAdmin), h.SetProjectTeam)
 
 	// CI Runner Configuration
 	protected.GET("/projects/:slug/ci-runner-config", h.GetCIRunnerConfig)
-	protected.PUT("/projects/:slug/ci-runner-config", h.auth.RequireRole(string(types.RoleDeveloper)), h.UpdateCIRunnerConfig)
+	protected.PUT("/projects/:slug/ci-runner-config", h.requireRole(types.RoleDeveloper), h.UpdateCIRunnerConfig)
 
 	// Environments
-	protected.POST("/projects/:slug/environments", h.auth.RequireRole(string(types.RoleDeveloper)), h.CreateEnvironment)
+	protected.POST("/projects/:slug/environments", h.requireRole(types.RoleDeveloper), h.CreateEnvironment)
 	protected.GET("/projects/:slug/environments", h.ListEnvironments)
 	protected.GET("/projects/:slug/registered-environments", h.ListRegisteredEnvironments)
 	protected.GET("/projects/:slug/environments/:env_name", h.GetEnvironment)
 
 	// Services
-	protected.POST("/projects/:slug/services", h.auth.RequireRole(string(types.RoleDeveloper)), middleware.RequireTierForService(h.repos), h.CreateService)
-	protected.POST("/projects/:slug/services/bulk", h.auth.RequireRole(string(types.RoleDeveloper)), h.BulkCreateServices)
+	protected.POST("/projects/:slug/services", h.requireRole(types.RoleDeveloper), middleware.RequireTierForService(h.repos), h.CreateService)
+	protected.POST("/projects/:slug/services/bulk", h.requireRole(types.RoleDeveloper), h.BulkCreateServices)
 	protected.GET("/projects/:slug/services", h.ListServices)
 	protected.GET("/services/:id", h.GetService)
 	protected.GET("/services/:id/settings", h.GetServiceSettings)
-	protected.PATCH("/services/:id", h.auth.RequireRole(string(types.RoleDeveloper)), h.UpdateService)
-	protected.DELETE("/services/:id", h.auth.RequireRole(string(types.RoleAdmin)), h.DeleteService)
+	protected.PATCH("/services/:id", h.requireRole(types.RoleDeveloper), h.UpdateService)
+	protected.DELETE("/services/:id", h.requireRole(types.RoleAdmin), h.DeleteService)
 
 	// Build & Deploy
-	protected.POST("/services/:id/build", h.auth.RequireRole(string(types.RoleDeveloper)), h.BuildService)
+	protected.POST("/services/:id/build", h.requireRole(types.RoleDeveloper), h.BuildService)
 	protected.GET("/services/:id/releases", h.ListReleases)
-	protected.POST("/services/:id/deploy", h.auth.RequireRole(string(types.RoleDeveloper)), middleware.RequireTierForDeploy(h.repos), h.DeployService)
+	protected.POST("/services/:id/deploy", h.requireRole(types.RoleDeveloper), middleware.RequireTierForDeploy(h.repos), h.DeployService)
 
 	// Status & Deployments
 	protected.GET("/services/:id/status", h.GetServiceStatus)
@@ -61,19 +61,19 @@ func (h *Handler) registerProjectServiceRoutes(protected *gin.RouterGroup) {
 	protected.GET("/deployments", h.ListAllDeployments)
 	protected.GET("/deployments/:id", h.GetDeployment)
 	protected.GET("/deployments/:id/logs", h.GetLogs)
-	protected.POST("/deployments/:id/rollback", h.auth.RequireRole(string(types.RoleDeveloper)), h.RollbackDeployment)
+	protected.POST("/deployments/:id/rollback", h.requireRole(types.RoleDeveloper), h.RollbackDeployment)
 	// Instant rollback via Service-selector flip (P0.5). Traffic flips in <30s
 	// for still-running targets, <90s for scale-back-up. Coexists with the
 	// deployments/:id/rollback endpoint above — ArgoCD path is the fallback.
-	protected.POST("/services/:id/rollback", h.auth.RequireRole(string(types.RoleDeveloper)), h.InstantRollback)
+	protected.POST("/services/:id/rollback", h.requireRole(types.RoleDeveloper), h.InstantRollback)
 
 	// Canary releases (P2.7). Replica-proportion traffic splitting with
 	// auto-promote after a validation window. See internal/reconciler/canary.go.
-	protected.POST("/services/:id/canary", h.auth.RequireRole(string(types.RoleDeveloper)), h.StartCanary)
+	protected.POST("/services/:id/canary", h.requireRole(types.RoleDeveloper), h.StartCanary)
 	protected.GET("/services/:id/canary", h.ListServiceCanaries)
 	protected.GET("/services/:id/canary/:rollout_id", h.GetCanary)
-	protected.POST("/services/:id/canary/:rollout_id/promote", h.auth.RequireRole(string(types.RoleDeveloper)), h.PromoteCanary)
-	protected.POST("/services/:id/canary/:rollout_id/rollback", h.auth.RequireRole(string(types.RoleDeveloper)), h.RollbackCanary)
+	protected.POST("/services/:id/canary/:rollout_id/promote", h.requireRole(types.RoleDeveloper), h.PromoteCanary)
+	protected.POST("/services/:id/canary/:rollout_id/rollback", h.requireRole(types.RoleDeveloper), h.RollbackCanary)
 
 	// Real-time Logs (WebSocket streaming)
 	protected.GET("/services/:id/logs/stream", h.StreamServiceLogsWS)

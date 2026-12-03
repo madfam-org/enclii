@@ -172,6 +172,29 @@ func (j *JWTManager) handleAPITokenAuth(c *gin.Context, tokenString string, isAd
 	c.Next()
 }
 
+// RoleSatisfies reports whether a caller holding the role string have passes
+// RequireRole(roles...). It is the whole decision RequireRole makes once the
+// role is present, extracted so that a caller composing RequireRole with a
+// second check (internal/api's project-role gate) can ask the same question
+// without running the rest of the handler chain.
+//
+// Role hierarchy: admin > developer > viewer. admin (and the legacy
+// superadmin) pass every requirement; developer passes viewer requirements.
+func RoleSatisfies(have string, roles ...string) bool {
+	for _, role := range roles {
+		if have == role {
+			return true
+		}
+		if have == "superadmin" || have == "admin" {
+			return true
+		}
+		if have == "developer" && role == "viewer" {
+			return true
+		}
+	}
+	return false
+}
+
 func (j *JWTManager) RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userRole, exists := c.Get("user_role")
@@ -188,29 +211,7 @@ func (j *JWTManager) RequireRole(roles ...string) gin.HandlerFunc {
 			return
 		}
 
-		// Check if user has required role with hierarchy support
-		// Role hierarchy: admin > developer > viewer
-		// admin can do anything developer or viewer can do
-		// developer can do anything viewer can do
-		hasRole := false
-		for _, role := range roles {
-			if roleStr == role {
-				hasRole = true
-				break
-			}
-			// Apply role hierarchy: superadmin and admin have all permissions
-			if roleStr == "superadmin" || roleStr == "admin" {
-				hasRole = true
-				break
-			}
-			// developer can do viewer tasks
-			if roleStr == "developer" && role == "viewer" {
-				hasRole = true
-				break
-			}
-		}
-
-		if !hasRole {
+		if !RoleSatisfies(roleStr, roles...) {
 			c.JSON(http.StatusForbidden, gin.H{
 				"error": fmt.Sprintf("Required role: %v, current role: %s", roles, roleStr),
 			})

@@ -59,6 +59,31 @@ func (r *TenantScopeRepository) TeamIDsForUser(ctx context.Context, userID uuid.
 	return out, rows.Err()
 }
 
+// TeamRolesForProject returns the principal's role(s) in the team that owns
+// the project — empty when the project has no team or the principal is not a
+// member. Same membership rule as TeamIDsForUser: a team_members row counts.
+func (r *TenantScopeRepository) TeamRolesForProject(ctx context.Context, userID, projectID uuid.UUID) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT tm.role FROM team_members tm
+		  JOIN projects p ON p.team_id = tm.team_id
+		 WHERE p.id = $1 AND tm.user_id = $2
+	`, projectID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		out = append(out, role)
+	}
+	return out, rows.Err()
+}
+
 // SetPlatformAdmins reconciles users.is_platform_admin against an explicit
 // allow-list of email addresses, in one statement, and reports how many rows
 // it granted and revoked.

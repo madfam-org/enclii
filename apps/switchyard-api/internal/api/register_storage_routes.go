@@ -19,10 +19,10 @@ import (
 // credential a running workload is holding.
 func (h *Handler) registerStorageRoutes(protected *gin.RouterGroup) {
 	protected.POST("/projects/:slug/storage/buckets",
-		h.auth.RequireRole(string(types.RoleDeveloper)), h.CreateStorageBucket)
+		h.requireRole(types.RoleDeveloper), h.CreateStorageBucket)
 	protected.GET("/projects/:slug/storage/buckets", h.ListStorageBuckets)
 	protected.DELETE("/projects/:slug/storage/buckets/:bucket",
-		h.auth.RequireRole(string(types.RoleAdmin)), h.DeleteStorageBucket)
+		h.requireRole(types.RoleAdmin), h.DeleteStorageBucket)
 
 	h.registerStorageObjectRoutes(protected)
 }
@@ -50,9 +50,9 @@ func (h *Handler) registerStorageObjectRoutes(protected *gin.RouterGroup) {
 	protected.GET(base+"/presign-download", h.PresignDownload)
 
 	protected.POST(base+"/presign-upload",
-		h.auth.RequireRole(string(types.RoleDeveloper)), h.PresignUpload)
+		h.requireRole(types.RoleDeveloper), h.PresignUpload)
 	protected.POST(base+"/upload",
-		h.auth.RequireRole(string(types.RoleDeveloper)), h.UploadObject)
+		h.requireRole(types.RoleDeveloper), h.UploadObject)
 	protected.DELETE(base,
-		h.auth.RequireRole(string(types.RoleDeveloper)), h.DeleteObject)
+		h.requireRole(types.RoleDeveloper), h.DeleteObject)
 }
