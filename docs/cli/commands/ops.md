@@ -29,6 +29,7 @@ encouraging direct `kubectl`.
 | `enclii ops apps tracking` | Declare Argo CD's annotation tracking default once in `argocd-cm` ([below](#argo-tracking-declaration)) |
 | `enclii ops apps staging-intent [read OPERATION_UUID]` | Plan, retain or read an inert Janua staging intent; never creates a service or activation authority ([below](#held-janua-staging-intent)) |
 | `enclii ops pods diagnose|logs` | Pod diagnosis and logs |
+| `enclii ops logging delivery` | Platform operator read of Fluent Bit delivery and buffer telemetry ([below](#ops-logging-delivery)) |
 | `enclii ops pods restart` | Audited rollout restart of a Deployment, StatefulSet or DaemonSet, or recreation of one controller-owned pod; in project namespaces, of one CloudNativePG instance pod ([below](#ops-pods-restart)) |
 | `enclii ops jobs list|trigger|suspend` | CronJob inspection, audited triggers and durable service-job holds; independent verified-target Jobs use the [closed API request](../../runbooks/ENCLII_VERIFIED_TARGET_JOBS.md) |
 | `enclii ops storage volumes|pvc|longhorn|repair-plan|settings-apply|prune-detached|storageclass-apply|r2-audit` | PVC/PV/Longhorn inspection, repair planning, CPU settings (O-5), orphan prune (O-4), StorageClass reconcile, R2 credential audit (incomplete, shared, or mismatched buckets) |
@@ -62,6 +63,7 @@ enclii ops policy cosign-enable --apply --reason "GA O-11 Cosign enforce"
 ./scripts/wave0-ga-ops.sh
 ./scripts/wave0-ga-ops.sh --apply --disk-prune --reason "GA Wave 0"
 enclii ops pods diagnose switchyard-api -n enclii --json
+enclii ops logging delivery --json
 enclii ops pods logs forgesight-pipeline-manual-abc123 -n forgesight --tail 500 --limit-bytes 524288 --json
 enclii ops pods restart pod/loki-0 -n logging
 enclii ops pods restart pod/loki-0 -n logging --expect-uid <reviewed-uid> --apply --reason "recreate loki-0 on the fixed revision"
@@ -76,6 +78,21 @@ enclii secrets vault-backfill enclii-secrets --namespace enclii --vault-path sec
 ./scripts/post-deploy-ga-adapters.sh
 ./scripts/wave1-ga-ops.sh --apply --backup-drill --reason "GA Wave 1"
 ```
+
+## Ops logging delivery
+
+`enclii ops logging delivery --json` reads a fixed Prometheus query through
+Switchyard and returns per-forwarder samples in `data.pods`. This command
+requires platform rank and accepts no target or custom query. The output omits
+network addresses and raw Prometheus labels.
+
+Compare the returned pods with `enclii ops pods diagnose fluent-bit -n logging
+--json`. Require a recent `scrapedAtUnix` value and `scrapeUp: 1` for every
+expected forwarder. Take two readings to check that processed records advance
+and drops or terminal retry failures stay flat. Verify continuity when a pod
+changes or a counter resets. `filesystemChunks` counts buffered chunks present
+on disk when the storage series is scraped. Missing samples, stale samples, and
+an empty result are insufficient evidence to replace a logging pod.
 
 For a named ExternalSecret, `projectionCounts` shows the live counts of
 `spec.data` and `spec.dataFrom`. Compare them with the rendered manifest when

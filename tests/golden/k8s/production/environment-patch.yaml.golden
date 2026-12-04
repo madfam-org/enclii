@@ -35,6 +35,8 @@ spec:
           value: "480"
         - name: ENCLII_LOG_LEVEL
           value: "warn"
+        - name: ENCLII_LOGGING_DELIVERY_PROMETHEUS_URL
+          value: "http://prometheus.monitoring.svc.cluster.local:9090"
         - name: ENCLII_RATE_LIMIT_REQUESTS_PER_MINUTE
           value: "10000"
         - name: ENCLII_DB_POOL_SIZE

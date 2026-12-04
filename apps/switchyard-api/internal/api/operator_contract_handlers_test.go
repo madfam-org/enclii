@@ -48,7 +48,7 @@ func TestOperatorCapabilitiesIncludeCoreSurfaces(t *testing.T) {
 
 func TestOperatorCapabilitiesAdvertiseReadAdapterStatus(t *testing.T) {
 	for _, capability := range opsCapabilities {
-		if capability.Name == "inventory" {
+		if capability.Name == "inventory" || capability.Name == "logging" {
 			require.Equal(t, "implemented", capability.Status)
 			continue
 		}
