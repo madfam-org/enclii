@@ -204,6 +204,17 @@ spec:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: monitoring
+  # Fluent Bit delivery counters are on a separate listener from Loki.
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: logging
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: fluent-bit
+    ports:
+    - protocol: TCP
+      port: 2020
   # Scrape targets in external-secrets
   - to:
     - namespaceSelector:
