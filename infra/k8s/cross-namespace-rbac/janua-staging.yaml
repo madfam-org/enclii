@@ -36,3 +36,36 @@ subjects:
   - kind: ServiceAccount
     name: switchyard-api
     namespace: enclii
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: switchyard-janua-appproject-reader
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: switchyard-api
+    app.kubernetes.io/component: inventory
+    enclii.dev/managed-by: platform
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["appprojects"]
+    resourceNames: ["janua-staging"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: switchyard-janua-appproject-reader
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: switchyard-api
+    app.kubernetes.io/component: inventory
+    enclii.dev/managed-by: platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: switchyard-janua-appproject-reader
+subjects:
+  - kind: ServiceAccount
+    name: switchyard-api
+    namespace: enclii

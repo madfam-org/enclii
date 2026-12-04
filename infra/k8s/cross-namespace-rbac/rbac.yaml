@@ -28,14 +28,15 @@ rules:
   - apiGroups: ["argoproj.io"]
     resources: ["applications"]
     verbs: ["get", "list", "watch", "create", "update", "patch"]
-  # Fixed Karafiel source-parent authority read.
+  # Fixed Karafiel source-parent and restricted-project authority reads.
+  # No list/watch or writes; the existing namespaced binding is reused.
   - apiGroups: ["argoproj.io"]
     resources: ["applicationsets"]
     resourceNames: ["project-applications"]
     verbs: ["get"]
   - apiGroups: ["argoproj.io"]
     resources: ["appprojects"]
-    resourceNames: ["karafiel-staging", "janua-staging"]
+    resourceNames: ["karafiel-staging"]
     verbs: ["get"]
 ---
 # RoleBinding: binds the ArgoCD Application manager role to switchyard-api
