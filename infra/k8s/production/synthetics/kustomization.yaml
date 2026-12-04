@@ -33,8 +33,8 @@ labels:
 # by internal-devops .github/workflows/journeys-image.yml (enclii build-publish:
 # GHCR push plus keyless cosign signature). That workflow records the same
 # digest in internal-devops tools/journeys/deploy/kustomization.yaml; bump both
-# together. Built 2026-10-14 from internal-devops 6ab3a8dd (run 38614310794).
+# together. Built 2026-12-04 from internal-devops 4f9506aea9ae (run 47272547323).
 images:
   - name: journeys
     newName: ghcr.io/madfam-org/internal-devops/journeys
-    digest: sha256:b094c6edfb371edfcab315a846dcf32592da0bc71cb7f655e2fb4dc996f8da31
+    digest: sha256:8033b4b8d3a1cd741032847edd9a727da938132f444c73bbdc22b67c7da8be46
