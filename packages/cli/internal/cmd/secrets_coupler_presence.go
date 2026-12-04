@@ -20,7 +20,7 @@ func newSecretsCouplerPresenceCommand(cfg *config.Config) *cobra.Command {
 		Short: "Check the two fixed Coupler Vault key names without reading values",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			unavailable := errors.New("Coupler credential key presence is unavailable")
+			unavailable := errors.New("unable to check Coupler credential key presence")
 			endpoint := strings.TrimSuffix(cfg.APIEndpoint, "/") + "/v1/secrets/custody/coupler-key-presence"
 			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, endpoint, nil)
 			if err != nil {

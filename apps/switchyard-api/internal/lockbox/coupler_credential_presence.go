@@ -12,7 +12,7 @@ import (
 const couplerSubkeysRoute = "/v1/secret/subkeys/coupler?depth=1"
 const maxCouplerSubkeysResponse = 32 * 1024
 
-var errCouplerSubkeysUnavailable = errors.New("Coupler credential key presence is unavailable")
+var errCouplerSubkeysUnavailable = errors.New("unable to check Coupler credential key presence")
 
 // CouplerCredentialPresence reports key membership in one current Vault version.
 // Presence does not show whether a value is populated or usable.
