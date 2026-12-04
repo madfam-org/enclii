@@ -41,6 +41,13 @@ exceptions are scoped to `@docusaurus/core` 3.10.2 and pinned for review:
   has no published patched `http-cache-semantics` version; this is dependency
   chain removal, with no replacement package or vulnerability waiver.
 
+The standalone lockfile pins `websocket-driver` 0.8.3 for the Docusaurus
+development-server dependency chain. It covers the fixed versions for
+[GHSA-v36f-rjg3-3v46](https://github.com/faye/websocket-driver-node/security/advisories/GHSA-v36f-rjg3-3v46)
+and [GHSA-j7r2-xppq-m353](https://github.com/advisories/GHSA-j7r2-xppq-m353).
+When removing the pin, verify an ordinary SockJS WebSocket connection and the
+docs build with the fresh lockfile.
+
 Keep the lockfile committed and use `npm ci` for image builds. Remove a security
 override only after the corresponding upstream dependency requires an unaffected
 version and a fresh audit plus the docs build pass. Recheck the two scoped major
