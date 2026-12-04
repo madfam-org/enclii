@@ -60,6 +60,10 @@ func newJanuaSourceFixture(t *testing.T, scenario string) *januaSourceFixture {
 	a := januastage.Authority{ID: p.ID, ProjectID: p.ProjectID, EnvironmentID: p.EnvironmentID, RepositoryRegistrationID: p.RepositoryRegistrationID, HeldIntentID: p.HeldIntentID, HeldServiceID: p.HeldServiceID, Profile: januastage.Profile, NamespaceUID: p.NamespaceUID, DeploymentUID: "api-fixture", APIServiceUID: "api-service-fixture", RedisDeploymentUID: "redis-fixture", RedisServiceUID: "redis-service-fixture", ApplicationUID: "application-fixture", AppProjectUID: "project-fixture", SourceRevision: p.SourceRevision, SourceSHA256: p.SourceSHA256, PlanSHA256: p.SHA256, ActivationHeld: true, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	f.Held = januaMigrationHeldSource{Authority: a, Plan: p, Files: overlay}
 	lease := januaMigrationRegistryLease{AuthorityID: a.ID, Namespace: januastagedb.Namespace(a.ProjectID), SecretName: januastagemigrate.PullSecret, SecretUID: "dedicated-registry-fixture", Version: "1", User: "fixture-user", Password: "fixture-credential-not-live"}
+	public := strings.HasPrefix(scenario, "public ")
+	if public {
+		lease.User, lease.Password = "", ""
+	}
 	heldReads, leaseReads := 0, 0
 	var ciReads atomic.Int32
 	f.IO = januaMigrationSourceIO{
@@ -122,6 +126,15 @@ func newJanuaSourceFixture(t *testing.T, scenario string) *januaSourceFixture {
 	if scenario == "missing custody reader" {
 		f.IO.ReadRegistry = nil
 	}
+	if public {
+		f.IO.ApprovedPublicImage = f.Image
+		if scenario != "public and dedicated modes" {
+			f.IO.ReadRegistry = nil
+		}
+		if scenario == "public different image" {
+			f.IO.ApprovedPublicImage = januastagemigrate.ImageRepository + "@sha256:" + strings.Repeat("a", 64)
+		}
+	}
 
 	root, apps, api, app, alembic := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40), strings.Repeat("4", 40), strings.Repeat("5", 40)
 	files := map[string]string{"alembic.ini": "[alembic]\n", "app/config.py": "# synthetic source\n", "app/core/database.py": "# synthetic source\n", "app/core/database_ssl.py": "# synthetic source\n", "app/models/__init__.py": "# synthetic source\n", "alembic/env.py": "# synthetic source\n", "alembic/versions/000_initial.py": "revision='000'\ndown_revision=None\n", "alembic/versions/001_next.py": "revision='001'\ndown_revision='000'\n"}
@@ -164,7 +177,7 @@ func newJanuaSourceFixture(t *testing.T, scenario string) *januaSourceFixture {
 		switch {
 		case r.URL.Host == "ghcr.io" && r.URL.Path == "/token":
 			user, password, ok := r.BasicAuth()
-			require.True(t, ok)
+			require.Equal(t, !public, ok)
 			require.Equal(t, lease.User, user)
 			require.Equal(t, lease.Password, password)
 			if scenario == "registry redirect" {
@@ -324,9 +337,31 @@ func TestJanuaMigrationSourceObserverRefusesUnqualifiedAuthorityCustodyCertifica
 }
 
 func TestJanuaMigrationSourceObserverHasNoDefaultSharedRegistryFallback(t *testing.T) {
-	result, err := (&Handler{}).januaMigrationSourceObserver(nil)(t.Context(), uuid.New())
+	result, err := (&Handler{}).januaMigrationSourceObserver(nil, "")(t.Context(), uuid.New())
 	require.ErrorIs(t, err, januastagemigrate.ErrRefused)
 	require.Empty(t, result)
 	_, err = isolatedBootstrapProfileFor(januastagemigrate.Profile)
 	require.Error(t, err)
+}
+
+func TestJanuaMigrationPublicSourceUsesOnlyTheApprovedSignedDigest(t *testing.T) {
+	f := newJanuaSourceFixture(t, "public image")
+	result, err := f.IO.observe(t.Context(), f.Held.Authority.ID)
+	require.NoError(t, err)
+	require.Equal(t, f.Image, result.PublicImage)
+	require.Equal(t, f.Image, result.Descriptor.Image)
+	require.EqualValues(t, 1, f.ExactVerifications.Load())
+}
+
+func TestJanuaMigrationPublicSourceRefusesDifferentDigestOrMixedRegistryModes(t *testing.T) {
+	for _, scenario := range []string{"public different image", "public and dedicated modes"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newJanuaSourceFixture(t, scenario)
+			result, err := f.IO.observe(t.Context(), f.Held.Authority.ID)
+			require.ErrorIs(t, err, januastagemigrate.ErrRefused)
+			require.Empty(t, result)
+			require.Zero(t, f.Requests.Load())
+			require.Zero(t, f.Discoveries.Load())
+		})
+	}
 }
