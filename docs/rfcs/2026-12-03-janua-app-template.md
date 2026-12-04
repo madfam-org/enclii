@@ -112,7 +112,23 @@ owner-approved change request (ERP guard A1). The flow never touches another app
 Done for the whole RFC: from a click in the catalog to a signed-in home page on a new hostname, with no
 manual step, no secret shown, and a receipt listing every resource created.
 
-## 8. Open questions for the owner
+## 8. Gaps found by the reference build (2026-12-03)
+
+Taking the reference portal live by hand hit four gaps the deploy path in §5 must close; each cost a manual step:
+
+1. `enclii onboard` refuses the domain step when no workload is live yet (expected on a first deploy), and in that
+   case it also skipped creating the project's `production` environment. `ops domains reconcile --apply` then logged
+   «Environment not found … will provision on next deploy» and registered nothing; `onboard ensure` created the
+   environment. §5 must create the environment before any domain step and order domains after the first rollout.
+2. Argo exhausted its five sync retries while the ExternalSecret was still empty (secrets were filed minutes later).
+   §5 must file secrets before registering the Argo app, or re-trigger a sync once the ExternalSecret is ready.
+3. A service registered under one name while its `enclii.yaml` Service document carries another (`<app>` vs
+   `<app>-web`) makes `ops domains reconcile` fail. The template must emit one name everywhere; the catalog deploy
+   should refuse a mismatch up front.
+4. A CLI built before a registry entry merges cannot provision that platform (the registry is embedded). §5 runs
+   server-side, so it avoids this; the internal generator's docs must say to use a CLI built from `main`.
+
+## 9. Open questions for the owner
 
 1. Name of the template and of its repo (`janua-app-starter` proposed).
 2. Is one-click open to all Enclii users at M4, or to MADFAM and its clients first?
