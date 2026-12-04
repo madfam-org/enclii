@@ -77,7 +77,11 @@ func (o Outcome) Validate(p Plan) error {
 	return nil
 }
 func imageIDMatches(p Plan, id string) bool {
-	return id == p.Source.Descriptor.Image || id == "docker-pullable://"+p.Source.Descriptor.Image || id == "containerd://"+strings.TrimPrefix(p.Source.Descriptor.Image, ImageRepository+"@")
+	return imageIDMatchesReference(p.Source.Descriptor.Image, id)
+}
+
+func imageIDMatchesReference(image, id string) bool {
+	return id == image || id == "docker-pullable://"+image || id == "containerd://"+strings.TrimPrefix(image, ImageRepository+"@")
 }
 
 type LogReader func(context.Context, string, string, ktypes.UID) ([]byte, error)
@@ -222,7 +226,12 @@ func (k *Kernel) Inspect(ctx context.Context, p Plan, logs LogReader) (Outcome, 
 }
 
 func closedPod(p Plan, job *batchv1.Job, pod *corev1.Pod) bool {
-	if pod == nil || pod.UID == "" || pod.ResourceVersion == "" || pod.DeletionTimestamp != nil || pod.Namespace != job.Namespace || len(pod.OwnerReferences) != 1 {
+	desired, _ := p.Job()
+	return closedOwnedJobPod(desired, job, pod)
+}
+
+func closedOwnedJobPod(desired, job *batchv1.Job, pod *corev1.Pod) bool {
+	if desired == nil || job == nil || pod == nil || pod.UID == "" || pod.ResourceVersion == "" || pod.DeletionTimestamp != nil || pod.Namespace != job.Namespace || len(pod.OwnerReferences) != 1 {
 		return false
 	}
 	owner := pod.OwnerReferences[0]
@@ -253,7 +262,6 @@ func closedPod(p Plan, job *batchv1.Job, pod *corev1.Pod) bool {
 		}
 	}
 	candidate.Spec.Template.Spec.Tolerations = retained
-	desired, _ := p.Job()
 	return ClosedJob(desired, candidate, false)
 }
 
