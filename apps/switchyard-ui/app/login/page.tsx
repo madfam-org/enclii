@@ -12,12 +12,26 @@ export default function LoginPage() {
 
   const [error, setError] = useState<string | null>(null);
 
-  // Redirect if already authenticated
   useEffect(() => {
-    if (isAuthenticated && !isLoading) {
-      router.push("/");
+    if (isLoading) return;
+
+    const url = new URL(window.location.href);
+    const launchSSO = authMode === "oidc" && url.searchParams.get("sso") === "1";
+    if (launchSSO) {
+      // Consume the launcher flag before leaving so Back and retries stay on the login page.
+      url.searchParams.delete("sso");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     }
-  }, [isAuthenticated, isLoading, router]);
+
+    if (isAuthenticated) {
+      router.push("/");
+    } else if (launchSSO) {
+      // Use the same top-level PKCE flow as the button so Janua can reuse its browser session.
+      void Promise.resolve()
+        .then(() => loginWithOIDC())
+        .catch(() => setError("Could not start Janua SSO. Try signing in again."));
+    }
+  }, [authMode, isAuthenticated, isLoading, loginWithOIDC, router]);
 
   if (isLoading) {
     return (
