@@ -1113,11 +1113,29 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 			machines++
 		}
 	}
-	require.Equal(t, 27, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web and crea-portal.
+	require.Equal(t, 28, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
 	require.Equal(t, 42, machines) // Includes the CEQ CPU worker (RFC 0061). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()
 	require.NoError(t, err)
 	require.Equal(t, machineClient, kind)
+}
+
+func TestKalyaManagementClientIsPublicAndMatchesTheConsumer(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	profile, ok := reg.Platforms["kalya"]
+	require.True(t, ok)
+	require.True(t, profile.publicLogin())
+	require.Empty(t, profile.IntakeTarget)
+	require.Equal(t, "kalya", profile.JanuaClient.Audience)
+	require.Equal(t, []string{"authorization_code"}, profile.JanuaClient.GrantTypes)
+	require.Equal(t, []string{"openid", "profile", "email"}, profile.JanuaClient.AllowedScopes)
+	require.Equal(t, []string{
+		"https://kalya.app/api/auth/callback",
+		"https://www.kalya.app/api/auth/callback",
+		"https://kalya.madfam.io/api/auth/callback",
+		"http://localhost:3000/api/auth/callback",
+	}, profile.JanuaClient.RedirectURIs)
 }

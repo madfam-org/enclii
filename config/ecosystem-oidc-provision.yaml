@@ -618,6 +618,31 @@ platforms:
         - refresh_token
 
   # ---------------------------------------------------------------------------
+  # Kalya's hosted operator sign-in uses authorization code + S256 PKCE. It
+  # has no secret and validates the same audience its management API expects.
+  # APP_ORIGIN selects the apex in production. Keep the exact callbacks from
+  # Kalya's consumer declaration for aliases and loopback development.
+  kalya:
+    janua_client:
+      name: kalya — booking engine
+      client_key: kalya  # pragma: allowlist secret
+      audience: kalya
+      description: Kalya operator booking sign-in
+      is_confidential: false
+      website_url: https://kalya.app
+      redirect_uris:
+        - https://kalya.app/api/auth/callback
+        - https://www.kalya.app/api/auth/callback
+        - https://kalya.madfam.io/api/auth/callback
+        - http://localhost:3000/api/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
   # creator-census-web — the Creator Census web at cc-app.madfam.io (landing
   # cc.madfam.io, API cc-api.madfam.io). A CONFIDENTIAL login client: the
   # Next.js BFF runs authorization_code + PKCE (S256) server-side and holds the
