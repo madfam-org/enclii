@@ -40,19 +40,37 @@ type NativeReceipt struct {
 // UID/version and repo scope. JSON fields, labels or dry admission cannot do so.
 type Gate func(context.Context, Plan) error
 
+// PublicImageGate must reobserve native anonymous pull and admission for the
+// exact plan image in the isolated namespace without inherited credentials.
+// Registry readability or a dry Job admission alone does not prove this.
+type PublicImageGate func(context.Context, Plan) error
+
 type Kernel struct {
 	kube              kubernetes.Interface
 	database          Database
 	source            SourceObserver
 	network, registry Gate
+	publicImage       PublicImageGate
 	journal           Journal
 }
 
 func NewKernel(kube kubernetes.Interface, database Database, source SourceObserver, network, registry Gate, journal Journal) *Kernel {
-	return &Kernel{kube: kube, database: database, source: source, network: network, registry: registry, journal: journal}
+	return NewKernelWithPublicImageGate(kube, database, source, network, registry, nil, journal)
 }
+
+func NewKernelWithPublicImageGate(kube kubernetes.Interface, database Database, source SourceObserver, network, registry Gate, publicImage PublicImageGate, journal Journal) *Kernel {
+	return &Kernel{kube: kube, database: database, source: source, network: network, registry: registry, publicImage: publicImage, journal: journal}
+}
+
 func (k *Kernel) revalidate(ctx context.Context, p Plan) error {
-	if k == nil || k.kube == nil || k.database == nil || k.source == nil || k.network == nil || k.registry == nil || k.journal == nil || p.Revalidate(ctx, k.source) != nil || k.journal.Check(ctx, p) != nil || k.network(ctx, p) != nil || k.registry(ctx, p) != nil {
+	if k == nil || k.kube == nil || k.database == nil || k.source == nil || k.network == nil || k.journal == nil {
+		return ErrRefused
+	}
+	gate := k.registry
+	if p.Source.PublicImage != "" {
+		gate = Gate(k.publicImage)
+	}
+	if gate == nil || p.Revalidate(ctx, k.source) != nil || k.journal.Check(ctx, p) != nil || k.network(ctx, p) != nil || gate(ctx, p) != nil {
 		return ErrRefused
 	}
 	current, e := k.database.ObserveReadiness(ctx, p.Database)

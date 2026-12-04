@@ -40,28 +40,30 @@ type januaMigrationHeldSource struct {
 }
 
 type januaMigrationSourceIO struct {
-	Client       *http.Client
-	GitHubToken  string
-	ReadHeld     func(context.Context, uuid.UUID) (januaMigrationHeldSource, error)
-	ReadRegistry januaMigrationRegistryReader
-	Discover     func(context.Context, string, string, string) (januaMigrationCertificateHint, error)
-	Signature    func(context.Context, string, string, string, string, string) error
+	Client              *http.Client
+	GitHubToken         string
+	ReadHeld            func(context.Context, uuid.UUID) (januaMigrationHeldSource, error)
+	ReadRegistry        januaMigrationRegistryReader
+	ApprovedPublicImage string
+	Discover            func(context.Context, string, string, string) (januaMigrationCertificateHint, error)
+	Signature           func(context.Context, string, string, string, string, string) error
 }
 
-// No routes or kernel constructors call this reader yet. A missing dedicated
-// custody reader fails before any registry/source request; h.config's shared
-// RegistryUsername/RegistryPassword are deliberately never read here.
-func (h *Handler) januaMigrationSourceObserver(registry januaMigrationRegistryReader) januastagemigrate.SourceObserver {
+// Configure exactly one registry path. The public image is a server-owned,
+// operator-reviewed immutable reference. The dedicated path uses a retained
+// scoped lease. Neither path reads Switchyard's shared registry credentials.
+func (h *Handler) januaMigrationSourceObserver(registry januaMigrationRegistryReader, approvedPublicImage string) januastagemigrate.SourceObserver {
 	return func(ctx context.Context, id uuid.UUID) (januastagemigrate.SourceObservation, error) {
-		if h == nil || h.config == nil || h.config.GitHubToken == "" || registry == nil {
+		if h == nil || h.config == nil || h.config.GitHubToken == "" {
 			return januastagemigrate.SourceObservation{}, januastagemigrate.ErrRefused
 		}
 		a := januaMigrationSourceIO{
-			Client:       &http.Client{Timeout: 25 * time.Second},
-			GitHubToken:  h.config.GitHubToken,
-			ReadRegistry: registry,
-			Signature:    verifyJanuaStageMigrationSignature,
-			Discover:     discoverJanuaMigrationCertificate,
+			Client:              &http.Client{Timeout: 25 * time.Second},
+			GitHubToken:         h.config.GitHubToken,
+			ReadRegistry:        registry,
+			ApprovedPublicImage: approvedPublicImage,
+			Signature:           verifyJanuaStageMigrationSignature,
+			Discover:            discoverJanuaMigrationCertificate,
 			ReadHeld: func(ctx context.Context, id uuid.UUID) (januaMigrationHeldSource, error) {
 				authority, err := h.readJanuaInertAuthority(ctx, id)
 				if err != nil {
@@ -159,7 +161,9 @@ func validJanuaMigrationLease(l januaMigrationRegistryLease, a januastage.Author
 
 func (a januaMigrationSourceIO) observe(ctx context.Context, id uuid.UUID) (januastagemigrate.SourceObservation, error) {
 	refused := januastagemigrate.SourceObservation{}
-	if a.Client == nil || a.GitHubToken == "" || a.ReadHeld == nil || a.ReadRegistry == nil || a.Signature == nil || a.Discover == nil {
+	public := a.ApprovedPublicImage != ""
+	if a.Client == nil || a.GitHubToken == "" || a.ReadHeld == nil || a.Signature == nil || a.Discover == nil ||
+		(a.ReadRegistry == nil) != public {
 		return refused, januastagemigrate.ErrRefused
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -171,9 +175,15 @@ func (a januaMigrationSourceIO) observe(ctx context.Context, id uuid.UUID) (janu
 	if err != nil || planErr != nil {
 		return refused, januastagemigrate.ErrRefused
 	}
-	lease, err := a.ReadRegistry(ctx, held.Authority)
-	if err != nil || !validJanuaMigrationLease(lease, held.Authority) {
+	if public && a.ApprovedPublicImage != image {
 		return refused, januastagemigrate.ErrRefused
+	}
+	var lease januaMigrationRegistryLease
+	if !public {
+		lease, err = a.ReadRegistry(ctx, held.Authority)
+		if err != nil || !validJanuaMigrationLease(lease, held.Authority) {
+			return refused, januastagemigrate.ErrRefused
+		}
 	}
 	// The current Janua API image has no OCI revision/source labels. Discover
 	// only from successful bounded cosign output, then independently constrain
@@ -210,13 +220,19 @@ func (a januaMigrationSourceIO) observe(ctx context.Context, id uuid.UUID) (janu
 	if err != nil || currentErr != nil || currentImage != image || currentPin != pin || !sameJanuaMigrationAuthority(held.Authority, current.Authority) || !reflect.DeepEqual(held.Plan, current.Plan) {
 		return refused, januastagemigrate.ErrRefused
 	}
-	currentLease, err := a.ReadRegistry(ctx, current.Authority)
-	if err != nil || currentLease != lease || !validJanuaMigrationLease(currentLease, current.Authority) {
-		return refused, januastagemigrate.ErrRefused
+	if !public {
+		currentLease, err := a.ReadRegistry(ctx, current.Authority)
+		if err != nil || currentLease != lease || !validJanuaMigrationLease(currentLease, current.Authority) {
+			return refused, januastagemigrate.ErrRefused
+		}
 	}
 	stamp, err := time.Parse(time.RFC3339Nano, current.Authority.ObservedAt)
 	if err != nil || time.Since(stamp) < 0 || time.Since(stamp) > 30*time.Second || ctx.Err() != nil {
 		return refused, januastagemigrate.ErrRefused
 	}
-	return januastagemigrate.SourceObservation{AuthorityID: id, ManifestSourceRevision: current.Authority.SourceRevision, ManifestSourceSHA256: current.Authority.SourceSHA256, Descriptor: descriptor, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+	return januastagemigrate.SourceObservation{
+		AuthorityID: id, ManifestSourceRevision: current.Authority.SourceRevision,
+		ManifestSourceSHA256: current.Authority.SourceSHA256, Descriptor: descriptor,
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), PublicImage: a.ApprovedPublicImage,
+	}, nil
 }
