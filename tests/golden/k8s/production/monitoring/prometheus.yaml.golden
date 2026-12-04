@@ -103,6 +103,27 @@ data:
         static_configs:
           - targets: ['localhost:9090']
 
+      # Keep log delivery monitoring independent of Loki's query and write paths.
+      - job_name: 'fluent-bit'
+        metrics_path: /api/v1/metrics/prometheus
+        sample_limit: 80
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [logging]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_phase]
+            action: keep
+            regex: fluent-bit;http-metrics;Running
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__, name]
+            action: keep
+            regex: 'fluentbit_output_(dropped_records|errors|proc_records|retries|retries_failed)_total;loki\.[0-9]+'
+
       # Alertmanager self-monitoring. Added 2026-09-05 with the Courier last
       # mile: `alertmanager_notifications_failed_total` is what the
       # CourierReceiverDown rule reads, and until this job existed nothing in
@@ -1671,6 +1692,37 @@ data:
             annotations:
               summary: "Longhorn volume {{ $labels.volume }} holds {{ $value | humanize }}x its size in snapshots"
               description: "actualSize / capacity has been above 1.5 for 6h. The excess is snapshot history, not data. Move the volume to the recurring-job group that matches its churn (high-churn for TSDB/WAL/index volumes) and delete the snapshots the old group stranded: procedure in infra/helm/longhorn/recurring-jobs.yaml."
+
+  logging-delivery-rules.yml: |
+    groups:
+      - name: logging-delivery
+        rules:
+          - alert: FluentBitLokiDeliveryFailures
+            expr: |
+              sum by (namespace, pod) (
+                (increase(fluentbit_output_dropped_records_total{job="fluent-bit"}[10m]) > 0)
+                or (increase(fluentbit_output_retries_failed_total{job="fluent-bit"}[10m]) > 0)
+              ) > 0
+              and on (namespace, pod) up{job="fluent-bit"} == 1
+            for: 2m
+            labels:
+              severity: warning
+              service: logging
+            annotations:
+              summary: "Fluent Bit lost log delivery on {{ $labels.pod }}"
+              description: "The Loki output reported dropped records or exhausted retries in the last ten minutes. Compare successful records, failed retries and Loki push responses before changing resource limits."
+          - alert: FluentBitMetricsUnavailable
+            expr: |
+              (up{job="fluent-bit"} == 0)
+              or (up{job="fluent-bit"} == 1 unless on (instance) fluentbit_output_proc_records_total{job="fluent-bit"})
+              or absent(up{job="fluent-bit"})
+            for: 5m
+            labels:
+              severity: warning
+              service: logging
+            annotations:
+              summary: "Fluent Bit delivery metrics are unavailable"
+              description: "Check pod discovery, the metrics listener, Loki output counters and both NetworkPolicy directions."
 
   chronic-restart-rules.yml: |
     # Chronic crash-loop detection across the entire MADFAM platform.
@@ -3543,7 +3595,7 @@ data:
           - alert: PrometheusRuleFileNotInGit
             expr: |
               count by (rule_group) (
-                prometheus_rule_group_rules{job="prometheus", rule_group!~"/etc/prometheus/rules/(alert-delivery-rules|arc-pool-health-rules|chronic-restart-rules|client-slo-rules|cloudflared-tunnel-rules|courier-page-budget-rules|courier-receiver-rules|critical-coverage-rules|cv-rules|deploy-parity-alerts|deploy-pipeline-freshness-rules|enclii-alerts|geometry-probe-rules|longhorn-filesystem-health|maintenance-alerts|pager-path-drill-rules|pgbackrest-health-rules|postgres-wal-archive-rules|retainer-cycle-rules|revenue-probe-rules|secret-integrity-rules|synthetic-flow-probe-rules|synthetic-journeys-rules)\\.yml;.*"}
+                prometheus_rule_group_rules{job="prometheus", rule_group!~"/etc/prometheus/rules/(alert-delivery-rules|arc-pool-health-rules|chronic-restart-rules|client-slo-rules|cloudflared-tunnel-rules|courier-page-budget-rules|courier-receiver-rules|critical-coverage-rules|cv-rules|deploy-parity-alerts|deploy-pipeline-freshness-rules|enclii-alerts|geometry-probe-rules|logging-delivery-rules|longhorn-filesystem-health|maintenance-alerts|pager-path-drill-rules|pgbackrest-health-rules|postgres-wal-archive-rules|retainer-cycle-rules|revenue-probe-rules|secret-integrity-rules|synthetic-flow-probe-rules|synthetic-journeys-rules)\\.yml;.*"}
               ) > 0
             for: 15m
             labels:
