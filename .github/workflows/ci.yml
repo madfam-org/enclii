@@ -2187,9 +2187,9 @@ jobs:
           MATRIX: ${{ needs.detect-changes.outputs.matrix }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          UPDATED=0
-          MODIFIED_FILES=""
-          PINNED_NAMES=""
+          set -o pipefail
+          declare -a VERIFIED_NAMES=()
+          declare -A PIN_DIR PIN_ALIAS PIN_REF PIN_DIGEST PIN_BASELINE BLOCKED_PINS
           UNPINNED_FILE=/tmp/unpinned.tsv
           : > "$UNPINNED_FILE"
 
@@ -2197,6 +2197,21 @@ jobs:
           unpinned() {
             printf '%s\t%s\n' "$1" "$2" >> "$UNPINNED_FILE"
             echo "::error title=Built but NOT pinned: $1::$2. The image was built but its digest is not pinned, so it does not deploy. Sibling services still pin."
+          }
+
+          # The runner checks out the latest main for publication, which can
+          # already include another build's pins. Take baselines from this
+          # run's actual build commit even when the checkout is shallow.
+          if ! git cat-file -e "${GITHUB_SHA:?}^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          fi
+
+          image_entry() {
+            yq -o=json '.' - | jq -cS -s --arg alias "$1" '
+              if length != 1 or (.[0] | type) != "object" then error("expected one kustomization") else .[0] end |
+              if .images == null or (.images | type) == "array" then (.images // []) else error("expected images array") end |
+              [.[] | select(.name == $alias)] |
+              if length > 1 then error("duplicate image alias") else .[0] end'
           }
 
           # Get list of services that were actually built (from the matrix)
@@ -2275,35 +2290,24 @@ jobs:
               continue
             fi
 
-            echo "Updating ${NAME} in ${KUSTOMIZATION}: signed digest=${DIGEST}"
-            (cd "${KUSTOMIZATION}" && kustomize edit set image "${KUSTOMIZE_IMAGE}=ghcr.io/${REPOSITORY}/${IMAGE}@${DIGEST}")
-            UPDATED=$((UPDATED + 1))
-            PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
             KUST_FILE="${KUSTOMIZATION}/kustomization.yaml"
-            if ! echo "$MODIFIED_FILES" | grep -q "$KUST_FILE"; then
-              MODIFIED_FILES="$MODIFIED_FILES $KUST_FILE"
+            if ! BASELINE=$(git show "${GITHUB_SHA}:${KUST_FILE}" | image_entry "$KUSTOMIZE_IMAGE"); then
+              unpinned "$NAME" "could not verify the build source's kustomization image entry"
+            else
+              VERIFIED_NAMES+=("$NAME")
+              PIN_DIR["$NAME"]="$KUSTOMIZATION"
+              PIN_ALIAS["$NAME"]="$KUSTOMIZE_IMAGE"
+              PIN_REF["$NAME"]="ghcr.io/${REPOSITORY}/${IMAGE}"
+              PIN_DIGEST["$NAME"]="$DIGEST"
+              PIN_BASELINE["$NAME"]="$BASELINE"
             fi
           done
 
-          echo "Updated $UPDATED service digest(s)"
-          echo "UPDATED=$UPDATED" >> $GITHUB_ENV
-          echo "MODIFIED_FILES=$MODIFIED_FILES" >> $GITHUB_ENV
-
           EXPECTED=$(echo "$BUILT_NAMES" | wc -l | tr -d ' ')
-          if [ "$UPDATED" -lt "$EXPECTED" ]; then
-            echo "::warning::Only $UPDATED/$EXPECTED built service digests will be pinned; the job fails after pushing them (see the job summary)"
-          fi
-
-          if [ "$UPDATED" -eq 0 ]; then
+          if [ "${#VERIFIED_NAMES[@]}" -eq 0 ]; then
             echo "::error::No digests resolved despite $EXPECTED services built"
             exit 1
           fi
-
-          # Save modified kustomization files for retry
-          for f in $MODIFIED_FILES; do
-            BACKUP="/tmp/$(echo "$f" | tr '/' '_')"
-            cp "$f" "$BACKUP"
-          done
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -2315,13 +2319,35 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
 
-            # Re-apply our digest changes on top of latest remote
-            for f in $MODIFIED_FILES; do
-              BACKUP="/tmp/$(echo "$f" | tr '/' '_')"
-              cp "$BACKUP" "$f"
+            # Replay only verified aliases against the current tree. A
+            # different pin for the same alias has unknown ordering relative
+            # to this build. Hold that service and publish unaffected siblings.
+            PINNED_NAMES=""
+            UPDATED=0
+            for NAME in "${VERIFIED_NAMES[@]}"; do
+              if [ -n "${BLOCKED_PINS[$NAME]:-}" ]; then
+                continue
+              fi
+              KUST_FILE="${PIN_DIR[$NAME]}/kustomization.yaml"
+              if ! CURRENT=$(image_entry "${PIN_ALIAS[$NAME]}" < "$KUST_FILE"); then
+                unpinned "$NAME" "could not verify the current kustomization image entry"
+                BLOCKED_PINS["$NAME"]=1
+              elif jq -e --arg ref "${PIN_REF[$NAME]}" --arg digest "${PIN_DIGEST[$NAME]}" \
+                '.digest == $digest and (.newName // .name) == $ref and (.newTag // "") == "" and (.tagSuffix // "") == ""' \
+                <<< "$CURRENT" >/dev/null; then
+                PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
+              elif [ "$CURRENT" != "${PIN_BASELINE[$NAME]}" ]; then
+                unpinned "$NAME" "the same image entry changed after this build source; build from fresh main"
+                BLOCKED_PINS["$NAME"]=1
+              else
+                echo "Updating ${NAME} in ${PIN_DIR[$NAME]}: signed digest=${PIN_DIGEST[$NAME]}"
+                (cd "${PIN_DIR[$NAME]}" && kustomize edit set image "${PIN_ALIAS[$NAME]}=${PIN_REF[$NAME]}@${PIN_DIGEST[$NAME]}")
+                git add -- "$KUST_FILE"
+                PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
+                UPDATED=$((UPDATED + 1))
+              fi
             done
 
-            git add $MODIFIED_FILES
             if git diff --staged --quiet; then
               echo "No changes to commit"
               PUSHED=1
@@ -2339,6 +2365,10 @@ jobs:
           done
           if [ "$PUSHED" -ne 1 ]; then
             echo "::error::Failed to push digest pins after 3 attempts; nothing from this run is pinned"
+            exit 1
+          fi
+          if [ -z "$PINNED_NAMES" ]; then
+            echo "::error::No verified digest was safe to pin on current main"
             exit 1
           fi
           # Only services whose pin is on main. report-lifecycle reads this.
