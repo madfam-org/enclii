@@ -34,38 +34,20 @@ patches:
       kind: Deployment
       name: status
 
-  # Add configmap version annotation to trigger pod restart on config changes
-  - patch: |-
-      - op: add
-        path: /spec/template/metadata/annotations
-        value:
-          enclii.dev/configmap-version: "2026-04-15-v1"
-    target:
-      kind: Deployment
-      name: status
-
-  # Opt this Deployment in to Stakater Reloader (Tier 1).
-  # Reloader watches deployments carrying this annotation and restarts them
-  # when their referenced ConfigMaps/Secrets change. This complements the
-  # `enclii.dev/configmap-version` patch above (manual bump) by automating
-  # rollouts when the ConfigMap content changes without a version bump.
-  # Runbook: docs/runbooks/CONFIG_RELOAD_RUNBOOK.md
-  - patch: |-
-      - op: add
-        path: /spec/template/metadata/annotations/reloader.stakater.com~1match
-        value: "true"
-    target:
-      kind: Deployment
-      name: status
-
-  # Update configMapKeyRef to use overlay-specific ConfigMap
+  # Watch the overlay ConfigMap on the Deployment. The Pod template version
+  # loads the catalog change that was already applied before Reloader was wired.
   - patch: |-
       apiVersion: apps/v1
       kind: Deployment
       metadata:
         name: status
+        annotations:
+          configmap.reloader.stakater.com/reload: status-config-madfam
       spec:
         template:
+          metadata:
+            annotations:
+              enclii.dev/configmap-version: "2026-12-04-v2"
           spec:
             containers:
             - name: status
