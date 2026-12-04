@@ -621,6 +621,115 @@ def test_rule_file_guard_reads_only_this_prometheus():
     assert rule["labels"]["severity"] == "warning"
 
 
+def test_fluent_bit_delivery_scrape_reaches_only_the_metrics_listener():
+    config = next(d for d in _docs(PROMETHEUS) if d["metadata"]["name"] == "prometheus-config")
+    scrape = yaml.safe_load(config["data"]["prometheus.yml"])["scrape_configs"]
+    (job,) = [item for item in scrape if item["job_name"] == "fluent-bit"]
+    assert job["metrics_path"] == "/api/v1/metrics/prometheus"
+    assert job["kubernetes_sd_configs"] == [{"role": "pod", "namespaces": {"names": ["logging"]}}]
+    assert job["relabel_configs"][0]["regex"] == "fluent-bit;http-metrics;Running"
+    kept_series = job["metric_relabel_configs"][0]["regex"]
+    assert re.fullmatch(kept_series, "fluentbit_output_dropped_records_total;loki.0")
+    assert re.fullmatch(kept_series, "fluentbit_output_retries_failed_total;loki.0")
+    assert not re.fullmatch(kept_series, "fluentbit_output_dropped_records_total;stdout.0")
+
+    root = PROMETHEUS.parents[1]
+    logging = _docs(root / "logging" / "fluent-bit-daemonset.yaml")
+    agent = next(d for d in logging if d["kind"] == "DaemonSet")
+    agent_ports = agent["spec"]["template"]["spec"]["containers"][0]["ports"]
+    assert {"name": "http-metrics", "containerPort": 2020, "protocol": "TCP"} in agent_ports
+
+    ingress = next(d["spec"] for d in logging if d["metadata"]["name"] == "fluent-bit-metrics-ingress")
+    fluent_bit = {"matchLabels": {"app.kubernetes.io/name": "fluent-bit"}}
+    assert ingress["podSelector"] == fluent_bit
+    assert ingress["ingress"] == [{
+        "from": [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}},
+            "podSelector": {"matchLabels": {"app": "prometheus"}},
+        }],
+        "ports": [{"protocol": "TCP", "port": 2020}],
+    }]
+
+    monitoring = _docs(PROMETHEUS.with_name("network-policies.yaml"))
+    egress = next(d["spec"]["egress"] for d in monitoring if d["metadata"]["name"] == "prometheus-egress")
+    assert {
+        "to": [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "logging"}},
+            "podSelector": fluent_bit,
+        }],
+        "ports": [{"protocol": "TCP", "port": 2020}],
+    } in egress
+
+
+FLUENT_BIT_DELIVERY_TEST = textwrap.dedent(
+    """
+    rule_files: [logging-delivery-rules.yml]
+    evaluation_interval: 1m
+    tests:
+      - interval: 1m
+        input_series:
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-drop",instance="drop:2020"}'
+            values: '1+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-retry",instance="retry:2020"}'
+            values: '1+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-healthy",instance="healthy:2020"}'
+            values: '1+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-down",instance="down:2020"}'
+            values: '0+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-empty",instance="empty:2020"}'
+            values: '1+0x7'
+          - series: 'fluentbit_output_proc_records_total{job="fluent-bit",instance="drop:2020",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_proc_records_total{job="fluent-bit",instance="retry:2020",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_proc_records_total{job="fluent-bit",instance="healthy:2020",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_dropped_records_total{job="fluent-bit",namespace="logging",pod="agent-drop",name="loki.0"}'
+            values: '0 0 3+0x5'
+          - series: 'fluentbit_output_dropped_records_total{job="fluent-bit",namespace="logging",pod="agent-retry",name="loki.0"}'
+            values: '0+0x7'
+          - series: 'fluentbit_output_retries_failed_total{job="fluent-bit",namespace="logging",pod="agent-retry",name="loki.0"}'
+            values: '0 0 2+0x5'
+          - series: 'fluentbit_output_retries_total{job="fluent-bit",namespace="logging",pod="agent-healthy",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_dropped_records_total{job="fluent-bit",namespace="logging",pod="agent-down",name="loki.0"}'
+            values: '0 0 3+0x5'
+        alert_rule_test:
+          - eval_time: 7m
+            alertname: FluentBitLokiDeliveryFailures
+            exp_alerts:
+              - exp_labels: {namespace: logging, pod: agent-drop, severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit lost log delivery on agent-drop"
+              - exp_labels: {namespace: logging, pod: agent-retry, severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit lost log delivery on agent-retry"
+          - eval_time: 7m
+            alertname: FluentBitMetricsUnavailable
+            exp_alerts:
+              - exp_labels: {job: fluent-bit, namespace: logging, pod: agent-down, instance: 'down:2020', severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit delivery metrics are unavailable"
+              - exp_labels: {job: fluent-bit, namespace: logging, pod: agent-empty, instance: 'empty:2020', severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit delivery metrics are unavailable"
+      - interval: 1m
+        alert_rule_test:
+          - eval_time: 6m
+            alertname: FluentBitMetricsUnavailable
+            exp_alerts:
+              - exp_labels: {job: fluent-bit, severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit delivery metrics are unavailable"
+    """
+)
+
+
+def test_promtool_fluent_bit_drops_and_missing_scrapes():
+    name = "logging-delivery-rules.yml"
+    _run_promtool({name: _rules_key(name)}, "logging-delivery.test.yml", FLUENT_BIT_DELIVERY_TEST)
+
+
 POD_NOT_READY_TEST = textwrap.dedent(
     """
     rule_files:
