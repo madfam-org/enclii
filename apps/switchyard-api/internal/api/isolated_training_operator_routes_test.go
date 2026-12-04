@@ -43,6 +43,7 @@ func TestIsolatedTrainingRoutesRequireOperatorDuringTenantRollback(t *testing.T)
 					{http.MethodPost, "/v1/admin/projects/crea-sim/addons/" + id + "/initial-bootstrap", `{"profile":"portal-sim-reset-fence-read","service_id":"` + id + `"}`, http.StatusBadRequest},
 					{http.MethodGet, "/v1/admin/projects/crea-sim/addons/" + id + "/retained-generation-read/read-aaaaaaaaaaaaaaaaaaaaaaaa", "", http.StatusServiceUnavailable},
 					{http.MethodPost, "/v1/admin/projects/crea-sim/environments/staging/bootstrap", `{"repo_full_name":"madfam-org/crea-sim"}`, http.StatusServiceUnavailable},
+					{http.MethodGet, "/v1" + couplerCredentialPresenceRoute, "", http.StatusServiceUnavailable},
 					{http.MethodGet, "/v1/secrets/intake/targets", "", http.StatusOK},
 					{http.MethodPost, "/v1/secrets/intake", `{}`, http.StatusServiceUnavailable},
 					{http.MethodPost, "/v1/secrets/intake/groups", `{}`, http.StatusServiceUnavailable},
