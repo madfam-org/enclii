@@ -12,6 +12,7 @@ import (
 var operatorReadActions = map[string]map[string]map[string]bool{
 	"ops": {
 		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true},
+		"logging":    {"delivery": true},
 		"apps":       {"status": true, "diff": true},
 		"pods":       {"diagnose": true, "logs": true},
 		"jobs":       {"list": true},
@@ -92,6 +93,9 @@ func operatorReadFailed(operation, domain, action string, err error) operatorOpe
 func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, operation string, req operatorOperationRequest) operatorOperationResponse {
 	if domain == "inventory" {
 		return h.readPlatformInventory(ctx, action, operation, req)
+	}
+	if domain == "logging" && action == "delivery" {
+		return h.readLoggingDelivery(ctx, operation, req)
 	}
 
 	if domain == "quote-flow" && action == "verify" {
