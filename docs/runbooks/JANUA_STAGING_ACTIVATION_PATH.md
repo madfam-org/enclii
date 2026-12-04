@@ -83,8 +83,22 @@ enclii ops apps staging-intent --project janua --operation-id "${JANUA_STAGE_INT
 
 Namespace, inert materialization and network preparation have closed APIs, not
 invented CLI equivalents. Review their dry-run first; apply is a separate owner
-action with its reason/exact fingerprint. For custody, review one receipt before
-running the next command; refuse existing/partial/concurrent groups:
+action with its reason/exact fingerprint.
+
+The `cross-namespace-rbac` application supplies Switchyard's list-only access
+to StatefulSets, DaemonSets, HorizontalPodAutoscalers and ReplicationControllers
+in `janua-staging`, and a named `get` for the `janua-staging` AppProject in
+`argocd`. These permissions support the inert dry run. The materializer creates
+the AppProject first and requires its first UID in the operation journal. Keep
+apply held until there is an approved fixed-object creation path. Kubernetes
+RBAC cannot restrict top-level create by resource name, and a precreated
+AppProject cannot be adopted by the existing journal. Karafiel's fixed project
+reader checks the exact GitOps owner and permitted resource kinds. A Janua
+equivalent would also need to retain the reviewed AppProject UID before any
+inert writes.
+
+For custody, review one receipt before running the next command and refuse
+existing, partial or concurrent groups:
 
 ```sh
 enclii secrets intake submit janua-staging/runtime-crypto \
