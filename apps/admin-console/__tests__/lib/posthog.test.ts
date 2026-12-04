@@ -66,6 +66,7 @@ describe('initPostHog', () => {
       persistence: 'localStorage+cookie',
       secure_cookie: true,
       disable_session_recording: true,
+      disable_external_dependency_loading: true,
     })
   })
 
