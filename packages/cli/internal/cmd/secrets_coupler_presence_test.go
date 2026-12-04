@@ -16,6 +16,7 @@ func TestCouplerPresenceCommandProjectsFixedFields(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, redirect string
 		status               int
+		wantError            string
 	}{
 		{
 			name: "closed metadata projection", status: http.StatusOK,
@@ -27,6 +28,16 @@ func TestCouplerPresenceCommandProjectsFixedFields(t *testing.T) {
 		},
 		{name: "unsafe redirect", status: http.StatusTemporaryRedirect, redirect: "/v1/secrets/intake/targets"},
 		{name: "upstream refusal", status: http.StatusServiceUnavailable, body: `{"error":"untrusted fixture"}`},
+		{
+			name: "recognized refusal", status: http.StatusServiceUnavailable,
+			body:      `{"error":"coupler_key_presence_unavailable","reason":"vault_read_denied","upstream":"untrusted fixture"}`,
+			wantError: "Vault denied the Coupler key presence read",
+		},
+		{
+			name: "unknown reason", status: http.StatusServiceUnavailable,
+			body:      `{"error":"coupler_key_presence_unavailable","reason":"untrusted fixture"}`,
+			wantError: "unable to check Coupler credential key presence",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -56,6 +67,9 @@ func TestCouplerPresenceCommandProjectsFixedFields(t *testing.T) {
 			} else {
 				require.Error(t, err)
 				require.NotContains(t, err.Error(), "untrusted fixture")
+				if tc.wantError != "" {
+					require.EqualError(t, err, tc.wantError)
+				}
 			}
 		})
 	}
