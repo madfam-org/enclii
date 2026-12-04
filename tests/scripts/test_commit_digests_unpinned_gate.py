@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -103,7 +104,8 @@ def test_no_skip_is_a_plain_echo_warning():
     pin, _ = _steps()
     script = pin["run"]
     assert 'echo "WARNING' not in script
-    lines = [line.strip() for line in script.splitlines()]
+    verification = script.split("for NAME in $BUILT_NAMES; do", 1)[1].split("EXPECTED=", 1)[0]
+    lines = [line.strip() for line in verification.splitlines()]
     skips = [i for i, line in enumerate(lines) if line == "continue"]
     assert len(skips) == 4, "missing artifact, scan missing, scan failed, unverifiable signature"
     for i in skips:
@@ -130,8 +132,8 @@ def test_job_exports_pinned_and_lifecycle_reports_only_pinned():
 
 SERVICES = {
     # name: (scan enabled, kustomization dir)
-    "switchyard-api": (True, "infra/k8s/production/switchyard-api"),
-    "switchyard-ui": (True, "infra/k8s/production/switchyard-ui"),
+    "switchyard-api": (True, "infra/k8s/production/core"),
+    "switchyard-ui": (True, "infra/k8s/production/core"),
     "roundhouse": (False, "infra/k8s/production/roundhouse"),
 }
 
@@ -164,11 +166,22 @@ def _shims(tmp: Path) -> Path:
         "done\n"
         'echo "[]"\n'
     )
-    # kustomize edit set image NAME=REF: record it in ./kustomization.yaml.
+    # The shim models kustomize's per-name image update without downloading
+    # a CLI. Real Git handles competing pushes against the shared YAML file.
     (bin_dir / "kustomize").write_text(
-        "#!/bin/sh\n"
-        '[ "$1 $2 $3" = "edit set image" ] || { echo "unexpected kustomize $*" >&2; exit 2; }\n'
-        'echo "# pinned $4" >> kustomization.yaml\n'
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "import yaml\n"
+        "assert sys.argv[1:4] == ['edit', 'set', 'image']\n"
+        "alias, ref = sys.argv[4].split('=', 1)\n"
+        "name, digest = ref.rsplit('@', 1)\n"
+        "path = Path('kustomization.yaml')\n"
+        "doc = yaml.safe_load(path.read_text())\n"
+        "images = doc.setdefault('images', [])\n"
+        "images[:] = [entry for entry in images if entry['name'] != alias]\n"
+        "images.append({'name': alias, 'newName': name, 'digest': digest})\n"
+        "path.write_text(yaml.safe_dump(doc))\n"
     )
     for f in bin_dir.iterdir():
         f.chmod(0o755)
@@ -183,9 +196,14 @@ def _setup(tmp: Path, *, artifacts, scans) -> tuple[Path, Path, dict]:
     _git(tmp, "clone", str(origin), str(work))
     _git(work, "config", "user.email", "t@example.invalid")
     _git(work, "config", "user.name", "t")
-    for _, kdir in SERVICES.values():
+    for kdir in {path for _, path in SERVICES.values()}:
         (work / kdir).mkdir(parents=True)
-        (work / kdir / "kustomization.yaml").write_text("resources: []\n")
+        images = [
+            {"name": name, "newName": f"ghcr.io/{REPOSITORY}/{name}", "digest": _digest(f"from-source-{name}")}
+            for name, (_, path) in SERVICES.items()
+            if path == kdir
+        ]
+        (work / kdir / "kustomization.yaml").write_text(yaml.safe_dump({"resources": [], "images": images}))
     _git(work, "add", "-A")
     _git(work, "commit", "-m", "base")
     _git(work, "push", "origin", "main")
@@ -196,7 +214,7 @@ def _setup(tmp: Path, *, artifacts, scans) -> tuple[Path, Path, dict]:
     for name in artifacts:
         scan, kdir = SERVICES[name]
         (t / "digests" / f"digest-{name}.txt").write_text(
-            f"{name}|{name}|{kdir}|ghcr.io/{REPOSITORY}/{name}|{_digest(name)}\n"
+            f"{name}|{name}|{kdir}|{name}|{_digest(name)}\n"
         )
     for name, result in scans.items():
         (t / "scan-results" / f"scan-result-{name}.txt").write_text(result + "\n")
@@ -210,6 +228,7 @@ def _setup(tmp: Path, *, artifacts, scans) -> tuple[Path, Path, dict]:
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_SYSTEM": os.devnull,
         "MATRIX": json.dumps(matrix),
+        "GITHUB_SHA": _git(work, "rev-parse", "HEAD").stdout.strip(),
         "REPOSITORY": REPOSITORY,
         "GITHUB_ENV": str(gh / "env"),
         "GITHUB_OUTPUT": str(gh / "output"),
@@ -242,11 +261,12 @@ def _run_both(tmp_path, *, artifacts, scans, reject=""):
     env2 = {**env, "PINNED": outputs.get("pinned", ""), "PIN_OUTCOME": "success" if first.returncode == 0 else "failure"}
     second = _run(fail["run"], t, work, env2)
     summary = Path(env["GITHUB_STEP_SUMMARY"]).read_text()
-    pinned_on_origin = {
-        name
-        for name, (_, kdir) in SERVICES.items()
-        if f"/{name}@{_digest(name)}" in _git(tmp_path / "origin.git", "show", f"main:{kdir}/kustomization.yaml").stdout
-    }
+    pinned_on_origin = set()
+    for name, (_, kdir) in SERVICES.items():
+        content = _git(tmp_path / "origin.git", "show", f"main:{kdir}/kustomization.yaml").stdout
+        path = f"ghcr.io/{REPOSITORY}/{name}"
+        if {"name": name, "newName": path, "digest": _digest(name)} in yaml.safe_load(content).get("images", []):
+            pinned_on_origin.add(name)
     return first, second, outputs, summary, pinned_on_origin
 
 
@@ -333,3 +353,105 @@ def test_scan_disabled_service_needs_no_scan_result(tmp_path):
     assert "roundhouse" in on_origin
     assert "roundhouse" in outputs["pinned"].split()
     assert second.returncode == 0
+
+
+@pytest.mark.parametrize("published_before_first_attempt", [False, True])
+def test_concurrent_publish_preserves_other_changes_and_holds_conflicting_alias(tmp_path, published_before_first_attempt):
+    pin, fail = _steps()
+    work, inputs, env = _setup(
+        tmp_path,
+        artifacts=list(SERVICES),
+        scans={"switchyard-api": "pass", "switchyard-ui": "pass"},
+    )
+    # Another run changes the same API alias, a different alias under the same
+    # file, and a non-image field. Only the API alias overlaps this build.
+    competitor = tmp_path / "competitor"
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "clone", str(origin), str(competitor))
+    _git(competitor, "config", "user.email", "t@example.invalid")
+    _git(competitor, "config", "user.name", "t")
+    kdir = SERVICES["switchyard-api"][1]
+    target = f"{kdir}/kustomization.yaml"
+    newer_api = {
+        "name": "switchyard-api",
+        "newName": f"ghcr.io/{REPOSITORY}/switchyard-api",
+        "digest": _digest("newer-switchyard-api"),
+    }
+    sibling = {"name": "waybill", "newName": f"ghcr.io/{REPOSITORY}/waybill", "digest": _digest("newer-waybill")}
+    shared_fields = {"resources": [], "labels": [{"pairs": {"concurrent": "kept"}}]}
+    source_ui = {
+        "name": "switchyard-ui",
+        "newName": f"ghcr.io/{REPOSITORY}/switchyard-ui",
+        "digest": _digest("from-source-switchyard-ui"),
+    }
+    (competitor / target).write_text(yaml.safe_dump({**shared_fields, "images": [newer_api, source_ui, sibling]}))
+    _git(competitor, "commit", "-am", "publish competing pins")
+
+    if published_before_first_attempt:
+        _git(competitor, "push", "origin", "main")
+        work = tmp_path / "shallow-publication-checkout"
+        _git(tmp_path, "clone", "--depth=1", origin.as_uri(), str(work))
+        source = subprocess.run(
+            ["git", "cat-file", "-e", env["GITHUB_SHA"]], cwd=work, check=False, capture_output=True
+        )
+        assert source.returncode != 0, "the publication checkout must fetch the earlier source"
+    else:
+        # Interleave the sibling's real commit after the first fetch/reset and
+        # immediately before our first push. Git rejects the stale branch.
+        env["REAL_GIT"] = shutil.which("git")
+        env["RACING_WORKTREE"] = str(competitor)
+        env["RACE_MARKER"] = str(tmp_path / "race")
+        shim = tmp_path / "shims" / "git"
+        shim.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1 $2 $3" = "push origin main" ] && [ ! -f "$RACE_MARKER" ]; then\n'
+            '  touch "$RACE_MARKER"\n'
+            '  "$REAL_GIT" -C "$RACING_WORKTREE" push origin main || exit $?\n'
+            "fi\n"
+            'exec "$REAL_GIT" "$@"\n'
+        )
+        shim.chmod(0o755)
+
+    first = _run(pin["run"], inputs, work, env)
+    assert first.returncode == 0, first.stdout + first.stderr
+    if not published_before_first_attempt:
+        assert "Push failed (likely concurrent update)" in first.stdout
+        assert "Push succeeded on attempt 2" in first.stdout
+    assert Path(env["GITHUB_OUTPUT"]).read_text() == "pinned=switchyard-ui roundhouse\n"
+    manifest = yaml.safe_load(_git(origin, "show", f"main:{target}").stdout)
+    assert {field: manifest[field] for field in shared_fields} == shared_fields
+    assert {entry["name"]: entry for entry in manifest["images"]} == {
+        entry["name"]: entry
+        for entry in (
+            newer_api,
+            sibling,
+            {
+                "name": "switchyard-ui",
+                "newName": f"ghcr.io/{REPOSITORY}/switchyard-ui",
+                "digest": _digest("switchyard-ui"),
+            },
+        )
+    }
+    second = _run(fail["run"], inputs, work, {**env, "PINNED": "switchyard-ui roundhouse", "PIN_OUTCOME": "success"})
+    assert second.returncode == 1
+    assert "the same image entry changed after this build source" in Path(env["GITHUB_STEP_SUMMARY"]).read_text()
+
+
+def test_already_published_exact_images_are_idempotent(tmp_path):
+    pin, _ = _steps()
+    work, inputs, env = _setup(
+        tmp_path,
+        artifacts=list(SERVICES),
+        scans={"switchyard-api": "pass", "switchyard-ui": "pass"},
+    )
+    first = _run(pin["run"], inputs, work, env)
+    assert first.returncode == 0, first.stdout + first.stderr
+    origin = tmp_path / "origin.git"
+    published = _git(origin, "rev-parse", "main").stdout
+    Path(env["GITHUB_OUTPUT"]).write_text("")
+
+    repeated = _run(pin["run"], inputs, work, env)
+    assert repeated.returncode == 0, repeated.stdout + repeated.stderr
+    assert "No changes to commit" in repeated.stdout
+    assert _git(origin, "rev-parse", "main").stdout == published
+    assert Path(env["GITHUB_OUTPUT"]).read_text() == "pinned=switchyard-api switchyard-ui roundhouse\n"
