@@ -7,6 +7,6 @@ resources:
 - service.yaml
 
 images:
-- digest: sha256:50080ba2866835e7e6632f926fa508b1e9e3664501226f7caaadbfa10d12a9a9
+- digest: sha256:f525a0cf2d53a9f40e108ccb1c71c9972e77758b1b757ebc1dd50e48ba236948
   name: ghcr.io/madfam-org/enclii/admin-console
   newName: ghcr.io/madfam-org/enclii/dispatch
