@@ -47,6 +47,7 @@ encouraging direct `kubectl`.
 enclii ops capabilities
 enclii ops apps status digifab-quoting-services --json
 enclii ops apps diff monitoring -n argocd --json
+enclii ops secrets external example-externalsecret -n example --json
 enclii ops apps retire legacy-app -n argocd --apply --reason "retire reviewed legacy Argo application"
 enclii ops jobs list -n forgesight --json
 enclii ops jobs trigger forgesight-mexico-wave-seed -n forgesight --apply --reason "populate verified market data"
@@ -75,6 +76,12 @@ enclii secrets vault-backfill enclii-secrets --namespace enclii --vault-path sec
 ./scripts/post-deploy-ga-adapters.sh
 ./scripts/wave1-ga-ops.sh --apply --backup-drill --reason "GA Wave 1"
 ```
+
+For a named ExternalSecret, `projectionCounts` shows the live counts of
+`spec.data` and `spec.dataFrom`. Compare them with the rendered manifest when
+Argo reports drift. The counts describe the ExternalSecret spec. The Ready
+condition reports controller reconciliation separately. The count readback
+excludes provider references and templates. The command never opens the generated Secret.
 
 ## Argo tracking declaration
 

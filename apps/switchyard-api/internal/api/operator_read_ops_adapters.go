@@ -74,12 +74,35 @@ func (h *Handler) readDynamicResources(ctx context.Context, namespace, target st
 		if gvr == (schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}) {
 			addArgoApplicationReleaseReadback(entry, item)
 		}
+		if target != "" && gvr == (schema.GroupVersionResource{Group: "external-secrets.io", Version: "v1beta1", Resource: "externalsecrets"}) {
+			entry["projectionCounts"] = externalSecretProjectionCounts(item.Object)
+		}
 		out = append(out, entry)
 	}
 	sort.Slice(out, func(left, right int) bool {
 		return fmt.Sprint(out[left]["name"]) < fmt.Sprint(out[right]["name"])
 	})
 	return out, nil
+}
+
+// Count the ExternalSecret's declared entries without returning their keys,
+// provider references, or templates, or reading the generated Secret.
+func externalSecretProjectionCounts(object map[string]any) map[string]int {
+	counts := make(map[string]int, 2)
+	for _, field := range []string{"data", "dataFrom"} {
+		value, found, err := unstructured.NestedFieldNoCopy(object, "spec", field)
+		if err != nil {
+			continue
+		}
+		if !found {
+			counts[field] = 0
+			continue
+		}
+		if entries, ok := value.([]any); ok {
+			counts[field] = len(entries)
+		}
+	}
+	return counts
 }
 
 // Release readback is deliberately a projection, never a copy of Application
