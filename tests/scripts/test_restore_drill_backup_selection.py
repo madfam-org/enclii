@@ -31,17 +31,25 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = REPO_ROOT / "infra/k8s/production/backup/restore-drill-cronjob.yaml"
 
-# Stub aws CLI. `s3 ls` serves $FIXTURE_DIR/listing.txt; `s3 cp` records the
-# source URL it was asked to fetch and writes a few bytes to the destination.
+# Stub aws CLI. `s3 ls` serves the listing and `s3api get-object` records
+# the selected object before simulating a full, interrupted or empty body.
 FAKE_AWS = """\
 #!/bin/bash
 set -uo pipefail
 case "$1 $2" in
   "s3 ls")
     cat "$FIXTURE_DIR/listing.txt"; exit 0 ;;
-  "s3 cp")
-    echo "$3" >> "$FIXTURE_DIR/cp.log"
-    echo "dump" > "$4"; exit 0 ;;
+  "s3api get-object")
+    if [ "$#" -ne 9 ] || [ "$3" != --bucket ] || [ "$5" != --key ] || [ "$7" != --endpoint-url ]; then
+      echo "fake-aws: unexpected GetObject arguments" >&2
+      exit 1
+    fi
+    printf '%s\n' "s3://$4/$6" >> "$FIXTURE_DIR/get.log"
+    case "$FIXTURE_GET_RESULT" in
+      interrupted) printf 'partial' > "$9"; exit 12 ;;
+      empty) : > "$9"; exit 0 ;;
+      complete) printf 'dump' > "$9"; exit 0 ;;
+    esac ;;
 esac
 echo "fake-aws: unhandled call: $*" >&2
 exit 1
@@ -89,7 +97,9 @@ def _init_command() -> list[str]:
     return init["command"]
 
 
-def _run_init(tmp_path: Path, listing: str) -> tuple[subprocess.CompletedProcess, Path, Path]:
+def _run_init(
+    tmp_path: Path, listing: str, get_result: str = "complete"
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
     """Run the init container's script; return (process, fixture dir, /shared dir)."""
     fixture = tmp_path / "fixture"
     shared = tmp_path / "shared"
@@ -107,6 +117,7 @@ def _run_init(tmp_path: Path, listing: str) -> tuple[subprocess.CompletedProcess
     env = {
         "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
         "FIXTURE_DIR": str(fixture),
+        "FIXTURE_GET_RESULT": get_result,
         "R2_ACCOUNT_ID": "test-account",
         "R2_BUCKET": "enclii-backups",
         "HOME": str(tmp_path),
@@ -141,9 +152,10 @@ def test_picks_newest_dated_dump(tmp_path: Path, listing: str, expected: str) ->
     proc, fixture, shared = _run_init(tmp_path, listing)
 
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert (fixture / "cp.log").read_text().splitlines() == [
+    assert (fixture / "get.log").read_text().splitlines() == [
         f"s3://enclii-backups/postgres/{expected}"
     ]
+    assert (shared / "backup.sql.gz").read_bytes() == b"dump"
     assert (shared / "backup-name.txt").read_text().strip() == expected
 
     # The pick must pass the restore-drill container's own name gate, and the
@@ -165,5 +177,22 @@ def test_only_rolling_copy_fails_with_a_message(tmp_path: Path) -> None:
 
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert "FAIL: No backups found" in proc.stdout
-    assert not (fixture / "cp.log").exists()
+    assert not (fixture / "get.log").exists()
     assert not (shared / "backup-name.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "get_result, expected_code, expected_body",
+    [("interrupted", 12, b"partial"), ("empty", 1, b"")],
+)
+def test_unusable_download_never_publishes_the_backup_name(
+    tmp_path: Path, get_result: str, expected_code: int, expected_body: bytes
+) -> None:
+    proc, fixture, shared = _run_init(tmp_path, ROLLING_COPY_NEWEST, get_result)
+    assert proc.returncode == expected_code, proc.stdout + proc.stderr
+    assert len((fixture / "get.log").read_text().splitlines()) == 1
+    assert (shared / "backup.sql.gz").read_bytes() == expected_body
+    assert not (shared / "backup-name.txt").exists()
+    assert "Downloaded:" not in proc.stdout
+    if get_result == "empty":
+        assert "FAIL: Downloaded backup is empty" in proc.stdout
