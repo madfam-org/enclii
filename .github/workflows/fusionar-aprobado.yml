@@ -11,6 +11,9 @@
 #
 # Sólo cuentan las etiquetas de las cuentas en `vars.APROBADORES_FUSION`
 # (por omisión, «aldoruizluna»). Los agentes nunca ponen esta etiqueta.
+# Si GitHub bloquea pull_request_target, un aprobador puede despachar este
+# workflow desde la rama principal con el número de PR y el SHA completo.
+# Se comprueban la etiqueta vigente, su autor y las corridas de ese head.
 #
 # Identidad de fusión. Un push hecho con GITHUB_TOKEN no dispara el CI ni el
 # despliegue de main, así que la fusión necesita otra identidad, en este orden:
@@ -36,6 +39,15 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR a aprobar (vacío junto con head_sha para revisar lo ya aprobado)'
+        type: string
+        required: false
+      head_sha:
+        description: 'SHA completo del head a aprobar'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -51,6 +63,7 @@ concurrency:
 
 jobs:
   fusionar:
+    if: github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -80,10 +93,84 @@ jobs:
             const aprobadores = process.env.APROBADORES.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
             const BOT = 'github-actions[bot]';
 
+            const contextoPR = n => `${CONTEXTO}/pr-${n}`;
+            const tieneEtiqueta = pr => pr.labels.some(l => l.name === ETIQUETA);
+
+            async function etiquetaDeAprobador(n) {
+              const eventos = await github.paginate(github.rest.issues.listEvents, {owner, repo, issue_number: n, per_page: 100});
+              const vigente = eventos
+                .filter(e => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === ETIQUETA)
+                .sort((a, b) => b.id - a.id)[0];
+              return vigente?.event === 'labeled' && aprobadores.includes((vigente.actor?.login || '').toLowerCase());
+            }
+
+            async function headEnVerde(n, head, estados) {
+              const otros = estados.filter(s => s.context !== CONTEXTO && s.context !== contextoPR(n) && s.context !== TREN);
+              const ultimoPorContexto = new Map();
+              for (const s of otros) if (!ultimoPorContexto.has(s.context)) ultimoPorContexto.set(s.context, s);
+              if ([...ultimoPorContexto.values()].some(s => s.state !== 'success')) { core.info(`#${n}: hay estados de commit sin verde.`); return false; }
+              const corridas = (await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {owner, repo, head_sha: head, per_page: 100}))
+                .filter(r => r.name !== process.env.ESTE_WORKFLOW);
+              if (!corridas.some(r => r.name === 'CI Pipeline')) {
+                core.info(`#${n}: todavía no hay CI en ${head.slice(0, 8)}.`);
+                return false;
+              }
+              const pendientes = corridas.filter(r => r.status !== 'completed');
+              if (pendientes.length) { core.info(`#${n}: corriendo: ${pendientes.map(r => r.name).join(', ')}.`); return false; }
+              const rojas = corridas.filter(r => !['success', 'skipped', 'neutral'].includes(r.conclusion));
+              if (rojas.length) { core.info(`#${n}: sin verde: ${rojas.map(r => `${r.name}=${r.conclusion}`).join(', ')}.`); return false; }
+              const checks = await github.paginate(github.rest.checks.listForRef, {owner, repo, ref: head, per_page: 100});
+              const checksRojos = checks.filter(c => c.app?.slug !== 'github-actions' && (c.status !== 'completed' || !['success', 'skipped', 'neutral'].includes(c.conclusion)));
+              if (checksRojos.length) { core.info(`#${n}: checks externos sin verde.`); return false; }
+              return true;
+            }
+
+            // GitHub puede impedir pull_request_target en repos públicos.
+            // El despacho con inputs autoriza un solo PR y un solo head.
+            let despacho;
+            if (context.eventName === 'workflow_dispatch') {
+              const ramaPrincipal = context.payload.repository?.default_branch;
+              if (!ramaPrincipal || context.ref !== `refs/heads/${ramaPrincipal}`) {
+                core.setFailed('El despacho sólo se permite desde la rama principal.');
+                return;
+              }
+              const {pr_number: numero = '', head_sha: head = ''} = context.payload.inputs || {};
+              if (numero || head) {
+                const actor = (context.actor || '').toLowerCase();
+                const ejecutor = (process.env.GITHUB_TRIGGERING_ACTOR || '').toLowerCase();
+                if (!aprobadores.includes(actor) || !aprobadores.includes(ejecutor)) {
+                  core.setFailed('Sólo un aprobador puede despachar o reejecutar una aprobación.');
+                  return;
+                }
+                const n = Number(numero);
+                if (!/^[1-9][0-9]*$/.test(numero) || !Number.isSafeInteger(n) || !/^[0-9a-f]{40}$/.test(head)) {
+                  core.setFailed('La aprobación requiere un número de PR y un SHA completo.');
+                  return;
+                }
+                const {data: pr} = await github.rest.pulls.get({owner, repo, pull_number: n});
+                if (pr.state !== 'open' || pr.draft || pr.base.ref !== ramaPrincipal ||
+                    pr.head.sha !== head || pr.mergeable !== true || !tieneEtiqueta(pr)) {
+                  core.setFailed('El PR debe estar abierto, listo, sin conflictos, etiquetado y en el head indicado.');
+                  return;
+                }
+                if (!(await etiquetaDeAprobador(n))) {
+                  core.setFailed('La etiqueta vigente tiene que haberla puesto un aprobador.');
+                  return;
+                }
+                const estados = await github.paginate(github.rest.repos.listCommitStatusesForRef, {owner, repo, ref: head, per_page: 100});
+                if (!(await headEnVerde(n, head, estados))) {
+                  core.setFailed('Aún no hay comprobaciones verdes para ese head.');
+                  return;
+                }
+                await github.rest.repos.createCommitStatus({owner, repo, sha: head, state: 'success', context: contextoPR(n),
+                  description: `Aprobado por ${actor} para el PR #${n} en ${head.slice(0, 8)}`.slice(0, 140)});
+                despacho = {numero: n, head};
+              }
+            }
+
             // 1. Eventos del propio PR: registrar la aprobación o retirarla.
             if (context.eventName === 'pull_request_target') {
               const pr = context.payload.pull_request, accion = context.payload.action;
-              const tieneEtiqueta = pr.labels.some(l => l.name === ETIQUETA);
               if (accion === 'labeled' && context.payload.label?.name === ETIQUETA) {
                 const quien = (context.payload.sender?.login || '').toLowerCase();
                 if (!aprobadores.includes(quien)) {
@@ -94,7 +181,7 @@ jobs:
                 }
                 await github.rest.repos.createCommitStatus({owner, repo, sha: pr.head.sha, state: 'success', context: CONTEXTO,
                   description: `Aprobado por ${quien} en ${pr.head.sha.slice(0, 8)}`.slice(0, 140)});
-              } else if (accion === 'synchronize' && tieneEtiqueta) {
+              } else if (accion === 'synchronize' && tieneEtiqueta(pr)) {
                 await github.rest.issues.removeLabel({owner, repo, issue_number: pr.number, name: ETIQUETA}).catch(() => {});
                 await github.rest.issues.createComment({owner, repo, issue_number: pr.number,
                   body: `Llegó un commit nuevo (${pr.head.sha.slice(0, 8)}) después de la aprobación: se retiró «${ETIQUETA}». Vuelve a ponerla para aprobar este head.`});
@@ -128,13 +215,15 @@ jobs:
             }
 
             const abiertos = await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100});
-            for (const resumen of abiertos.filter(p => p.labels.some(l => l.name === ETIQUETA))) {
+            for (const resumen of abiertos.filter(p => tieneEtiqueta(p) && (!despacho || despacho.numero === p.number))) {
               const n = resumen.number;
               const {data: pr} = await github.rest.pulls.get({owner, repo, pull_number: n});
               const head = pr.head.sha;
+              if (pr.state !== 'open' || !tieneEtiqueta(pr) || (despacho && despacho.head !== head)) continue;
               if (pr.draft) { core.info(`#${n}: borrador, no se fusiona.`); continue; }
               const estados = await github.paginate(github.rest.repos.listCommitStatusesForRef, {owner, repo, ref: head, per_page: 100});
-              const aprobacion = estados.find(s => s.context === CONTEXTO);
+              const aprobacionManual = estados.find(s => s.context === contextoPR(n));
+              const aprobacion = aprobacionManual ?? (!despacho && estados.find(s => s.context === CONTEXTO));
               if (!aprobacion || aprobacion.state !== 'success' || aprobacion.creator?.login !== BOT) {
                 core.info(`#${n}: el head ${head.slice(0, 8)} no tiene la aprobación de este workflow.`); continue;
               }
@@ -146,22 +235,13 @@ jobs:
                   `(internal-devops, access/github-actions-credentials.md). En cuanto exista, el tren fusiona lo aprobado sin volver a etiquetar.`);
                 continue;
               }
-              const otros = estados.filter(s => s.context !== CONTEXTO && s.context !== TREN);
-              const ultimoPorContexto = new Map();
-              for (const s of otros) if (!ultimoPorContexto.has(s.context)) ultimoPorContexto.set(s.context, s);
-              if ([...ultimoPorContexto.values()].some(s => s.state !== 'success')) { core.info(`#${n}: hay estados de commit sin verde.`); continue; }
-              const corridas = (await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {owner, repo, head_sha: head, per_page: 100}))
-                .filter(r => r.name !== process.env.ESTE_WORKFLOW);
-              if (corridas.length === 0) { core.info(`#${n}: todavía no hay corridas en ${head.slice(0, 8)}.`); continue; }
-              const pendientes = corridas.filter(r => r.status !== 'completed');
-              if (pendientes.length) { core.info(`#${n}: corriendo: ${pendientes.map(r => r.name).join(', ')}.`); continue; }
-              const rojas = corridas.filter(r => !['success', 'skipped', 'neutral'].includes(r.conclusion));
-              if (rojas.length) { core.info(`#${n}: sin verde: ${rojas.map(r => `${r.name}=${r.conclusion}`).join(', ')}.`); continue; }
-              const checks = await github.paginate(github.rest.checks.listForRef, {owner, repo, ref: head, per_page: 100});
-              const checksRojos = checks.filter(c => c.app?.slug !== 'github-actions' && (c.status !== 'completed' || !['success', 'skipped', 'neutral'].includes(c.conclusion)));
-              if (checksRojos.length) { core.info(`#${n}: checks externos sin verde.`); continue; }
+              if (!(await headEnVerde(n, head, estados))) continue;
               if (pr.mergeable === false) { core.warning(`#${n}: tiene conflictos con la base.`); continue; }
               if (pr.mergeable === null) { core.info(`#${n}: GitHub aún calcula si se puede fusionar.`); continue; }
+              if (aprobacion.context === contextoPR(n) && !(await etiquetaDeAprobador(n))) {
+                core.info(`#${n}: la etiqueta vigente no es de un aprobador.`);
+                continue;
+              }
               try {
                 const {data: r} = await fusionador.rest.pulls.merge({owner, repo, pull_number: n, sha: head, merge_method: 'squash'});
                 core.notice(`#${n} fusionado: ${r.sha}`);
