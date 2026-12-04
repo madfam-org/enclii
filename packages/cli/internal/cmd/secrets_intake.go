@@ -40,6 +40,7 @@ Examples:
 
 	cmd.AddCommand(newSecretsIntakeTargetsCommand(cfg))
 	cmd.AddCommand(newSecretsTrainingCapabilitiesCommand(cfg))
+	cmd.AddCommand(newSecretsCouplerPresenceCommand(cfg))
 	cmd.AddCommand(newSecretsIntakeStatusCommand(cfg))
 	cmd.AddCommand(newSecretsIntakeSubmitCommand(cfg))
 	cmd.AddCommand(newSecretsIntakeGroupCommand(cfg))
