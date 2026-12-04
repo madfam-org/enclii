@@ -11,16 +11,42 @@ jest.mock("@janua/ui", () => ({ SignIn: () => <div>Local sign-in</div> }), { vir
 
 const loginWithOIDC = jest.fn();
 const push = jest.fn();
-const oidc = { authMode: "oidc", isAuthenticated: false, isLoading: false, loginWithOIDC } as const;
+const router: ReturnType<typeof useRouter> = {
+  back: jest.fn(),
+  forward: jest.fn(),
+  refresh: jest.fn(),
+  push,
+  replace: jest.fn(),
+  prefetch: jest.fn(),
+  bfcacheId: "login-test",
+};
+
+const oidc: ReturnType<typeof useAuth> = {
+  user: null,
+  authMode: "oidc",
+  isAuthenticated: false,
+  isLoading: false,
+  authError: null,
+  clearAuthError: jest.fn(),
+  login: jest.fn(),
+  register: jest.fn(),
+  loginWithOIDC,
+  handleOAuthCallback: jest.fn(),
+  storeTokensFromRedirect: jest.fn(),
+  logout: jest.fn(),
+  refreshTokens: jest.fn(),
+  getAccessToken: jest.fn(),
+  getIDPToken: jest.fn(),
+};
 
 function setAuthState(overrides: Partial<ReturnType<typeof useAuth>> = {}) {
-  jest.mocked(useAuth).mockReturnValue({ ...oidc, ...overrides } as ReturnType<typeof useAuth>);
+  jest.mocked(useAuth).mockReturnValue({ ...oidc, ...overrides });
 }
 
 beforeEach(() => {
   loginWithOIDC.mockReset().mockResolvedValue(undefined);
   push.mockReset();
-  jest.mocked(useRouter).mockReturnValue({ push } as ReturnType<typeof useRouter>);
+  jest.mocked(useRouter).mockReturnValue(router);
   setAuthState();
   window.history.replaceState(null, "", "/login");
 });
