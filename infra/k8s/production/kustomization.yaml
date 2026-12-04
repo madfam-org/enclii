@@ -72,7 +72,7 @@ images:
 - digest: sha256:5b79d5e34805e7c016bf3d0379838fbe95b0ffe24a3642707f6dfc0bfd321cd9
   name: switchyard-api
   newName: ghcr.io/madfam-org/enclii/switchyard-api
-- digest: sha256:e9b4b4f4c91f9c1589fdd02862c5455a4ad313c73e524846cad3cdab291a2caa
+- digest: sha256:b6a22f2f24f3803cd9e9971a195bd2725416ea42113e5a19c6f2bb2879fa3ef9
   name: switchyard-ui
   newName: ghcr.io/madfam-org/enclii/switchyard-ui
 - digest: sha256:0d112d90841cf8ffcbf93810e1284d079f1b48d63196e58b7d60bd728300eaec
