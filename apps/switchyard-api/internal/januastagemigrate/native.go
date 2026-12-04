@@ -153,7 +153,8 @@ func ClosedJob(want, actual *batchv1.Job, suspended bool) bool {
 	if pod.ServiceAccountName == "default" {
 		pod.ServiceAccountName = ""
 	}
-	if pod.DeprecatedServiceAccount == "default" {
+	serviceAccount := desired.Spec.Template.Spec.ServiceAccountName
+	if pod.DeprecatedServiceAccount == serviceAccount || serviceAccount == "" && pod.DeprecatedServiceAccount == "default" {
 		pod.DeprecatedServiceAccount = ""
 	}
 	for i := range pod.Containers {
