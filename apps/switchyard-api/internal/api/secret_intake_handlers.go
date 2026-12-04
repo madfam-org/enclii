@@ -147,6 +147,10 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_values", "message": err.Error()})
 		return
 	}
+	if err := secretsintake.ValidatePanalEnrollment(target.ID, updates); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_values", "message": err.Error()})
+		return
+	}
 
 	keysGenerated, err := applyGeneratedIntakeValues(target, req.Generate, updates)
 	if err != nil {

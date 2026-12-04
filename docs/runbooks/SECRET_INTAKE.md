@@ -102,6 +102,11 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `dhanam/referral-webhook-secret` | `secret/dhanam/referral` | `referral_webhook_secret` (generated; same section) |
 | `madfam-crawler/api-key-<caller>` | `secret/madfam-crawler` | `api_key_<caller>` for forgesight, fortuna, tulana, rondelio, avala, tezca (generated; same section) |
 | `nauta/phynd-crm-oauth` | `secret/nauta` | `phynd_crm_oauth_client_id`, `phynd_crm_oauth_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-phynd-crm`; same section) |
+| `nauta/erp-notification-producers` | `secret/nauta` | `published_plinth_producers`, supplied-only Panal binding map |
+| `karafiel/nauta-panal-pilot` | `secret/karafiel` | `nauta_panal_pilot`, supplied-only taxpayer and recipient binding |
+| `karafiel/nauta-panal-client` | `secret/karafiel` | `nauta_panal_client_id`, `nauta_panal_client_secret`, supplied as one Janua pair |
+| `dhanam/nauta-panal` | `secret/dhanam` | `nauta_payment_alert_pilot`, `nauta_payment_alert_client_id`, `nauta_payment_alert_client_secret`, supplied together |
+| `avala/nauta-panal` | `secret/avala` | `nauta_panal_pilot`, `nauta_panal_client_id`, `nauta_panal_client_secret`, supplied together |
 | `phynd-crm/lead-intake` | `secret/phynd-crm` | `lead_intake_secret` (shared group `phynd-crm/lead-intake-hmac`: one generated value for the four rows; see [phynd-crm lead-intake key](#phynd-crm-lead-intake-key-2026-11-15)) |
 | `kalya/phynd-crm-lead-intake` | `secret/kalya` | `phynd_crm_lead_intake_secret` (same group and section) |
 | `madfam-site/phynd-crm-lead-intake` | `secret/madfam-site` | `phynd_crm_lead_intake_secret` (same group and section) |
@@ -1474,6 +1479,30 @@ declare. Entropy defaults to 32 bytes and can be raised per target with a
 Targets with `generate: {disabled: true}` accept supplied values only; they
 refuse `--generate`. A fixed `generate.profile` selects typed initialization
 instead of generic unpadded base64url and cannot override the entropy policy.
+
+### Panal enrollment data
+
+The Panal targets accept only reviewed supplied values. Nauta's binding
+is an array of `{clientId,moduleSlug,januaOrganizationId}` records. Client IDs
+and organization/module pairs must be unique. The supported modules are
+Karafiel, Dhanam, and Avala. An empty array removes all publisher bindings.
+
+The Karafiel pilot records `{rfc,janua_organization_id,client_id,recipients}`
+for one reviewed taxpayer and up to ten distinct subjects. Its credential
+target accepts both Janua fields in a single write. Dhanam records an exact
+space, organization and reviewed user/subject pairs. Avala records an exact
+organization, client ID and reviewed subjects. Dhanam and Avala each submit
+their pilot and credential pair together. Intake checks structure. The app
+owners verify that tenant, client and recipients correspond to current grants.
+Each app projects its dedicated ExternalSecret after the matching properties
+are present.
+
+The publisher requires a confidential Janua `client_credentials` client with
+audience `nauta-api`, the exact `nauta-plinth-alerts:publish` grant, and the
+approved organization in its authorization record. The existing OIDC schema
+supports a reviewed fixed `organization_id`. The `--organization-id` override
+is for ordinary authorization-code profiles. The intake targets do not create
+OAuth clients or establish their organization, audience, or grant.
 
 ### After intake: ESO → reloader
 
