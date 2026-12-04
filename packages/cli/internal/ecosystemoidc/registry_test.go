@@ -272,6 +272,28 @@ func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	}, buildIntakeValues(reg.Issuer, "jnc_telesia", "s3cr3t", p))
 }
 
+// Reconciliation replaces the complete callback list. Verify the registered
+// client keeps both client-facing and internal workspace hosts.
+func TestLoadRegistry_nautaPortalCallbacks(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["nauta-portal"]
+	require.True(t, ok)
+	assert.ElementsMatch(t, []string{
+		"http://localhost:3000/api/auth/callback",
+		"http://localhost:3000/api/auth/callback/janua",
+		"https://crea-erp.madfam.io/api/auth/callback",
+		"https://crea-erp.madfam.io/api/auth/callback/janua",
+		"https://crea.madfam.io/api/auth/callback",
+		"https://crea.madfam.io/api/auth/callback/janua",
+		"https://ensayo.madfam.io/api/auth/callback/janua",
+		"https://erp.creatumundo.mx/api/auth/callback",
+		"https://erp.creatumundo.mx/api/auth/callback/janua",
+		"https://erp.madfam.io/api/auth/callback",
+		"https://erp.madfam.io/api/auth/callback/janua",
+	}, p.JanuaClient.RedirectURIs)
+}
+
 func TestLoadRegistry_yantra4dStudioPublicLoginClient(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
