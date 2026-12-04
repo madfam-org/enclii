@@ -1095,12 +1095,17 @@ Rotation is the same `intake submit` followed by the same restart.
 
 ### Synthetic buyer identity (2026-10-14)
 
-The S-Gate 1 synthetic buyer (`infra/k8s/production/synthetics/`) buys Dhanam
-Essentials on **staging** with **Stripe test mode** every 15 minutes and pages
-when the staging money path breaks (`SyntheticCheckoutFailing`). It signs in as
-a dedicated staging identity. It holds **no Stripe key**: only Dhanam holds
-Stripe keys. Between runs, Dhanam staging's synthetic-cancel endpoint cancels
-the identity's test subscription, called as that identity.
+The scheduled `dhanam.essentials.pricing-to-boundary` check verifies Dhanam's
+public pricing and registration in pre-session mode. The staging checkout
+schedule is disabled. This procedure applies only to an approved restart of
+the staging checkout journey, after its payment receipt has an approved
+staging destination.
+
+The staging S-Gate 1 buyer signs in as this dedicated identity and buys
+Dhanam Essentials with Stripe test mode. Dhanam holds the Stripe keys. Its
+synthetic-cancel endpoint cancels the identity's test subscription between
+runs. The pre-session check uses its own journey ID and supplies no
+checkout, webhook or entitlement evidence for S-Gate 1.
 
 | Property in `secret/synthetics` | Target | Written by | ExternalSecret → Secret | Env in the runner |
 |---|---|---|---|---|

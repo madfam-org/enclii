@@ -1,7 +1,6 @@
 """
-Tests for the S-Gate 1 synthetic buyer: infra/k8s/production/synthetics, its
-Argo Application, its pushgateway ingress, its intake target and the
-`synthetic-journeys` rule group in prometheus.yaml.
+Tests for the pre-session synthetic job, pushgateway ingress, and Argo
+Application, plus the retained staging checkout intake and alert rules.
 
 Run with:
     pytest tests/scripts/test_synthetic_journeys.py -v
@@ -18,16 +17,14 @@ this one could silently stop working is pinned here:
 
   * every manifest is listed in the kustomization (`resources:` is an
     allowlist) and the Argo Application renders that path;
-  * the CronJob runs the staging-full journey, once at a time, with no retry,
-    non-root and read-only, with the identity env taken from the
-    ExternalSecret whose keys are exactly the intake target's;
+  * the CronJob runs only the public pre-session journey, once at a time,
+    with no retry, as non-root, with a read-only root filesystem and no
+    workload credentials;
   * the runner can reach DNS, public 443 and the pushgateway, and the
     pushgateway admits it; Prometheus scrapes the pushgateway with
     honor_labels (the 2026-08-11 "never scraped" lesson);
-  * the rules page (critical, category revenue-probe) with the product the
-    runner pushes, NotRunning does not double-page a failure CheckoutFailing
-    already covers, and the legacy synthetic-flow-probe rule no longer fires
-    on the runner's series;
+  * the retained checkout rules keep their staging-only scope and NotRunning
+    does not double-page a failure already covered by CheckoutFailing;
   * the image is pinned to a published digest. Until it is, the placeholder
     test below FAILS ON PURPOSE: that is the merge gate.
 
@@ -63,7 +60,9 @@ RULES_KEY = "synthetic-journeys-rules.yml"
 LEGACY_RULES_KEY = "synthetic-flow-probe-rules.yml"
 JOURNEY = "dhanam.staging.essentials.checkout"
 PRODUCT = "dhanam-staging-synthetic"
-CRONJOB = "journeys-dhanam-staging-checkout"
+STAGING_CRONJOB = "journeys-dhanam-staging-checkout"
+PRE_SESSION_JOURNEY = "dhanam.essentials.pricing-to-boundary"
+CRONJOB = "journeys-dhanam-essentials-pre-session"
 INTAKE_TARGET = "synthetics/dhanam-staging-checkout"
 CATEGORY = "revenue-probe"
 ZERO_DIGEST = "sha256:" + "0" * 64
@@ -162,6 +161,7 @@ def test_kustomize_renders_the_namespace_and_pins_the_image():
         if d["kind"] != "Namespace":
             assert d["metadata"]["namespace"] == "synthetics", d["metadata"]["name"]
     (cj,) = [d for d in docs if d["kind"] == "CronJob"]
+    assert cj["metadata"]["name"] == CRONJOB
     image = cj["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["image"]
     assert re.fullmatch(r"ghcr\.io/madfam-org/[a-z0-9/_-]+@sha256:[0-9a-f]{64}", image), image
 
@@ -197,29 +197,31 @@ def test_cronjob_schedule_and_job_shape():
     assert spec["schedule"] == "*/15 * * * *"
     assert spec["concurrencyPolicy"] == "Forbid"
     job = spec["jobTemplate"]["spec"]
-    assert job["backoffLimit"] == 0, "a retry hides a failure from the streak and buys a second subscription"
+    assert job["backoffLimit"] == 0, "preserve the outcome of each scheduled check"
     assert job["activeDeadlineSeconds"] < 15 * 60, "a hung run must end before the next one is due"
     assert _pod_spec()["restartPolicy"] == "Never"
 
 
-def test_cronjob_runs_the_staging_full_journey_and_pushes_metrics():
+def test_cronjob_runs_only_the_pre_session_journey_and_pushes_metrics():
     env = _env()
-    assert env["JOURNEYS_MODE"]["value"] == "staging-full"
-    assert re.fullmatch(env["JOURNEYS_FILTER"]["value"], JOURNEY)
-    assert not re.fullmatch(env["JOURNEYS_FILTER"]["value"], JOURNEY + ".x")
+    assert env["JOURNEYS_MODE"]["value"] == "pre-session"
+    selector = env["JOURNEYS_FILTER"]["value"]
+    assert re.fullmatch(selector, PRE_SESSION_JOURNEY)
+    assert not re.fullmatch(selector, PRE_SESSION_JOURNEY + ".x")
+    assert not re.fullmatch(selector, JOURNEY)
+    assert not re.fullmatch(selector, "dhanam.premium.pricing-to-boundary")
     assert env["JOURNEYS_PUSHGATEWAY_URL"]["value"] == "http://pushgateway.monitoring.svc.cluster.local:9091"
     assert env["JOURNEYS_OUT"]["value"] == "/app/out"
 
 
-def test_cronjob_takes_the_identity_only_from_the_external_secret():
-    es = _one(SYNTHETICS / "journeys-identity.externalsecret.yaml", "ExternalSecret")
-    secret = es["spec"]["target"]["name"]
+def test_cronjob_has_no_workload_credentials():
+    pod = _pod_spec()
     env = _env()
-    for name in IDENTITY_ENV:
-        ref = env[name]["valueFrom"]["secretKeyRef"]
-        assert ref == {"name": secret, "key": name}, name
-        assert "value" not in env[name]
+    assert not set(env) & set(IDENTITY_ENV)
+    assert all(set(entry) == {"name", "value"} for entry in env.values())
     assert "envFrom" not in _container()
+    assert not pod.get("initContainers")
+    assert all(set(volume) == {"name", "emptyDir"} for volume in pod["volumes"])
 
 
 def test_cronjob_pod_is_non_root_read_only_and_tokenless():
@@ -301,8 +303,7 @@ def test_external_secret_maps_exactly_the_intake_target_keys():
 
 
 def test_the_runner_holds_no_stripe_key():
-    """Only Dhanam holds Stripe keys (2026-04-25 rule). Reset and cleanup go
-    through Dhanam staging's synthetic-cancel endpoint, called as the identity."""
+    """Only Dhanam holds Stripe keys (2026-04-25 rule)."""
     target = yaml.safe_load(REGISTRY.read_text(encoding="utf-8"))["targets"][INTAKE_TARGET]
     es = _one(SYNTHETICS / "journeys-identity.externalsecret.yaml", "ExternalSecret")
     names = (
@@ -437,7 +438,7 @@ def test_not_running_is_45_minutes_and_names_the_runner_product():
     expr = _rules()["SyntheticJourneysNotRunning"]["expr"]
     assert expr.count("> 2700") == 3
     assert f'journey="{JOURNEY}"' in expr and f'product="{PRODUCT}"' in expr
-    assert f'cronjob="{CRONJOB}"' in expr and 'namespace="synthetics"' in expr
+    assert f'cronjob="{STAGING_CRONJOB}"' in expr and 'namespace="synthetics"' in expr
 
 
 def test_the_legacy_probe_rule_ignores_the_journeys_series():
@@ -460,7 +461,7 @@ def test_annotations_use_only_labels_and_value():
 # ---------------------------------------------------------------------------
 
 S = f'job="journeys",journey="{JOURNEY}",product="{PRODUCT}",env="staging"'
-KSM = f'kube_cronjob_created{{namespace="synthetics",cronjob="{CRONJOB}"}}'
+KSM = f'kube_cronjob_created{{namespace="synthetics",cronjob="{STAGING_CRONJOB}"}}'
 FAILING_SUMMARY = f"{PRODUCT} synthetic checkout failed 2 runs in a row: {JOURNEY}"
 NOT_RUNNING_SUMMARY = f"Synthetic journey {JOURNEY} has not passed or reported for 45 minutes"
 ALERT_LABELS = f"""

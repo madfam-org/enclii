@@ -14,10 +14,9 @@ spec:
 # Journey runner egress: DNS, public HTTPS, and the pushgateway.
 #
 #   - DNS to kube-dns (UDP and TCP 53).
-#   - TCP 443 to public addresses only: the staging hosts, Stripe and the
-#     identity provider are reached through their public edges, as a buyer
-#     reaches them. Private ranges (the pod and Service networks among them)
-#     are excluded, so the runner cannot reach an in-cluster service on 443.
+#   - TCP 443 to public addresses only. The runner's pre-session guard
+#     controls requests to the public price and registration boundary.
+#     Private ranges, including pod and Service networks, are excluded.
 #   - TCP 9091 to the pushgateway in `monitoring` (metrics push and the
 #     read-back of the previous run). The Service-network ipBlock is the same
 #     workaround deploy-pipeline-monitor-egress and arc-pool-health-egress

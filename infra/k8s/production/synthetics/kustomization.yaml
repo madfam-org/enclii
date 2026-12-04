@@ -1,4 +1,4 @@
-# Synthetic journeys (S-Gate 1): the Dhanam staging synthetic buyer.
+# Synthetic journeys: Dhanam Essentials public pre-session checks.
 #
 # Rendered by the `synthetics` Argo Application (infra/argocd/apps/synthetics.yaml).
 # `resources:` is an allowlist: a manifest in this directory that is not listed
@@ -18,6 +18,8 @@ resources:
   - resource-quota.yaml
   - network-policies.yaml
   - serviceaccount.yaml
+  # Preserve the existing identity and its ESO-owned Secret under Argo prune.
+  # The pre-session CronJob has no reference to either resource.
   - journeys-identity.externalsecret.yaml
   - cronjob.yaml
 
