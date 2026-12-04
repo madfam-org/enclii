@@ -119,6 +119,12 @@ func planFixture(t *testing.T) Plan {
 func kernelFixture(t *testing.T) (Plan, *Kernel, *kubefake.Clientset, *memoryJournal, *databaseFixture) {
 	t.Helper()
 	p := planFixture(t)
+	k, kube, j, db := kernelFixtureForPlan(t, p)
+	return p, k, kube, j, db
+}
+
+func kernelFixtureForPlan(t *testing.T, p Plan) (*Kernel, *kubefake.Clientset, *memoryJournal, *databaseFixture) {
+	t.Helper()
 	kube := kubefake.NewSimpleClientset()
 	j := &memoryJournal{}
 	db := &databaseFixture{p: p, kube: kube, journal: j}
@@ -167,7 +173,108 @@ func kernelFixture(t *testing.T) (Plan, *Kernel, *kubefake.Clientset, *memoryJou
 		require.Equal(t, "1", *options.Preconditions.ResourceVersion)
 		return false, nil, nil
 	})
-	return p, k, kube, j, db
+	return k, kube, j, db
+}
+
+func TestPlanBindsRegistryModeAndExactImage(t *testing.T) {
+	legacy := planFixture(t)
+	source := legacy.Source
+	source.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	native := januastagedb.NativeReceipt{ClusterUID: legacy.ClusterUID, RuntimeSecretUID: legacy.RuntimeSecretUID}
+	legacyJSON, e := json.Marshal(legacy)
+	require.NoError(t, e)
+	require.NotContains(t, string(legacyJSON), `"public_image"`)
+	require.Contains(t, string(legacyJSON), `"registry_secret_uid":"registry-secret","registry_secret_resource_version":"1"`)
+	legacyJob, e := legacy.Job()
+	require.NoError(t, e)
+	require.Equal(t, []corev1.LocalObjectReference{{Name: PullSecret}}, legacyJob.Spec.Template.Spec.ImagePullSecrets)
+	_, e = BuildPlan(legacy.Database, legacy.OperationID, source, native, "", "", legacy.NetworkSHA256, legacy.Reason)
+	require.ErrorIs(t, e, ErrRefused)
+
+	source.PublicImage = ImageRepository + "@sha256:" + strings.Repeat("9", 64)
+	require.NotEqual(t, source.Descriptor.Image, source.PublicImage)
+	_, e = BuildPlan(legacy.Database, legacy.OperationID, source, native, "", "", legacy.NetworkSHA256, legacy.Reason)
+	require.ErrorIs(t, e, ErrRefused)
+	source.PublicImage = source.Descriptor.Image
+	_, e = BuildPlan(legacy.Database, legacy.OperationID, source, native, legacy.RegistrySecretUID, "", legacy.NetworkSHA256, legacy.Reason)
+	require.ErrorIs(t, e, ErrRefused)
+	_, e = BuildPlan(legacy.Database, legacy.OperationID, source, native, "", legacy.RegistrySecretVersion, legacy.NetworkSHA256, legacy.Reason)
+	require.ErrorIs(t, e, ErrRefused)
+	public, e := BuildPlan(legacy.Database, legacy.OperationID, source, native, "", "", legacy.NetworkSHA256, legacy.Reason)
+	require.NoError(t, e)
+	require.NotEqual(t, legacy.SHA256, public.SHA256)
+	publicJSON, e := json.Marshal(public)
+	require.NoError(t, e)
+	require.NotContains(t, string(publicJSON), `"registry_secret_uid"`)
+	require.NotContains(t, string(publicJSON), `"registry_secret_resource_version"`)
+	require.Contains(t, string(publicJSON), `"public_image":"`+source.Descriptor.Image+`"`)
+	observe := func(context.Context, uuid.UUID) (SourceObservation, error) { return source, nil }
+	require.NoError(t, public.Revalidate(context.Background(), observe))
+	require.ErrorIs(t, legacy.Revalidate(context.Background(), observe), ErrRefused)
+	source.PublicImage = ""
+	require.NoError(t, legacy.Revalidate(context.Background(), observe))
+	require.ErrorIs(t, public.Revalidate(context.Background(), observe), ErrRefused)
+}
+
+func publicPlanFixture(t *testing.T) Plan {
+	t.Helper()
+	legacy := planFixture(t)
+	source := legacy.Source
+	source.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	source.PublicImage = source.Descriptor.Image
+	native := januastagedb.NativeReceipt{ClusterUID: legacy.ClusterUID, RuntimeSecretUID: legacy.RuntimeSecretUID}
+	p, e := BuildPlan(legacy.Database, legacy.OperationID, source, native, "", "", legacy.NetworkSHA256, legacy.Reason)
+	require.NoError(t, e)
+	return p
+}
+
+func TestPublicImageRequiresSeparateNativeProof(t *testing.T) {
+	ctx := context.Background()
+	p := publicPlanFixture(t)
+	k, kube, j, db := kernelFixtureForPlan(t, p)
+	k.registry = func(context.Context, Plan) error {
+		t.Fatal("public mode used the dedicated registry gate")
+		return nil
+	}
+	require.ErrorIs(t, k.DryAdmit(ctx, p), ErrRefused)
+	require.ErrorIs(t, k.Start(ctx, p), ErrRefused)
+	k.publicImage = func(context.Context, Plan) error { return ErrRefused }
+	require.ErrorIs(t, k.DryAdmit(ctx, p), ErrRefused)
+	require.ErrorIs(t, k.Start(ctx, p), ErrRefused)
+	require.Empty(t, kube.Actions())
+	require.False(t, j.claimed)
+	require.Zero(t, db.ownerReads)
+
+	proofs := 0
+	k = NewKernelWithPublicImageGate(kube, db, k.source, k.network, k.registry, func(_ context.Context, candidate Plan) error {
+		proofs++
+		require.Equal(t, p, candidate)
+		return nil
+	}, j)
+	require.NoError(t, k.Start(ctx, p))
+	require.Greater(t, proofs, 1)
+	job, e := kube.BatchV1().Jobs(p.DatabaseNamespace()).Get(ctx, p.JobName(), metav1.GetOptions{})
+	require.NoError(t, e)
+	require.Empty(t, job.Spec.Template.Spec.ImagePullSecrets)
+	require.Equal(t, corev1.PullAlways, job.Spec.Template.Spec.Containers[0].ImagePullPolicy)
+	require.Equal(t, p.Source.PublicImage, job.Spec.Template.Spec.Containers[0].Image)
+
+	pod := finishFixture(t, p, kube)
+	log := func(context.Context, string, string, ktypes.UID) ([]byte, error) {
+		return json.Marshal(receiptFixture(p))
+	}
+	pod.Spec.ImagePullSecrets = []corev1.LocalObjectReference{{Name: PullSecret}}
+	_, e = kube.CoreV1().Pods(pod.Namespace).Update(ctx, pod, metav1.UpdateOptions{})
+	require.NoError(t, e)
+	_, e = k.Inspect(ctx, p, log)
+	require.ErrorIs(t, e, ErrRefused)
+	pod.Spec.ImagePullSecrets = nil
+	_, e = kube.CoreV1().Pods(pod.Namespace).Update(ctx, pod, metav1.UpdateOptions{})
+	require.NoError(t, e)
+	k.source, k.publicImage = nil, nil
+	_, e = k.Inspect(ctx, p, log)
+	require.NoError(t, e)
+	require.NoError(t, k.Cleanup(ctx, p, nil))
 }
 
 func TestMigrationDryAdmitHasNoOwnerCredentialReadOrPersistentWrite(t *testing.T) {
@@ -184,6 +291,10 @@ func TestMigrationDryAdmitHasNoOwnerCredentialReadOrPersistentWrite(t *testing.T
 }
 func TestStartClaimsThenCreatesSuspendedJobBeforeOwnerCustody(t *testing.T) {
 	p, k, kube, j, db := kernelFixture(t)
+	k.publicImage = func(context.Context, Plan) error {
+		t.Fatal("dedicated registry mode used the public image gate")
+		return nil
+	}
 	require.NoError(t, k.Start(context.Background(), p))
 	require.Equal(t, 1, db.ownerReads)
 	require.Equal(t, []string{"SUSPENDED_JOB_CREATED", "OWNER_SECRET_CREATED", "JOB_STARTED"}, j.phases)
@@ -261,6 +372,29 @@ func TestKnownPreStartCredentialCanAbortWithoutCurrentSourceOrRegistry(t *testin
 	require.True(t, apierrors.IsNotFound(e))
 	require.ErrorIs(t, k.Start(context.Background(), p), ErrRefused)
 }
+
+func TestPublicImageAbortRetainsExactJobAfterProofIsWithdrawn(t *testing.T) {
+	ctx := context.Background()
+	p := publicPlanFixture(t)
+	k, kube, j, _ := kernelFixtureForPlan(t, p)
+	k.publicImage = func(context.Context, Plan) error {
+		if len(j.phases) >= 2 {
+			return ErrRefused
+		}
+		return nil
+	}
+	require.ErrorIs(t, k.Start(ctx, p), ErrRefused)
+	require.False(t, j.native.Started)
+	k.source, k.publicImage = nil, nil
+	require.NoError(t, k.AbortBeforeStart(ctx, p))
+	require.NoError(t, k.AbortBeforeStart(ctx, p))
+	require.Equal(t, "ABORTED_BEFORE_START", j.outcome.State)
+	require.True(t, j.native.OwnerRemoved)
+	job, e := kube.BatchV1().Jobs(p.DatabaseNamespace()).Get(ctx, p.JobName(), metav1.GetOptions{})
+	require.NoError(t, e)
+	require.True(t, closedAbortedJob(p, job))
+}
+
 func TestAbortCASWinsAgainstConcurrentUnsuspend(t *testing.T) {
 	p, k, kube, j, _ := kernelFixture(t)
 	triggered := false

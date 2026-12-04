@@ -36,6 +36,9 @@ type SourceObservation struct {
 	ManifestSourceSHA256   string     `json:"manifest_source_sha256"`
 	Descriptor             Descriptor `json:"descriptor"`
 	ObservedAt             string     `json:"observed_at"`
+	// PublicImage is the exact verified Janua image allowed for anonymous pulls.
+	// Empty keeps the dedicated registry custody contract.
+	PublicImage string `json:"public_image,omitempty"`
 }
 type SourceObserver func(context.Context, uuid.UUID) (SourceObservation, error)
 
@@ -45,8 +48,8 @@ type Plan struct {
 	Source                SourceObservation `json:"source"`
 	ClusterUID            ktypes.UID        `json:"cluster_uid"`
 	RuntimeSecretUID      ktypes.UID        `json:"runtime_secret_uid"`
-	RegistrySecretUID     ktypes.UID        `json:"registry_secret_uid"`
-	RegistrySecretVersion string            `json:"registry_secret_resource_version"`
+	RegistrySecretUID     ktypes.UID        `json:"registry_secret_uid,omitempty"`
+	RegistrySecretVersion string            `json:"registry_secret_resource_version,omitempty"`
 	NetworkSHA256         string            `json:"migration_network_sha256"`
 	Reason                string            `json:"-"`
 	ReasonSHA256          string            `json:"reason_sha256"`
@@ -54,7 +57,14 @@ type Plan struct {
 }
 
 func BuildPlan(database januastagedb.Plan, operation uuid.UUID, source SourceObservation, native januastagedb.NativeReceipt, registryUID ktypes.UID, registryVersion, network, reason string) (Plan, error) {
-	if database.Validate() != nil || operation == uuid.Nil || source.AuthorityID != database.Authority.ID || source.ManifestSourceRevision != database.Authority.SourceRevision || source.ManifestSourceSHA256 != database.Authority.SourceSHA256 || source.Descriptor.Validate() != nil || native.ClusterUID == "" || native.RuntimeSecretUID == "" || registryUID == "" || registryVersion == "" || !digest.MatchString(network) || strings.TrimSpace(reason) == "" || len(reason) > 512 {
+	if database.Validate() != nil || operation == uuid.Nil || source.AuthorityID != database.Authority.ID || source.ManifestSourceRevision != database.Authority.SourceRevision || source.ManifestSourceSHA256 != database.Authority.SourceSHA256 || source.Descriptor.Validate() != nil || native.ClusterUID == "" || native.RuntimeSecretUID == "" || !digest.MatchString(network) || strings.TrimSpace(reason) == "" || len(reason) > 512 {
+		return Plan{}, ErrRefused
+	}
+	if source.PublicImage == "" {
+		if registryUID == "" || registryVersion == "" {
+			return Plan{}, ErrRefused
+		}
+	} else if source.PublicImage != source.Descriptor.Image || registryUID != "" || registryVersion != "" {
 		return Plan{}, ErrRefused
 	}
 	stamp, e := time.Parse(time.RFC3339Nano, source.ObservedAt)
@@ -142,8 +152,7 @@ func (p Plan) Job() (*batchv1.Job, error) {
 			RunAsNonRoot: ptr.To(true), RunAsUser: ptr.To(int64(1001)), RunAsGroup: ptr.To(int64(1001)), FSGroup: ptr.To(int64(1001)),
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 		},
-		ImagePullSecrets: []corev1.LocalObjectReference{{Name: PullSecret}},
-		Containers:       []corev1.Container{container},
+		Containers: []corev1.Container{container},
 		Volumes: []corev1.Volume{
 			{Name: "owner", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
 				SecretName: p.SecretName(), DefaultMode: ptr.To(int32(0440)),
@@ -151,6 +160,9 @@ func (p Plan) Job() (*batchv1.Job, error) {
 			}}},
 			{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: ptr.To(resource.MustParse("128Mi"))}}},
 		},
+	}
+	if p.Source.PublicImage == "" {
+		pod.ImagePullSecrets = []corev1.LocalObjectReference{{Name: PullSecret}}
 	}
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: p.JobName(), Namespace: namespace, Labels: p.labels(), Annotations: p.annotations()},
