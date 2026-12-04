@@ -254,10 +254,8 @@ platforms:
         - authorization_code
         - refresh_token
 
-  # PARKED: registered and real, but no ExternalSecret projects these two
-  # properties yet. Provisioned anyway because a Janua client_secret is shown
-  # exactly once — capturing it now avoids a rotation on the day the portal
-  # surface is wired.
+  # The reconciliation replaces the full redirect list. Preserve verified
+  # portal callbacks when adding another workspace host.
   nauta-portal:
     intake_target: nauta/oidc-janua-portal
     intake_key_map:
@@ -272,8 +270,17 @@ platforms:
       is_confidential: true
       website_url: https://crea.madfam.io
       redirect_uris:
-        - https://crea.madfam.io/api/auth/callback
         - http://localhost:3000/api/auth/callback
+        - http://localhost:3000/api/auth/callback/janua
+        - https://crea-erp.madfam.io/api/auth/callback
+        - https://crea-erp.madfam.io/api/auth/callback/janua
+        - https://crea.madfam.io/api/auth/callback
+        - https://crea.madfam.io/api/auth/callback/janua
+        - https://ensayo.madfam.io/api/auth/callback/janua
+        - https://erp.creatumundo.mx/api/auth/callback
+        - https://erp.creatumundo.mx/api/auth/callback/janua
+        - https://erp.madfam.io/api/auth/callback
+        - https://erp.madfam.io/api/auth/callback/janua
       allowed_scopes:
         - openid
         - profile
