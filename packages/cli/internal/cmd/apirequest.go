@@ -62,6 +62,9 @@ func apiRequest(ctx context.Context, cfg *config.Config, method, path string, pa
 		return fmt.Errorf("unauthorized — run `enclii login` to refresh credentials")
 	}
 	if resp.StatusCode == http.StatusForbidden {
+		if msg, ok := projectRoleRefusal(respBody); ok {
+			return fmt.Errorf("forbidden — %s", msg)
+		}
 		return fmt.Errorf("forbidden — %s", forbiddenReason(path))
 	}
 	if resp.StatusCode >= 400 {
@@ -85,8 +88,9 @@ func apiRequest(ctx context.Context, cfg *config.Config, method, path string, pa
 // verbatim into the caller's roles and a rank assertable by string is a rank
 // any tenant administrator could mint for itself.
 //
-// Every /v1/admin/* route, the secret-intake routes and ops pods restart now
-// require that rank.
+// Every /v1/admin/* route, the secret-intake routes, every /v1/ops route and
+// every /v1/providers route (Cloudflare, Porkbun, Resend) now require that
+// rank.
 // The old message ("your account lacks permission") sent an operator looking
 // for a role to grant themselves, which is exactly the thing that no longer
 // exists. This one says what actually has to change and who can change it.
@@ -120,7 +124,31 @@ func isPlatformRankPath(path string) bool {
 	return strings.HasPrefix(trimmed, "/v1/admin/") ||
 		trimmed == "/v1/admin" ||
 		strings.HasPrefix(trimmed, "/v1/secrets/intake") ||
-		trimmed == "/v1/ops/pods/restart"
+		strings.HasPrefix(trimmed, "/v1/ops/") ||
+		strings.HasPrefix(trimmed, "/v1/providers/")
+}
+
+// projectRoleRefusal returns the API's own explanation of a per-project role
+// refusal (error code PROJECT_ROLE_REQUIRED): which role the action needs, on
+// which project, and the caller's role there. The API's sentence is used as
+// is, with a pointer to who can change it.
+func projectRoleRefusal(body []byte) (string, bool) {
+	var parsed struct {
+		Error struct {
+			Code    string            `json:"code"`
+			Message string            `json:"message"`
+			Details map[string]string `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Error.Code != "PROJECT_ROLE_REQUIRED" {
+		return "", false
+	}
+	msg := parsed.Error.Message
+	if msg == "" {
+		msg = fmt.Sprintf("this action needs the %q role on project %q; your role there is %q",
+			parsed.Error.Details["required_role"], parsed.Error.Details["project"], parsed.Error.Details["project_role"])
+	}
+	return msg + "\nA project admin (or an admin of the team that owns the project) can raise your role.", true
 }
 
 // apiRequestResponse is like apiRequest but returns the raw *http.Response.

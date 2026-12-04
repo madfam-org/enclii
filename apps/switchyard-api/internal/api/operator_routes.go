@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
 
 // RequirePlatformOperator gates estate operations on the server-resolved
@@ -24,33 +23,27 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 	}
 }
 
-// During the additive inventory rollout, existing operator routes retain
-// their original admin role guard. Inventory is new and requires platform rank
-// immediately, as do jobs suspend, apps bind-target/tracking, pods restart
-// and addons hibernate/backup-credential/cpu-request: a tenant admin must not reach another tenant's workloads, and the
-// admin role guard cannot tell a tenant admin from a platform operator. Both
-// this guard and adapter dispatch use the same domain param; an operation name
-// in the body cannot select or authorize another adapter.
+// Every /ops and /providers route requires the platform rank.
+//
+// Until the project-role change (internal/auth/project_role.go), the older
+// /ops verbs and the whole /providers tree were gated on the global `admin`
+// role only. Post-ADR-003 that role string means tenant_admin, so a tenant
+// administrator could plan and apply shared Cloudflare DNS, tunnels and zone
+// settings, the Porkbun registrar and Resend sending domains — resources no
+// tenant owns — and read cluster-wide pod diagnostics. The rank is resolved
+// server-side (users.is_platform_admin), is enforced immediately, and is not
+// switched off by ENCLII_TENANT_SCOPE_ENFORCE: these routes address shared
+// infrastructure. Both this guard and adapter dispatch use the same domain
+// param; an operation name in the body cannot select or authorize another
+// adapter.
 func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
-	legacyAdmin := h.auth.RequireRole(string(types.RoleAdmin))
 	platformOperator := h.RequirePlatformOperator()
-	ops := protected.Group("/ops")
-	ops.GET("/capabilities", legacyAdmin, h.GetOpsCapabilities)
-	ops.GET("/apps/bind-target/:idempotency_id", platformOperator, h.ReadServiceDeploymentTargetReceipt)
-	ops.POST("/:domain/:action", func(c *gin.Context) {
-		if c.Param("domain") == "inventory" || (c.Param("domain") == "jobs" && (c.Param("action") == "suspend" || c.Param("action") == "run-target")) ||
-			(c.Param("domain") == "apps" && (c.Param("action") == "bind-target" || c.Param("action") == "tracking" ||
-				c.Param("action") == "sync" || c.Param("action") == "sync-sweep" || c.Param("action") == "retire" || c.Param("action") == "rollback")) ||
-			(c.Param("domain") == "pods" && c.Param("action") == "restart") ||
-			(c.Param("domain") == "addons" && (c.Param("action") == "hibernate" || c.Param("action") == "backup-credential" || c.Param("action") == "cpu-request")) ||
-			(c.Param("domain") == "storage" && c.Param("action") == "prune-detached") {
-			platformOperator(c)
-			return
-		}
-		legacyAdmin(c)
-	}, h.HandleOpsOperation)
+	ops := protected.Group("/ops", platformOperator)
+	ops.GET("/capabilities", h.GetOpsCapabilities)
+	ops.GET("/apps/bind-target/:idempotency_id", h.ReadServiceDeploymentTargetReceipt)
+	ops.POST("/:domain/:action", h.HandleOpsOperation)
 
-	providers := protected.Group("/providers", legacyAdmin)
+	providers := protected.Group("/providers", platformOperator)
 	providers.GET("/capabilities", h.GetProviderCapabilities)
 	providers.POST("/:provider/:action", h.HandleProviderOperation)
 }

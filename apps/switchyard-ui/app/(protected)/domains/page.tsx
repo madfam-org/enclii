@@ -65,7 +65,11 @@ export default function DomainsPage() {
     lastSyncedAt,
     refresh,
   } = useDomains();
-  const { statusByDomain, isAdmin: resendAdmin } = useResendDomainStatus();
+  const {
+    statusByDomain,
+    isAdmin: resendAdmin,
+    restricted: resendRestricted,
+  } = useResendDomainStatus();
 
   // Banners + verifier-stale decision are derived from `coverage` so the
   // logic is pure and testable in `domain-coverage-banner.test.ts`.
@@ -534,6 +538,11 @@ export default function DomainsPage() {
               verifierStale={verifierStale}
               resendStatusByDomain={resendAdmin ? statusByDomain : undefined}
             />
+          )}
+          {resendRestricted && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Resend sending status is shown to platform operators only.
+            </p>
           )}
         </CardContent>
       </Card>

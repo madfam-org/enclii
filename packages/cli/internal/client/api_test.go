@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -588,5 +589,26 @@ func BenchmarkAPIClient_GetProject(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// TestHandleResponse_StructuredErrorMessage: the API's {"error":{"code",
+// "message"}} shape — used for project-role refusals — surfaces its message,
+// not raw JSON.
+func TestHandleResponse_StructuredErrorMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"PROJECT_ROLE_REQUIRED","message":"This action needs the \"admin\" role on project \"example\"; your role there is \"developer\"."}}`))
+	}))
+	defer srv.Close()
+	c := NewAPIClient(srv.URL, "t")
+	err := c.post(context.Background(), "/v1/services/x/scale", map[string]int{"replicas": 1}, nil)
+	var apiErr APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden ||
+		!strings.Contains(apiErr.Message, `needs the "admin" role on project "example"`) {
+		t.Fatalf("got %#v", err)
+	}
+	if _, err := c.GetRaw(context.Background(), "/v1/x"); err == nil || !strings.Contains(err.Error(), "needs the") {
+		t.Fatalf("GetRaw: got %v", err)
 	}
 }

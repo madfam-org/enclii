@@ -32,6 +32,16 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		{http.MethodPost, "/v1/ops/inventory/network-policies"},
 		{http.MethodPost, "/v1/ops/%69nventory/topology"},
 		{http.MethodPost, "/v1/ops/inventory%2Ftopology"},
+		// Formerly on the global admin role only; platform rank since the
+		// project-role change.
+		{http.MethodGet, "/v1/ops/capabilities"},
+		{http.MethodPost, "/v1/ops/pods/diagnose"},
+		{http.MethodPost, "/v1/ops/domains/reconcile"},
+		{http.MethodGet, "/v1/providers/capabilities"},
+		{http.MethodPost, "/v1/providers/cloudflare/dns-apply"},
+		{http.MethodPost, "/v1/providers/cloudflare/tunnels-apply"},
+		{http.MethodPost, "/v1/providers/porkbun/nameservers-apply"},
+		{http.MethodPost, "/v1/providers/resend/domains"},
 	}
 	for _, enforce := range []string{"true", "false"} {
 		t.Run("tenant_enforce="+enforce, func(t *testing.T) {
@@ -115,16 +125,22 @@ func TestOperatorRoutesFailClosedWithoutRank(t *testing.T) {
 	}
 }
 
-func TestLegacyOperatorRoutesRetainAdminRoleDuringInventoryRollout(t *testing.T) {
+// TestOperatorAndProviderRoutesRefuseNonAdminWithoutRankLookup: below the
+// admin role there is nothing for the platform rank to elevate, so every /ops
+// and /providers route refuses without a database read. The /providers tree
+// and the remaining /ops verbs used to admit any global `admin` (a tenant
+// administrator post-ADR-003); the admin half of the matrix is in
+// TestOperatorRoutesRequireDatabasePlatformRank.
+func TestOperatorAndProviderRoutesRefuseNonAdminWithoutRankLookup(t *testing.T) {
 	routes := []struct{ method, path string }{
 		{http.MethodGet, "/v1/ops/capabilities"},
-		// Pod reads stay on the admin role guard; only restart needs the rank.
 		{http.MethodPost, "/v1/ops/pods/diagnose"},
 		{http.MethodGet, "/v1/providers/capabilities"},
 		{http.MethodPost, "/v1/providers/cloudflare/dns-apply"},
+		{http.MethodPost, "/v1/providers/porkbun/nameservers-apply"},
 	}
 	for _, route := range routes {
-		for _, role := range []string{"admin", "superadmin", "developer", "viewer", "platform_admin", "tenant_admin", ""} {
+		for _, role := range []string{"developer", "viewer", ""} {
 			t.Run(route.path+"/"+role, func(t *testing.T) {
 				h, mock, cleanup := setupTenantScopeHandler(t)
 				defer cleanup()
@@ -143,18 +159,8 @@ func TestLegacyOperatorRoutesRetainAdminRoleDuringInventoryRollout(t *testing.T)
 				req := httptest.NewRequest(route.method, route.path, strings.NewReader("{"))
 				req.Header.Set("Content-Type", "application/json")
 				engine.ServeHTTP(w, req)
-				want := http.StatusForbidden
-				if role == "" {
-					want = http.StatusUnauthorized
-				}
-				if role == "admin" || role == "superadmin" {
-					want = http.StatusOK
-					if route.method == http.MethodPost {
-						want = http.StatusBadRequest
-					}
-				}
-				require.Equal(t, want, w.Code, w.Body.String())
-				// Baseline paths must not acquire a rank lookup prematurely.
+				require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+				require.Contains(t, w.Body.String(), "platform_admin")
 				require.NoError(t, mock.ExpectationsWereMet())
 			})
 		}

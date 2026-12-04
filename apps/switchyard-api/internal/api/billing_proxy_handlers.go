@@ -25,9 +25,9 @@ func (h *Handler) registerBillingRoutes(protected *gin.RouterGroup) {
 	// then forwards to the waybill service.
 	protected.GET("/projects/:slug/billing/cost", h.GetProjectBillingCost)
 	protected.GET("/projects/:slug/billing/budgets", h.ListProjectBudgets)
-	protected.POST("/projects/:slug/billing/budgets", h.auth.RequireRole(string(types.RoleDeveloper)), h.CreateProjectBudget)
-	protected.PATCH("/projects/:slug/billing/budgets/:budget_id", h.auth.RequireRole(string(types.RoleDeveloper)), h.UpdateProjectBudget)
-	protected.DELETE("/projects/:slug/billing/budgets/:budget_id", h.auth.RequireRole(string(types.RoleAdmin)), h.DeleteProjectBudget)
+	protected.POST("/projects/:slug/billing/budgets", h.requireRole(types.RoleDeveloper), h.CreateProjectBudget)
+	protected.PATCH("/projects/:slug/billing/budgets/:budget_id", h.requireRole(types.RoleDeveloper), h.UpdateProjectBudget)
+	protected.DELETE("/projects/:slug/billing/budgets/:budget_id", h.requireRole(types.RoleAdmin), h.DeleteProjectBudget)
 	protected.GET("/projects/:slug/billing/budgets/alerts", h.ListProjectBudgetAlerts)
 	protected.GET("/projects/:slug/billing/throttles", h.ListProjectThrottles)
 

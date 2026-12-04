@@ -57,6 +57,33 @@ func (r *ProjectAccessRepository) UserHasAccess(ctx context.Context, userID uuid
 	return count > 0, nil
 }
 
+// RolesForProject returns the role of every unexpired grant the user holds on
+// the project, in any environment. The project-role gate takes the highest of
+// them (internal/api/access_project_role.go); an environment-scoped grant
+// therefore counts project-wide, because most routes do not resolve an
+// environment before they act.
+func (r *ProjectAccessRepository) RolesForProject(ctx context.Context, userID, projectID uuid.UUID) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT role FROM project_access
+		WHERE user_id = $1 AND project_id = $2
+		AND (expires_at IS NULL OR expires_at > NOW())
+	`, userID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		out = append(out, role)
+	}
+	return out, rows.Err()
+}
+
 // HasAccess checks if a user has access to a project/environment with the required role
 func (r *ProjectAccessRepository) HasAccess(ctx context.Context, userID, projectID uuid.UUID, environmentID *uuid.UUID, requiredRole types.Role) (bool, error) {
 	userRole, err := r.GetUserRole(ctx, userID, projectID, environmentID)

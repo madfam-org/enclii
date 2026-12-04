@@ -160,7 +160,7 @@ func (h *Handler) registerAdminRoutes(protected *gin.RouterGroup) {
 	// on `admin` rather than `platform` deliberately: a tenant administrator
 	// repairing its own project is the intended user, and the tenant guard —
 	// not the rank — is what keeps it out of anybody else's project.
-	admin.POST("/projects/:slug/reconcile-services", h.ReconcileServicesFromCluster)
+	admin.POST("/projects/:slug/reconcile-services", h.requireRole(types.RoleAdmin), h.ReconcileServicesFromCluster)
 
 	// Database addon discovery + backfill — registers existing
 	// shared-postgres logical DBs and standalone Redis deploys as

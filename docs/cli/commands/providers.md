@@ -8,6 +8,10 @@ description: Audited MADFAM provider workflows for GitHub, Cloudflare, Porkbun, 
 `enclii providers` is the contract-first replacement layer for direct `gh`,
 Cloudflare, Porkbun, Hetzner, and Resend tooling in MADFAM operations.
 
+**Who:** every command here, dry runs and reads included, requires the
+server-resolved `platform_admin` rank (ADR-003); the global `admin` role is not
+enough. See [Per-project roles](../../architecture/PROJECT_ROLES.md#platform-rank-on-ops-and-providers).
+
 Mutating commands are dry-run by default. Use `--apply --reason "..."` only
 when the corresponding provider adapter is wired and the audit reason is clear.
 
