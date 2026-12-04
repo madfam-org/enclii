@@ -1,0 +1,38 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: switchyard-janua-inert-inventory
+  namespace: janua-staging
+  labels:
+    app.kubernetes.io/name: switchyard-api
+    app.kubernetes.io/component: inventory
+    enclii.dev/managed-by: platform
+rules:
+  # The inert exclusivity guard verifies these controller collections are empty.
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "statefulsets"]
+    verbs: ["list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["replicationcontrollers"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: switchyard-janua-inert-inventory
+  namespace: janua-staging
+  labels:
+    app.kubernetes.io/name: switchyard-api
+    app.kubernetes.io/component: inventory
+    enclii.dev/managed-by: platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: switchyard-janua-inert-inventory
+subjects:
+  - kind: ServiceAccount
+    name: switchyard-api
+    namespace: enclii
