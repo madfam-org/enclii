@@ -191,6 +191,12 @@ are outside this adapter's scope; change their desired manifests instead.
 
 ## Pod Log Controls
 
+`enclii ops pods diagnose <pod> -n <namespace> --json` reports the pod
+reason when Kubernetes provides one. The optional `data.pods[].initContainers`
+field reports each init container's current state, last termination state,
+reason, and exit code when available. Use the container-scoped log command
+below for init-container output.
+
 `enclii ops pods logs` is the default production log-inspection path. It reads
 through Switchyard's audited Kubernetes adapter and supports bounded retrieval
 without direct `kubectl` access:

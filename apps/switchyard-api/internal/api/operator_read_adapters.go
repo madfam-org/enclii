@@ -176,7 +176,7 @@ func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, op
 		if h.k8sClient.Clientset == nil {
 			return operatorReadUnavailable(operation, domain, action, "kubernetes typed client is not configured on switchyard-api")
 		}
-		data, err := h.readPodsInNamespace(ctx, operationNamespace(req, "vault"), req, "app.kubernetes.io/name=vault")
+		data, err := h.readPodsInNamespace(ctx, operationNamespace(req, "vault"), req, "app.kubernetes.io/name=vault", false)
 		if err != nil {
 			return operatorReadFailed(operation, domain, action, err)
 		}

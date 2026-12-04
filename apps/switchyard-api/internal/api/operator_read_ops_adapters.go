@@ -534,10 +534,10 @@ func argoApplicationConditions(app unstructured.Unstructured) []gin.H {
 }
 
 func (h *Handler) readPods(ctx context.Context, req operatorOperationRequest) (gin.H, error) {
-	return h.readPodsInNamespace(ctx, operationNamespace(req, "default"), req, "")
+	return h.readPodsInNamespace(ctx, operationNamespace(req, "default"), req, "", true)
 }
 
-func (h *Handler) readPodsInNamespace(ctx context.Context, namespace string, req operatorOperationRequest, labelSelector string) (gin.H, error) {
+func (h *Handler) readPodsInNamespace(ctx context.Context, namespace string, req operatorOperationRequest, labelSelector string, includeInitDiagnostics bool) (gin.H, error) {
 	pods, err := h.k8sClient.ListPods(ctx, namespace, labelSelector)
 	if err != nil {
 		return nil, err
@@ -561,15 +561,15 @@ func (h *Handler) readPodsInNamespace(ctx context.Context, namespace string, req
 			if status.ImageID != "" {
 				container["imageID"] = status.ImageID
 			}
-			if state := containerStatusState(status); len(state) > 0 {
+			if state := containerStatusState(status.State); len(state) > 0 {
 				container["state"] = state
 			}
-			if previous := containerStatusState(corev1.ContainerStatus{State: status.LastTerminationState}); len(previous) > 0 {
+			if previous := containerStatusState(status.LastTerminationState); len(previous) > 0 {
 				container["lastTerminationState"] = previous
 			}
 			containers = append(containers, container)
 		}
-		out = append(out, gin.H{
+		summary := gin.H{
 			"name":       pod.Name,
 			"namespace":  pod.Namespace,
 			"phase":      pod.Status.Phase,
@@ -577,7 +577,16 @@ func (h *Handler) readPodsInNamespace(ctx context.Context, namespace string, req
 			"restarts":   restarts,
 			"containers": containers,
 			"conditions": pod.Status.Conditions,
-		})
+		}
+		if includeInitDiagnostics {
+			if pod.Status.Reason != "" {
+				summary["reason"] = pod.Status.Reason
+			}
+			if len(pod.Status.InitContainerStatuses) > 0 {
+				summary["initContainers"] = initContainerDiagnostics(pod.Status.InitContainerStatuses)
+			}
+		}
+		out = append(out, summary)
 	}
 	sort.Slice(out, func(left, right int) bool {
 		return fmt.Sprint(out[left]["name"]) < fmt.Sprint(out[right]["name"])
@@ -585,27 +594,50 @@ func (h *Handler) readPodsInNamespace(ctx context.Context, namespace string, req
 	return gin.H{"namespace": namespace, "target": target, "pods": out, "count": len(out)}, nil
 }
 
-func containerStatusState(status corev1.ContainerStatus) gin.H {
-	if status.State.Waiting != nil {
+func initContainerDiagnostics(statuses []corev1.ContainerStatus) []gin.H {
+	containers := make([]gin.H, 0, len(statuses))
+	for _, status := range statuses {
+		container := gin.H{
+			"name":         status.Name,
+			"ready":        status.Ready,
+			"restartCount": status.RestartCount,
+		}
+		// Init containers can write arbitrary output to their termination log.
+		// Keep that text behind the existing container-scoped log operation.
+		if state := containerStatusState(status.State); len(state) > 0 {
+			delete(state, "message")
+			container["state"] = state
+		}
+		if previous := containerStatusState(status.LastTerminationState); len(previous) > 0 {
+			delete(previous, "message")
+			container["lastTerminationState"] = previous
+		}
+		containers = append(containers, container)
+	}
+	return containers
+}
+
+func containerStatusState(state corev1.ContainerState) gin.H {
+	if state.Waiting != nil {
 		return gin.H{
 			"state":   "waiting",
-			"reason":  status.State.Waiting.Reason,
-			"message": status.State.Waiting.Message,
+			"reason":  state.Waiting.Reason,
+			"message": state.Waiting.Message,
 		}
 	}
-	if status.State.Terminated != nil {
+	if state.Terminated != nil {
 		return gin.H{
 			"state":      "terminated",
-			"reason":     status.State.Terminated.Reason,
-			"message":    status.State.Terminated.Message,
-			"exitCode":   status.State.Terminated.ExitCode,
-			"finishedAt": status.State.Terminated.FinishedAt,
+			"reason":     state.Terminated.Reason,
+			"message":    state.Terminated.Message,
+			"exitCode":   state.Terminated.ExitCode,
+			"finishedAt": state.Terminated.FinishedAt,
 		}
 	}
-	if status.State.Running != nil {
+	if state.Running != nil {
 		return gin.H{
 			"state":     "running",
-			"startedAt": status.State.Running.StartedAt,
+			"startedAt": state.Running.StartedAt,
 		}
 	}
 	return gin.H{}
