@@ -179,6 +179,7 @@ func (h *Handler) registerAdminRoutes(protected *gin.RouterGroup) {
 	// Status Page Management
 	platform.GET("/status/services", h.ListStatusServices)
 	platform.POST("/status/regenerate", h.RegenerateStatusConfig)
+	platform.POST("/status/retire-voxa-staging", h.RequirePlatformOperator(), h.RetireVoxaStagingStatus)
 
 	// Topology (admin-level)
 	platform.GET("/topology", h.GetAdminTopology)
