@@ -100,6 +100,32 @@ targets:
       - STRIPE_SECRET_KEY
       - STRIPE_WEBHOOK_SECRET
 
+  avala/nauta-panal:
+    label: Avala Panal pilot and publisher credential
+    description: Reviewed Avala organization and recipient binding with its matching confidential Janua client pair
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_pilot
+      - nauta_panal_client_id
+      - nauta_panal_client_secret
+    generate:
+      disabled: true
+
+  dhanam/nauta-panal:
+    label: Dhanam Panal pilot and publisher credential
+    description: Reviewed Dhanam space and recipient binding with its dedicated confidential Janua client pair
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_payment_alert_pilot
+      - nauta_payment_alert_client_id
+      - nauta_payment_alert_client_secret
+    generate:
+      disabled: true
+
   dhanam/oidc-janua:
     label: Dhanam Janua OAuth client
     description: Dhanam app OIDC client registered in Janua (not comms/financial)
@@ -159,6 +185,29 @@ targets:
     external_secret: karafiel-hcm-signing-bindings # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
     keys:
       - hcm_signing_bindings
+    generate:
+      disabled: true
+
+  karafiel/nauta-panal-pilot:
+    label: Karafiel Panal pilot enrollment
+    description: Reviewed taxpayer, organization, publisher and recipient binding for the dedicated Panal worker
+    vault_path: secret/karafiel
+    namespace: karafiel
+    external_secret: karafiel-nauta-panal-pilot # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_pilot
+    generate:
+      disabled: true
+
+  karafiel/nauta-panal-client:
+    label: Karafiel Panal publisher credential
+    description: Confidential Janua client pair for the same approved pilot organization and the Panal publish scope
+    vault_path: secret/karafiel
+    namespace: karafiel
+    external_secret: karafiel-nauta-panal-client # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_client_id
+      - nauta_panal_client_secret
     generate:
       disabled: true
 
@@ -312,6 +361,17 @@ targets:
     keys:
       - janua_portal_client_id
       - janua_portal_client_secret
+
+  nauta/erp-notification-producers:
+    label: Nauta Panal publisher bindings
+    description: Reviewed Janua publisher client-to-module and organization map for Panal notification snapshots
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-erp-notification-producers # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - published_plinth_producers
+    generate:
+      disabled: true
 
   # The entitlement fail-open alarm's probe key (nauta #297). The probe reads a
   # client ERP surface guarded by NAUTA_INTERNAL_PROBE_KEY and holds the SAME

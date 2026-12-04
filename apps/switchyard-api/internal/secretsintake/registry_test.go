@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 163)
+	assert.Len(t, reg, 168)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 163)
+	require.Len(t, list, 168)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -52,6 +52,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"angelia/courier-database-url",
 		"angelia/courier-producer-keys",
 		"angelia/courier-webhook-signing-keys",
+		"avala/nauta-panal",
 		"avala/oidc-janua",
 		"ceq/cpu-worker-oauth",
 		"ceq/janua-client-secret",
@@ -86,6 +87,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"dhanam/billing-webhook-secret",
 		"dhanam/convergence",
 		"dhanam/karafiel-callback-secret",
+		"dhanam/nauta-panal",
 		"dhanam/oidc-janua",
 		"dhanam/referral-webhook-secret",
 		"dhanam/session-auth",
@@ -116,6 +118,8 @@ func TestListTargetsSorted(t *testing.T) {
 		"karafiel/dhanam-scheduled-payments-client",
 		"karafiel/dhanam-webhook-secret",
 		"karafiel/hcm-signing-bindings",
+		"karafiel/nauta-panal-client",
+		"karafiel/nauta-panal-pilot",
 		"karafiel/pac-test-key",
 		"karafiel/web-oidc-janua",
 		"lexidrop/oidc-janua",
@@ -129,6 +133,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"madfam-site/phynd-crm-lead-intake",
 		"monitoring/alertmanager-smtp",
 		"monitoring/grafana-admin",
+		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",
 		"nauta/kalya-feed-tokens",
 		"nauta/oidc-janua",
@@ -1228,6 +1233,8 @@ func TestKarafielDhanamCostEventsClientTarget(t *testing.T) {
 		"karafiel/dhanam-scheduled-payments-client",
 		"karafiel/dhanam-webhook-secret",
 		"karafiel/hcm-signing-bindings",
+		"karafiel/nauta-panal-client",
+		"karafiel/nauta-panal-pilot",
 		"karafiel/pac-test-key",
 		"karafiel/web-oidc-janua",
 	}, onKarafiel)
