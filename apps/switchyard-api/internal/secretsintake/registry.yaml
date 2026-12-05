@@ -1856,6 +1856,29 @@ targets:
     generate:
       disabled: true
 
+  # Selva provider credit grants (2026-12-05). The grant declarations that
+  # Selva's inference gateway, nexus-api and workers read as a file: ONE JSON
+  # document in ONE property of secret/selva, provider_grants_json.
+  # Operator-declared, never generated: a random value is not a declaration.
+  # Delivered by its OWN ExternalSecret, selva-provider-grants (selva-office
+  # infra/k8s/production/provider-grants-external-secret.yaml), which reads
+  # this property and nothing else, so no client pair shares its Secret. The
+  # intake write is a merge on the PATH and a replacement of the PROPERTY: the
+  # other secret/selva properties stay as they are, and the submitted document
+  # replaces the previous one whole, so it must carry every grant that should
+  # stay declared. The declaration itself (amounts, windows) lives only in
+  # Vault; this repo holds the routing.
+  selva/provider-grants:
+    label: Selva provider credit grants
+    description: Grant declarations for metered inference providers (JSON; amounts and dates, no key material). Operator-supplied as one document that replaces the previous one whole; generation is disabled.
+    vault_path: secret/selva
+    namespace: selva
+    external_secret: selva-provider-grants  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - provider_grants_json
+    generate:
+      disabled: true
+
   # PhyndCRM native MCP reader (2026-11-14, RFC 0051 ruling M3; owner ruling V2:
   # ops agents only, Selva gets no client until it has a concrete need). The pair
   # of the ecosystem-oidc platform ops-agents-phynd-crm-pipeline (audience

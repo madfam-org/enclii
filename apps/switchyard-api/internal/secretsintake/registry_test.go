@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 169)
+	assert.Len(t, reg, 170)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 169)
+	require.Len(t, list, 170)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -169,6 +169,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"selva/nauta-cogs-client",
 		"selva/pravara-cogs-client",
 		"selva/pravara-mes-client",
+		"selva/provider-grants",
 		"selva/yantra4d-client",
 		"symbiosis-hcm/dhanam-cost-events-client",
 		"symbiosis-hcm/dhanam-writer-client",
@@ -1356,6 +1357,7 @@ func TestCogsMCPConsumerClientTargets(t *testing.T) {
 		"selva/nauta-cogs-client",
 		"selva/pravara-cogs-client",
 		"selva/pravara-mes-client",
+		"selva/provider-grants",
 		"selva/yantra4d-client",
 	}, onPath["secret/selva"])
 	assert.Equal(t, []string{
