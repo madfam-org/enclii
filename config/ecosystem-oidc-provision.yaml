@@ -492,6 +492,7 @@ platforms:
     janua_client:
       name: ops-agents-phynd-crm-pipeline
       client_key: ops-agents-phynd-crm-pipeline  # pragma: allowlist secret
+      client_id: jnc_OESoXFJPpvaUAlt3-A2oK08kL0v9RWA5
       audience: phynd-crm
       description: Machine client (client_credentials) for the MADFAM ops agents to read PhyndCRM's native MCP (POST /mcp, phynd-crm#131), read-only tools contacts_search, contacts_get, leads_list, tasks_list_open, deals_list and pipelines_list (RFC 0051 M3). Org-bound to madfam-ecosystem, scope phynd-crm-pipeline:read only. Reads nothing until phynd-crm lists the client in PHYND_CRM_MCP_READ_CLIENTS. Never a browser login.
       is_confidential: true
@@ -1970,6 +1971,7 @@ platforms:
     janua_client:
       name: ops-agents-converge-dash-cogs
       client_key: ops-agents-converge-dash-cogs  # pragma: allowlist secret
+      client_id: jnc_mU1-6V-BWN9ad4yZPphUniBJjsPo5Kli
       audience: converge-dash
       description: Machine client (client_credentials) for the MADFAM ops agents to read converge-dash's native COGS MCP (POST /mcp on its API), tools metrics_value, metrics_gaps and sources_health; the scope reads financial.revenue and financial.gross_margin with their parts, up to confidential, never restricted. Scope converge-dash-cogs:read only. Org-bound to madfam-ecosystem.
       is_confidential: true
@@ -2012,6 +2014,7 @@ platforms:
     janua_client:
       name: ops-agents-pravara-cogs
       client_key: ops-agents-pravara-cogs  # pragma: allowlist secret
+      client_id: jnc_Pw1ql214qOzQMgM_ag2ndEAObwC7p17l
       audience: pravara-api
       description: Machine client (client_credentials) for the MADFAM ops agents to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption and mes_inventory_levels (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
       is_confidential: true
@@ -2053,6 +2056,7 @@ platforms:
     janua_client:
       name: ops-agents-nauta-cogs
       client_key: ops-agents-nauta-cogs  # pragma: allowlist secret
+      client_id: jnc_fu_dDC-YbL7oqb50xc-peWMCp0srVPuD
       audience: nauta-api
       description: Machine client (client_credentials) for the MADFAM ops agents to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits only the exact client and organization pair in NAUTA_MCP_READ_CLIENTS.
       is_confidential: true
@@ -2093,6 +2097,7 @@ platforms:
     janua_client:
       name: ops-agents-enclii-cogs
       client_key: ops-agents-enclii-cogs  # pragma: allowlist secret
+      client_id: jnc_hTJSc4NDSUh7WHMfD9r-9mBoPksUXe-I
       audience: janua.dev
       description: Machine client (client_credentials) for the MADFAM ops agents to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii requires an exact client ID and organization binding in ENCLII_MCP_READ_CLIENTS. The token presents that binding and exact scope with the janua.dev audience.
       is_confidential: true
@@ -2118,6 +2123,7 @@ platforms:
     janua_client:
       name: ops-agents-selva-cogs
       client_key: ops-agents-selva-cogs  # pragma: allowlist secret
+      client_id: jnc_u1NrhzofsbhAGL4sefW6WmmOh7lp_tR2
       audience: selva-office
       description: Machine client (client_credentials) for the MADFAM ops agents to read Selva's native COGS MCP (POST /mcp on Selva's nexus-api, selva-office#362), tool inference_usage (per-org monthly inference usage with a list-price estimate, never cost). Scope selva-cogs:read only. Org-bound to madfam-ecosystem; Selva requires an org_id claim and reads only that org.
       is_confidential: true
