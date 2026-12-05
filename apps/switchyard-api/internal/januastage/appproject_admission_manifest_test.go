@@ -61,3 +61,35 @@ func TestHeldAppProjectAdmissionManifest(t *testing.T) {
 		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: "switchyard-api", Namespace: "enclii"}},
 	}, roleBinding)
 }
+
+func TestHeldAppProjectCreateGrant(t *testing.T) {
+	const manifest = "../../../../infra/k8s/cross-namespace-rbac/janua-appproject-create.yaml"
+	const name = "switchyard-janua-appproject-create"
+	meta := metav1.ObjectMeta{Name: name, Namespace: "argocd"}
+
+	body, err := os.ReadFile(manifest)
+	require.NoError(t, err)
+	decoder := kubeyaml.NewYAMLOrJSONDecoder(bytes.NewReader(body), 4096)
+	var role rbacv1.Role
+	var binding rbacv1.RoleBinding
+	require.NoError(t, decoder.Decode(&role))
+	require.NoError(t, decoder.Decode(&binding))
+	var unexpected metav1.TypeMeta
+	require.ErrorIs(t, decoder.Decode(&unexpected), io.EOF)
+
+	require.Equal(t, rbacv1.Role{
+		TypeMeta:   metav1.TypeMeta{APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "Role"},
+		ObjectMeta: meta,
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{"argoproj.io"},
+			Resources: []string{"appprojects"},
+			Verbs:     []string{"create"},
+		}},
+	}, role)
+	require.Equal(t, rbacv1.RoleBinding{
+		TypeMeta:   metav1.TypeMeta{APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "RoleBinding"},
+		ObjectMeta: meta,
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: "switchyard-api", Namespace: "enclii"}},
+	}, binding)
+}
