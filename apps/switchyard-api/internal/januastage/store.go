@@ -9,6 +9,7 @@ import (
 	"io"
 	"reflect"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -78,7 +79,8 @@ func ValidatePlan(p Plan) error {
 }
 
 func requestHash(actor uuid.UUID, reason string, p Plan) string {
-	return Digest([]string{actor.String(), reason, p.SHA256})
+	// An older API replica must not open a durable operation with the legacy writer.
+	return Digest([]string{"inert-create-history-v2", actor.String(), reason, p.SHA256})
 }
 
 // Prepare retains exact review intent before any native create. It does not
@@ -96,22 +98,13 @@ func (s Store) Prepare(ctx context.Context, actor uuid.UUID, reason, expected st
 	if err = currentAuthority(ctx, tx, actor, p); err != nil {
 		return err
 	}
-	var existing []byte
-	var existingRequest string
-	err = tx.QueryRowContext(ctx, `SELECT payload,request_sha256 FROM janua_staging_inert_operations WHERE id=$1 FOR UPDATE`, p.ID).Scan(&existing, &existingRequest)
-	if err == nil {
-		prior, parseErr := DecodePlan(existing)
-		if parseErr != nil || prior.SHA256 != p.SHA256 || existingRequest != requestHash(actor, reason, p) {
-			return ErrRefused
-		}
-	} else if errors.Is(err, sql.ErrNoRows) {
-		raw, _ := json.Marshal(p)
-		_, err = tx.ExecContext(ctx, `INSERT INTO janua_staging_inert_operations(id,held_intent_id,project_id,environment_id,repository_registration_id,actor_id,held_service_id,profile,plan_sha256,request_sha256,reason,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-			p.ID, p.HeldIntentID, p.ProjectID, p.EnvironmentID, p.RepositoryRegistrationID, actor, p.HeldServiceID, Profile, p.SHA256, requestHash(actor, reason, p), reason, raw)
-		if err != nil {
-			return ErrRefused
-		}
-	} else {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return ErrRefused
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO janua_staging_inert_operations(id,held_intent_id,project_id,environment_id,repository_registration_id,actor_id,held_service_id,profile,plan_sha256,request_sha256,reason,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		p.ID, p.HeldIntentID, p.ProjectID, p.EnvironmentID, p.RepositoryRegistrationID, actor, p.HeldServiceID, Profile, p.SHA256, requestHash(actor, reason, p), reason, raw)
+	if err != nil {
 		return ErrRefused
 	}
 	if tx.Commit() != nil {
@@ -146,14 +139,19 @@ func currentAuthority(ctx context.Context, tx *sql.Tx, actor uuid.UUID, p Plan) 
 	return nil
 }
 
-// Session locks the durable operation while all native effects remain inert.
-// Prepared intent survives a rolled-back/uncertain native sequence.
+// Session holds the existing authority locks on the parent transaction. The
+// immutable operation row remains unlocked, so separate writes can take FK
+// locks and commit evidence before the next native call.
 type Session struct {
 	tx   *sql.Tx
+	db   *sql.DB
 	Plan Plan
 }
 
 func (s Store) Begin(ctx context.Context, actor uuid.UUID, reason string, id uuid.UUID) (*Session, error) {
+	if s.DB == nil || actor == uuid.Nil || id == uuid.Nil {
+		return nil, ErrRefused
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, ErrRefused
@@ -168,42 +166,72 @@ func (s Store) Begin(ctx context.Context, actor uuid.UUID, reason string, id uui
 	if err != nil || request != requestHash(actor, reason, plan) || currentAuthority(ctx, tx, actor, plan) != nil {
 		return bad()
 	}
-	// Project first, operation second: same order as Prepare, including retries.
-	var locked uuid.UUID
-	if tx.QueryRowContext(ctx, `SELECT id FROM janua_staging_inert_operations WHERE id=$1 FOR UPDATE`, id).Scan(&locked) != nil || locked != id {
+	session := &Session{tx: tx, db: s.DB, Plan: plan}
+	if session.appendEvidence(ctx, `INSERT INTO janua_staging_inert_starts(operation_id) VALUES($1)`, id) != nil {
 		return bad()
 	}
-	return &Session{tx: tx, Plan: plan}, nil
+	return session, nil
 }
 
 func (s *Session) Close() { _ = s.tx.Rollback() }
 
-func (s *Session) RetainedObject(ctx context.Context, object Object) (string, string, error) {
-	key := object.Kind + ":" + object.Namespace + "/" + object.Name
-	var uid, digest string
-	err := s.tx.QueryRowContext(ctx, `SELECT uid,object_sha256 FROM janua_staging_inert_objects WHERE operation_id=$1 AND object_key=$2`, s.Plan.ID, key).Scan(&uid, &digest)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+func objectKey(object Object) string {
+	return object.Kind + ":" + object.Namespace + "/" + object.Name
+}
+
+func (s *Session) appendEvidence(ctx context.Context, query string, args ...any) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var locked int
+	if err := s.tx.QueryRowContext(ctx, `SELECT 1`).Scan(&locked); err != nil {
+		return ErrUnknown
 	}
-	return uid, digest, err
+	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+		return ErrUnknown
+	}
+	return nil
+}
+
+func (s *Session) RecordIntent(ctx context.Context, ordinal int, object Object) error {
+	if ordinal < 0 || ordinal >= len(s.Plan.Objects) ||
+		objectKey(s.Plan.Objects[ordinal]) != objectKey(object) || s.Plan.Objects[ordinal].SHA256 != object.SHA256 {
+		return ErrRefused
+	}
+	return s.appendEvidence(ctx, `INSERT INTO janua_staging_inert_attempts(operation_id,ordinal,object_key,desired_sha256) VALUES($1,$2,$3,$4)`,
+		s.Plan.ID, ordinal, objectKey(object), object.SHA256)
+}
+
+func (s *Session) RecordCreate(ctx context.Context, object Object, live *unstructured.Unstructured) error {
+	if live == nil || live.GetUID() == "" || live.GetResourceVersion() == "" ||
+		live.GetAPIVersion() != object.APIVersion || live.GetKind() != object.Kind ||
+		live.GetNamespace() != object.Namespace || live.GetName() != object.Name {
+		return ErrRefused
+	}
+	return s.appendEvidence(ctx, `INSERT INTO janua_staging_inert_creates(operation_id,object_key,uid,resource_version,observed_sha256) VALUES($1,$2,$3,$4,$5)`,
+		s.Plan.ID, objectKey(object), string(live.GetUID()), live.GetResourceVersion(), ObjectDigest(live))
 }
 
 func (s *Session) RecordObject(ctx context.Context, object Object, live *unstructured.Unstructured) error {
-	key := object.Kind + ":" + object.Namespace + "/" + object.Name
-	var uid, digest string
-	err := s.tx.QueryRowContext(ctx, `SELECT uid,object_sha256 FROM janua_staging_inert_objects WHERE operation_id=$1 AND object_key=$2`, s.Plan.ID, key).Scan(&uid, &digest)
-	if err == nil {
-		if uid != string(live.GetUID()) || digest != ObjectDigest(live) {
-			return ErrRefused
-		}
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if !ProjectionMatches(object, live) {
 		return ErrRefused
 	}
-	raw, _ := json.Marshal(live.Object)
-	_, err = s.tx.ExecContext(ctx, `INSERT INTO janua_staging_inert_objects(operation_id,object_key,uid,object_sha256,payload) VALUES($1,$2,$3,$4,$5)`, s.Plan.ID, key, string(live.GetUID()), ObjectDigest(live), raw)
-	return err
+	raw, err := json.Marshal(live.Object)
+	if err != nil {
+		return ErrRefused
+	}
+	result, err := s.tx.ExecContext(ctx, `INSERT INTO janua_staging_inert_objects(operation_id,object_key,uid,object_sha256,payload)
+		SELECT c.operation_id,c.object_key,c.uid,c.observed_sha256,$5::jsonb
+		FROM janua_staging_inert_creates c JOIN janua_staging_inert_attempts a USING (operation_id,object_key)
+		WHERE c.operation_id=$1 AND c.object_key=$2 AND c.uid=$3 AND c.observed_sha256=$4 AND a.desired_sha256=$6`,
+		s.Plan.ID, objectKey(object), string(live.GetUID()), ObjectDigest(live), raw, object.SHA256)
+	if err != nil {
+		return ErrUnknown
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count != 1 {
+		return ErrRefused
+	}
+	return nil
 }
 
 func (s *Session) Complete(ctx context.Context, a Authority) error {
@@ -233,7 +261,7 @@ func (s *Session) Complete(ctx context.Context, a Authority) error {
 		return ErrRefused
 	}
 	raw, _ := json.Marshal(a)
-	_, err = s.tx.ExecContext(ctx, `INSERT INTO janua_staging_inert_authorities(id,held_service_id,project_id,environment_id,repository_registration_id,payload) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, a.ID, a.HeldServiceID, a.ProjectID, a.EnvironmentID, a.RepositoryRegistrationID, raw)
+	_, err = s.tx.ExecContext(ctx, `INSERT INTO janua_staging_inert_authorities(id,held_service_id,project_id,environment_id,repository_registration_id,payload) VALUES($1,$2,$3,$4,$5,$6)`, a.ID, a.HeldServiceID, a.ProjectID, a.EnvironmentID, a.RepositoryRegistrationID, raw)
 	if err != nil {
 		return ErrRefused
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -15,11 +16,13 @@ import (
 )
 
 type nativeFixture struct {
-	objects map[string]*unstructured.Unstructured
-	creates int
-	guards  int
-	failAt  int
-	foreign bool
+	objects    map[string]*unstructured.Unstructured
+	creates    int
+	gets       int
+	guards     int
+	failAt     int
+	failReadAt int
+	foreign    bool
 }
 
 func (n *nativeFixture) Guard(context.Context, Plan) error {
@@ -30,6 +33,10 @@ func (n *nativeFixture) Guard(context.Context, Plan) error {
 	return nil
 }
 func (n *nativeFixture) Get(_ context.Context, o Object) (*unstructured.Unstructured, error) {
+	n.gets++
+	if n.gets == n.failReadAt {
+		return nil, fmt.Errorf("unavailable native read")
+	}
 	if v := n.objects[o.Kind+o.Name]; v != nil {
 		return v.DeepCopy(), nil
 	}
@@ -48,33 +55,50 @@ func (n *nativeFixture) Create(_ context.Context, o Object) (*unstructured.Unstr
 }
 
 type journalFixture struct {
-	objects   int
-	completed int
-	retained  map[string][2]string
+	objects      int
+	completed    int
+	attempts     map[string]bool
+	retained     map[string][2]string
+	failVerifyAt int
+	failComplete bool
 }
 
-func (j *journalFixture) RetainedObject(_ context.Context, object Object) (string, string, error) {
-	value := j.retained[object.Kind+object.Name]
-	return value[0], value[1], nil
+func (j *journalFixture) RecordIntent(_ context.Context, _ int, object Object) error {
+	key := object.Kind + object.Name
+	if j.attempts[key] {
+		return ErrUnknown
+	}
+	if j.attempts == nil {
+		j.attempts = map[string]bool{}
+	}
+	j.attempts[key] = true
+	return nil
 }
 
-func (j *journalFixture) RecordObject(_ context.Context, object Object, live *unstructured.Unstructured) error {
-	j.objects++
+func (j *journalFixture) RecordCreate(_ context.Context, object Object, live *unstructured.Unstructured) error {
 	if j.retained == nil {
 		j.retained = map[string][2]string{}
 	}
 	j.retained[object.Kind+object.Name] = [2]string{string(live.GetUID()), ObjectDigest(live)}
 	return nil
 }
+func (j *journalFixture) RecordObject(_ context.Context, _ Object, _ *unstructured.Unstructured) error {
+	j.objects++
+	if j.failVerifyAt == j.objects {
+		return ErrUnknown
+	}
+	return nil
+}
+
 func (j *journalFixture) Complete(_ context.Context, a Authority) error {
-	if ValidateAuthorityShape(a) != nil {
+	if j.failComplete || ValidateAuthorityShape(a) != nil {
 		return ErrRefused
 	}
 	j.completed++
 	return nil
 }
 
-func TestNativeEngineCreatesOnlySixInertObjectsAndRetriesWithoutOverwrite(t *testing.T) {
+func TestNativeEngineCreatesOnlySixInertObjectsAndRefusesReplay(t *testing.T) {
 	p, err := BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "ns", "baseline", sourceFixture(t))
 	require.NoError(t, err)
 	n := &nativeFixture{objects: map[string]*unstructured.Unstructured{}}
@@ -89,8 +113,8 @@ func TestNativeEngineCreatesOnlySixInertObjectsAndRetriesWithoutOverwrite(t *tes
 	require.True(t, a.ActivationHeld)
 	require.False(t, a.ActiveServiceRegistered)
 	_, err = Materialize(t.Context(), p, n, j)
-	require.NoError(t, err)
-	require.Equal(t, 6, n.creates, "retry must only read exact owned native objects")
+	require.ErrorIs(t, err, ErrUnknown)
+	require.Equal(t, 6, n.creates, "a replay must never write")
 }
 
 func TestCompletedOperationNeverRecreatesMissingFirstAppProject(t *testing.T) {
@@ -142,11 +166,44 @@ func TestUnknownCreateOutcomeRetainsOnlyInertPartialObjects(t *testing.T) {
 	_, err = Materialize(t.Context(), p, n, j)
 	require.ErrorIs(t, err, ErrUnknown)
 	require.Len(t, n.objects, 2)
+	require.Len(t, j.attempts, 3)
+	require.Len(t, j.retained, 2)
 	require.Zero(t, j.completed)
 	n.failAt = 0
 	_, err = Materialize(t.Context(), p, n, &journalFixture{})
 	require.ErrorIs(t, err, ErrUnknown, "partial transaction rollback cannot establish durable native UID lineage")
 	require.Len(t, n.objects, 2)
+}
+
+func TestFirstCreateEvidenceSurvivesVerificationAndCompletionFailure(t *testing.T) {
+	plan, err := BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "ns", "baseline", sourceFixture(t))
+	require.NoError(t, err)
+	for _, journal := range []*journalFixture{{failVerifyAt: 6}, {failComplete: true}} {
+		native := &nativeFixture{objects: map[string]*unstructured.Unstructured{}}
+		_, err := Materialize(t.Context(), plan, native, journal)
+		require.ErrorIs(t, err, ErrUnknown)
+		require.Len(t, journal.attempts, 6)
+		require.Len(t, journal.retained, 6)
+		require.Zero(t, journal.completed)
+	}
+	for _, read := range []int{12, 18} {
+		native := &nativeFixture{objects: map[string]*unstructured.Unstructured{}, failReadAt: read}
+		journal := &journalFixture{}
+		_, err := Materialize(t.Context(), plan, native, journal)
+		require.ErrorIs(t, err, ErrUnknown)
+		require.Len(t, journal.attempts, 6)
+		require.Len(t, journal.retained, 6)
+		require.Zero(t, journal.completed)
+	}
+}
+
+func TestInertCreateReservesTimeForReceiptBeforeSending(t *testing.T) {
+	native := &nativeFixture{}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err := createWithReceiptBudget(ctx, native, Object{})
+	require.ErrorIs(t, err, ErrUnknown)
+	require.Zero(t, native.creates)
 }
 
 func TestNamespaceGuardFailurePreventsEveryNativeWrite(t *testing.T) {

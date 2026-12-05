@@ -22,7 +22,7 @@ func TestInspectInertOperationShowsPartialEffectsWithoutReceipts(t *testing.T) {
 	payload, err := json.Marshal(plan)
 	require.NoError(t, err)
 	mock.ExpectQuery(`SELECT o.payload, .*WHERE o.id=\$1 AND o.actor_id=\$2 AND o.project_id=\$3`).WithArgs(plan.ID, actor, plan.ProjectID).
-		WillReturnRows(sqlmock.NewRows([]string{"payload", "completion", "objects"}).AddRow(payload, false, []byte(`{}`)))
+		WillReturnRows(sqlmock.NewRows([]string{"payload", "completion", "objects", "history"}).AddRow(payload, false, []byte(`{}`), []byte(`{"AppProject:argocd/janua-staging":"acknowledged","Application:argocd/janua-staging":"intent_recorded"}`)))
 	var seen []string
 	diagnostic, err := store.InspectOperation(t.Context(), plan.ID, actor, plan.ProjectID, func(_ context.Context, object Object) (*unstructured.Unstructured, error) {
 		seen = append(seen, object.Kind)
@@ -44,8 +44,8 @@ func TestInspectInertOperationShowsPartialEffectsWithoutReceipts(t *testing.T) {
 	require.Equal(t, []string{"AppProject", "Application", "Deployment", "Deployment", "Service", "Service"}, seen)
 	require.Equal(t, "prepared", diagnostic.JournalState)
 	require.Equal(t, []InertObjectDiagnostic{
-		{Kind: "AppProject", Namespace: "argocd", Name: Application, Observation: "unretained_match"},
-		{Kind: "Application", Namespace: "argocd", Name: Application, Observation: "unretained_mismatch"},
+		{Kind: "AppProject", Namespace: "argocd", Name: Application, Observation: "unretained_match", CreateHistory: "acknowledged"},
+		{Kind: "Application", Namespace: "argocd", Name: Application, Observation: "unretained_mismatch", CreateHistory: "intent_recorded"},
 		{Kind: "Deployment", Namespace: Namespace, Name: Deployment, Observation: "unreadable"},
 		{Kind: "Deployment", Namespace: Namespace, Name: "janua-staging-redis", Observation: "absent"},
 		{Kind: "Service", Namespace: Namespace, Name: Deployment, Observation: "absent"},
@@ -78,7 +78,7 @@ func TestInspectInertOperationDistinguishesHistoryFromPresentNativeObjects(t *te
 	require.NoError(t, err)
 	for _, readNative := range []bool{true, false} {
 		mock.ExpectQuery(`SELECT o.payload`).WithArgs(plan.ID, actor, plan.ProjectID).
-			WillReturnRows(sqlmock.NewRows([]string{"payload", "completion", "objects"}).AddRow(payload, true, recordPayload))
+			WillReturnRows(sqlmock.NewRows([]string{"payload", "completion", "objects", "history"}).AddRow(payload, true, recordPayload, []byte(`{}`)))
 		var get func(context.Context, Object) (*unstructured.Unstructured, error)
 		if readNative {
 			get = func(_ context.Context, object Object) (*unstructured.Unstructured, error) {
@@ -121,9 +121,9 @@ func TestInspectInertOperationRefusesMissingOrInconsistentJournal(t *testing.T) 
 		{"inconsistent partial rows", true, false, payload, []byte(`{"AppProject:argocd/janua-staging":{"uid":"fixture"}}`), ErrRefused},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			rows := sqlmock.NewRows([]string{"payload", "completion", "objects"})
+			rows := sqlmock.NewRows([]string{"payload", "completion", "objects", "history"})
 			if scenario.found {
-				rows.AddRow(scenario.payload, scenario.complete, scenario.records)
+				rows.AddRow(scenario.payload, scenario.complete, scenario.records, []byte(`{}`))
 			}
 			mock.ExpectQuery(`SELECT o.payload`).WithArgs(plan.ID, actor, plan.ProjectID).WillReturnRows(rows)
 			diagnostic, err := store.InspectOperation(t.Context(), plan.ID, actor, plan.ProjectID, func(context.Context, Object) (*unstructured.Unstructured, error) {

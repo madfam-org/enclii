@@ -60,22 +60,26 @@ Migration049 adds immutable operation, native-object and completed-authority
 history only. It never inserts active services/addons/onboarding/targets. Rollback
 locks all history before checking emptiness and refuses retained history.
 
-Prepared intent commits before any create. Execution locks the operation/project
-and current operator/ownership metadata. Each create has fresh namespace/inventory
-checks. There is no update/delete/repair/replica-release branch. Existing objects
-must have a durably retained exact UID and readback hash, as well as matching the
-same retained operation and source projection. Actual API-assigned
-defaults are captured in full canonical readbacks; subsequent hashes/UIDs must
-match. Foreign ownership, drift, extra containers and host namespaces refuse.
+Migration053 adds an append-only execution start, per-object create intent and
+first native response history. Prepared intent still reserves the unique project
+and environment before native effects. Existing migration049 claims stay
+inspect-only for the new writer. The versioned request hash prevents an older
+API replica from opening a new durable claim with its legacy writer.
 
-Uncertain writes retain prepared intent and may leave zero-replica partial
-objects. Per-object UID receipts share the completion transaction: a rolled-back
-partial operation has no durable native-incarnation proof. Inspect the **same
-UUID**; a retry refuses any existing object without that durable UID/hash proof,
-even if its operation labels and specification match. Separate reviewed recovery
-is required; there is no automatic adoption, deletion or invented UID. Completed
-retries may only read the original retained incarnations. Completion requires six
-actual object receipts and final fresh readbacks.
+For a new apply, all six coordinates must be absent. The writer locks the project
+and current operator/ownership metadata. Before each guarded native create it
+commits the planned coordinate and digest. From the first successful CREATE
+response it commits the UID, resource version and canonical digest before any
+fresh read. Each write uses a separate bounded database operation. The writer
+reserves time for that response receipt before starting the native request.
+
+The writer compares the immediate read and then all six final reads with
+their first responses. It publishes authority and the six verified object
+records in one transaction after those checks. Uncertainty holds the operation.
+A missing acknowledgement leaves an attempt to inspect, and a failed final
+transaction leaves independently committed first-response records. Existing
+objects, partial history and a repeated apply all require read-only inspection
+of the same UUID and separately reviewed recovery.
 
 `GET .../inert-materialization/{operation_id}` independently rechecks current
 ownership and native UID/spec hashes. Partial/unconfirmed operations have no
@@ -89,7 +93,11 @@ body. It returns `prepared` or `confirmed` from one journal snapshot and six
 fixed object observations. Each row shows whether a receipt was recorded and
 whether the named read found an absent or unreadable object, a matching or
 mismatching unretained projection, or a matching or mismatching retained
-incarnation. Native UIDs, digests, specifications and errors stay server-side.
+incarnation. A new journal adds an optional `create_history` field for each
+attempted coordinate. `intent_recorded` identifies a durable intent. `acknowledged`
+records the first native response. The original `receipt_recorded` field
+still identifies a verified object in the completed authority transaction.
+Native UIDs, digests, specifications and errors stay server-side.
 A matching unretained object still requires a separately reviewed recovery.
 
 This is an identity observer. Later DB steps independently qualify their exact
@@ -139,7 +147,7 @@ fingerprint. Review a fresh dry run before any apply. The journal refuses plans
 that carry the former namespaced Deployment/Service allowlist. An existing
 AppProject with that broader spec needs separate reviewed recovery.
 
-Source/CI does not apply migration049 or materialize anything. Deployment and
+Source/CI does not apply migration049/053 or materialize anything. Deployment and
 explicit operator native apply remain separate. DB/custody/fixed migration,
 Secret/PVC projection, deliberate activation, synthetic auth/recovery and
 continuous native runtime soak are separate increments. Promotion cannot consume

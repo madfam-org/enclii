@@ -104,7 +104,7 @@ func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
 			appProjectAbsent = appProjectAbsent || object.Kind == "AppProject"
 			continue
 		}
-		if readErr != nil || !januastage.ProjectionMatches(object, live) {
+		if !*r.DryRun || readErr != nil || !januastage.ProjectionMatches(object, live) {
 			c.JSON(http.StatusConflict, gin.H{"error": "foreign_or_drifted_native_object_refused"})
 			return
 		}
