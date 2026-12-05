@@ -121,6 +121,7 @@ After `platform/comms-resend-api-key` intake, fan-out to all consumers:
 
 ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-crm-secrets` (and staging) read `secret/comms.resend_api_key`.
 | `enclii/internal-api-key` | `secret/enclii` | `INTERNAL_API_KEY` |
+| `enclii/waybill-internal-api-key` | `secret/enclii` | `waybill_internal_api_key` (`--generate`; see [Waybill service key](#waybill-service-key-2026-11-03)) |
 | `enclii/addon-db-backups` | `secret/enclii` | `addon_backup_access_key_id`, `addon_backup_secret_access_key`: **provisioned, never submitted.** `enclii ops addons backup-credential` ensures the bucket, mints a token scoped to it and writes both keys; no human holds the value (see [ADDON_BACKUPS.md](ADDON_BACKUPS.md#provisioning-the-credential-one-time-no-human-holds-it)). A hand submit is break-glass only. |
 | `coupler/janua-service-token` | `secret/coupler` | `JANUA_SERVICE_TOKEN` |
 | `janua/internal-api-key` | `secret/janua` | `internal_api_key` |
@@ -1431,6 +1432,54 @@ targets (`kalya/internal-api-key`, `kalya/phynd-crm-lead-intake`), and
 writing the client portal's Vault path and `secret/nauta`. The parity check scans
 switchyard-api Go sources too, so a provisioner's Vault literal cannot drift out
 of the policy either.
+
+### Waybill service key (2026-11-03)
+
+Every caller presents this key to Waybill on `/internal` and `/api/v1`. Waybill
+verifies it, so `secret/enclii:waybill_internal_api_key` is the only copy and
+each consumer reads it through its own ExternalSecret:
+
+| Reader | ExternalSecret → Secret (key) | Env var |
+|---|---|---|
+| waybill | `enclii/waybill-internal-api-key` → `enclii-secrets` (`waybill-internal-api-key`, Merge) | `INTERNAL_API_KEY` |
+| switchyard-api | same | `ENCLII_WAYBILL_INTERNAL_API_KEY` |
+| Roundhouse worker | same | `WAYBILL_API_KEY` |
+| Weighbridge | `monitoring/weighbridge-waybill-key` (`WAYBILL_INTERNAL_API_KEY`) | `WEIGHBRIDGE_WAYBILL_API_KEY` |
+
+Release the intake registry first. The candidate ExternalSecret YAML stays
+outside the production Kustomization. Read the live registry to confirm that
+it lists the target, and confirm that the projection is still absent. Do not
+submit while the projection is held.
+
+After the owner approves custody, review the projection's inclusion as a
+separate GitOps change. If the Vault property already exists, its first
+successful reconcile can update the shared target Secret. Verify whether the
+projection now exists and review its redacted status before authorizing any
+generation. An authorized Enclii platform administrator with platform
+operator authority submits the first key once the owner approves that step.
+Keep the redacted intake receipt and poll its status on uncertainty. Another
+successful generation replaces the key and requires a separately approved
+rotation.
+
+```bash
+enclii secrets intake submit enclii/waybill-internal-api-key \
+  --generate waybill_internal_api_key \
+  --reason "waybill service key"
+```
+
+Intake requests reconciliation of the dedicated `enclii` ExternalSecret.
+Wait for its redacted status to show `Ready=True` and `SecretSynced` before
+releasing the caller changes. Updating the shared `enclii-secrets` Secret can
+trigger Reloader for existing consumers.
+
+Let the regular caller releases start Switchyard and the Roundhouse worker
+with the key present. After Weighbridge switches to the same Vault property,
+wait for its ExternalSecret to reconcile and its pod to start with the
+projection. Confirm both through Enclii. This sequence needs no manual restart
+or namespace-wide refresh.
+
+Enable Waybill enforcement only after all three callers have loaded the key
+and their usage and metering checks pass.
 
 ## Server-side generation
 
