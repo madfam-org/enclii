@@ -107,11 +107,11 @@ data:
       - job_name: 'fluent-bit'
         metrics_path: /api/v1/metrics/prometheus
         sample_limit: 80
-        kubernetes_sd_configs:
+        kubernetes_sd_configs: &fluent-bit-pod-discovery
           - role: pod
             namespaces:
               names: [logging]
-        relabel_configs:
+        relabel_configs: &fluent-bit-pod-labels
           - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_phase]
             action: keep
             regex: fluent-bit;http-metrics;Running
@@ -123,6 +123,18 @@ data:
           - source_labels: [__name__, name]
             action: keep
             regex: 'fluentbit_output_(dropped_records|errors|proc_records|retries|retries_failed)_total;loki\.[0-9]+'
+
+      # The pinned Fluent Bit exposes storage gauges through v2. Keep the v1
+      # delivery counters and alerts on their existing scrape.
+      - job_name: 'fluent-bit-storage'
+        metrics_path: /api/v2/metrics/prometheus
+        sample_limit: 10
+        kubernetes_sd_configs: *fluent-bit-pod-discovery
+        relabel_configs: *fluent-bit-pod-labels
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            action: keep
+            regex: fluentbit_storage_fs_chunks
 
       # Alertmanager self-monitoring. Added 2026-09-05 with the Courier last
       # mile: `alertmanager_notifications_failed_total` is what the
