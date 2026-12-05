@@ -48,7 +48,7 @@ func TestOperatorCapabilitiesIncludeCoreSurfaces(t *testing.T) {
 
 func TestOperatorCapabilitiesAdvertiseReadAdapterStatus(t *testing.T) {
 	for _, capability := range opsCapabilities {
-		if capability.Name == "inventory" {
+		if capability.Name == "inventory" || capability.Name == "logging" {
 			require.Equal(t, "implemented", capability.Status)
 			continue
 		}
@@ -287,6 +287,9 @@ func TestHandleOpsJobsTriggerApplyUsesCronJobTemplate(t *testing.T) {
 	job := jobs.Items[0]
 	assert.Equal(t, "forgesight-mexico-wave-seed", job.Labels["enclii.dev/source-cronjob"])
 	assert.Equal(t, "populate verified ForgeSight market data", job.Annotations["enclii.dev/last-ops-reason"])
+	// No ownerReference means no CronJob history pruning: the run must expire.
+	require.NotNil(t, job.Spec.TTLSecondsAfterFinished)
+	assert.Equal(t, int32(7*24*60*60), *job.Spec.TTLSecondsAfterFinished)
 	require.Len(t, job.Spec.Template.Spec.Containers, 1)
 	container := job.Spec.Template.Spec.Containers[0]
 	assert.Equal(t, "ghcr.io/madfam-org/forgesight/pipeline:latest", container.Image)
@@ -388,6 +391,54 @@ func TestHandleOpsPodsDiagnoseReportsContainerWaitingReason(t *testing.T) {
 	assert.Equal(t, "waiting", state["state"])
 	assert.Equal(t, "CreateContainerConfigError", state["reason"])
 	assert.Equal(t, `secret "forgesight-secrets" not found`, state["message"])
+}
+
+func TestHandleOpsSecretsExternalReportsOnlyProjectionCounts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	externalSecret := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "external-secrets.io/v1beta1",
+		"kind":       "ExternalSecret",
+		"metadata":   map[string]any{"name": "example-projection", "namespace": "example"},
+		"spec": map[string]any{
+			"data": []any{map[string]any{
+				"secretKey": "fixture-output-key",
+				"remoteRef": map[string]any{"key": "fixture-provider-path", "property": "fixture-provider-property"},
+			}},
+			"dataFrom": []any{
+				map[string]any{"extract": map[string]any{"key": "fixture-first-bundle"}},
+				map[string]any{"extract": map[string]any{"key": "fixture-second-bundle"}},
+			},
+			"target": map[string]any{"template": map[string]any{"data": map[string]any{"entry": "fixture-template"}}},
+		},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "True"}}},
+	}}
+	dynClient := fake.NewSimpleDynamicClient(runtime.NewScheme(), externalSecret)
+	handler := &Handler{k8sClient: &k8sclient.Client{DynamicClient: dynClient}}
+	router := gin.New()
+	router.POST("/v1/ops/:domain/:action", handler.HandleOpsOperation)
+	body := `{"operation":"ops.secrets.external","dry_run":true,"scope":{"namespace":"example"},"args":{"target":"example-projection"}}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/ops/secrets/external", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "fixture-")
+	var response struct {
+		Data struct {
+			Resources []struct {
+				ProjectionCounts map[string]int `json:"projectionCounts"`
+			} `json:"resources"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Len(t, response.Data.Resources, 1)
+	assert.Equal(t, map[string]int{"data": 1, "dataFrom": 2}, response.Data.Resources[0].ProjectionCounts)
+	assert.Contains(t, rec.Body.String(), `"type":"Ready"`)
+	actions := dynClient.Actions()
+	require.Len(t, actions, 1)
+	assert.Equal(t, "get", actions[0].GetVerb())
+	assert.Equal(t, "externalsecrets", actions[0].GetResource().Resource)
 }
 
 func TestHandleOpsSecretsRefreshApplyAnnotatesExternalSecret(t *testing.T) {

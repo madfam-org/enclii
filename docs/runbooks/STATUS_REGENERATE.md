@@ -53,6 +53,33 @@ A weekly cron (recommended deferred work, not yet wired) can call this
 endpoint as a self-healing safety net. Until that lands, regenerate is an
 operator action.
 
+## Retire the two legacy Voxa staging checks
+
+Voxa removed its staging probes from [its owning manifest](https://github.com/madfam-org/voxa/pull/70).
+Use the scoped Enclii API, `POST /v1/admin/status/retire-voxa-staging`, with
+an authenticated platform operator in runtime projection mode.
+
+1. Send `{"dry_run":true}`. Review `plan.remove`, the source blob SHA,
+   and the before and after counts. The only eligible checks are
+   `Voxa Staging` at `https://voxa-staging.madfam.io/api/health` and
+   `Voxa API Staging` at `https://voxa-api-staging.madfam.io/health`, both
+   in group `Voxa`. Any check identity or host redeclared in Voxa main is
+   preserved. An empty removal list requires no action.
+2. After reviewing the plan, send `dry_run: false` with
+   `expect_plan_sha256` set to that plan's SHA-256 and a short audit
+   `reason`. The API rereads the owning manifest and the live ConfigMap.
+   A changed plan or a ConfigMap write conflict requires a new dry run and
+   review. The apply response includes the request audit ID.
+3. Wait for the status pods to reload the projection, then verify that the
+   reviewed checks have disappeared from `status.madfam.io/api/status`,
+   and that all three production Voxa checks are still present.
+
+To bring back a staging check, redeclare it in Voxa's owning manifest and
+use the standard status projection. The general regenerate fallback can
+still use historical onboarding snapshots when it cannot read GitHub.
+During a GitHub source-read outage, defer routine regeneration so stale
+snapshots cannot restore retired checks.
+
 ## Pre-conditions
 
 | Requirement | Where to check |

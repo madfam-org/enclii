@@ -98,8 +98,9 @@ spec:
             # /usage build-minutes read and the addon usage emitter. The same
             # key Waybill verifies: intake target enclii/waybill-internal-api-key,
             # merged into enclii-secrets by the waybill-internal-api-key
-            # ExternalSecret. Optional so a missing key can never stop the
-            # control plane from starting; Waybill answers 401 instead.
+            # ExternalSecret. Release callers after the owner's intake receipt
+            # and a ready dedicated projection. The optional reference preserves
+            # startup. Release Waybill enforcement after caller verification.
             - name: ENCLII_WAYBILL_INTERNAL_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -128,7 +129,7 @@ spec:
               protocol: TCP
           resources:
             requests:
-              memory: "256Mi"
+              memory: "144Mi"
               cpu: "100m"
             limits:
               memory: "1Gi"
