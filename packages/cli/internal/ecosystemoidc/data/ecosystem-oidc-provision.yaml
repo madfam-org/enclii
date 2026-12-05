@@ -1820,7 +1820,7 @@ platforms:
   #   converge-dash  nothing more
   #   pravara        nothing more (tenant = the token's organization)
   #   nauta          NAUTA_MADFAM_JANUA_ORG_ID = <organization_id>
-  #   enclii         ENCLII_MCP_ORG_IDS += <organization_id>
+  #   enclii         ENCLII_MCP_READ_CLIENTS += <client_id>@<organization_id>
   #   selva          nothing more (org = the token's org_id)
   #
   # Provision only after the Janua image that RESERVES the seven scopes is
@@ -2046,10 +2046,9 @@ platforms:
         - client_credentials
 
   # Enclii / Waybill (enclii#945). Audience janua.dev: production
-  # ENCLII_JANUA_AUDIENCE is Janua's global default audience, so the audience
-  # check alone does not isolate Enclii; ENCLII_MCP_ORG_IDS and the exact
-  # reserved scope do. A dedicated Enclii audience is enclii#945's follow-up;
-  # when it lands, both audiences here change with it.
+  # ENCLII_JANUA_AUDIENCE is Janua's global default audience. Enclii also
+  # matches the exact client and organization in ENCLII_MCP_READ_CLIENTS
+  # and requires the exact reserved scope.
   selva-enclii-cogs:
     intake_target: selva/enclii-cogs-client
     intake_key_map:
@@ -2059,7 +2058,7 @@ platforms:
       name: selva-enclii-cogs
       client_key: selva-enclii-cogs  # pragma: allowlist secret
       audience: janua.dev
-      description: Machine client (client_credentials) for Selva's agent fleet to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii also requires the org in ENCLII_MCP_ORG_IDS. Audience janua.dev is Enclii's ENCLII_JANUA_AUDIENCE (Janua's global default), so the org allow-list and the exact scope are what isolate it.
+      description: Machine client (client_credentials) for Selva's agent fleet to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii requires an exact client ID and organization binding in ENCLII_MCP_READ_CLIENTS. The token presents that binding and exact scope with the janua.dev audience.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
@@ -2076,7 +2075,7 @@ platforms:
       name: ops-agents-enclii-cogs
       client_key: ops-agents-enclii-cogs  # pragma: allowlist secret
       audience: janua.dev
-      description: Machine client (client_credentials) for the MADFAM ops agents to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii also requires the org in ENCLII_MCP_ORG_IDS. Audience janua.dev is Enclii's ENCLII_JANUA_AUDIENCE (Janua's global default), so the org allow-list and the exact scope are what isolate it.
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii requires an exact client ID and organization binding in ENCLII_MCP_READ_CLIENTS. The token presents that binding and exact scope with the janua.dev audience.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
