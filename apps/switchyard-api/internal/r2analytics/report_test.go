@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +27,8 @@ const (
 // refusals are switches, so "Cloudflare does not offer this" is a tested path
 // and not a hope.
 type cfStub struct {
+	mu               sync.Mutex // the sections query concurrently
+	slowStorageClass time.Duration
 	server           *httptest.Server
 	refuseHourDim    bool
 	refuseStorageCls bool
@@ -59,8 +62,10 @@ func newCFStub(t *testing.T) *cfStub {
 			Variables map[string]any `json:"variables"`
 		}
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		s.mu.Lock()
 		s.queries = append(s.queries, body.Query)
 		s.variables = append(s.variables, body.Variables)
+		s.mu.Unlock()
 		if body.Variables["accountTag"] != stubAccount {
 			t.Errorf("accountTag variable missing: %v", body.Variables)
 		}
@@ -98,6 +103,13 @@ func newCFStub(t *testing.T) *cfStub {
 				groupJSON(900, map[string]any{"responseStatusCode": 200, "actionType": "ListObjects"}),
 			}})
 		case strings.Contains(q, "query R2ByStorageClass"):
+			if s.slowStorageClass > 0 {
+				select {
+				case <-time.After(s.slowStorageClass):
+				case <-r.Context().Done():
+					return
+				}
+			}
 			if s.refuseStorageCls {
 				refuse(http.StatusOK, `unknown field "storageClass"`)
 				return
@@ -313,6 +325,23 @@ func TestHourlyFallbackIsOnlyForARefusedDimensionAndIsBounded(t *testing.T) {
 		assert.NotContains(t, q, "query R2HourWindows")
 	}
 	assert.EqualValues(t, 950, report.Totals.ClassA, "the rest of the read is unaffected")
+}
+
+func TestASlowSectionIsReportedAndDoesNotCostTheOthers(t *testing.T) {
+	s := newCFStub(t)
+	s.slowStorageClass = 30 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	report, err := BuildReport(ctx, s.client(), twoDays())
+	require.NoError(t, err)
+	assert.Less(t, time.Since(started), 10*time.Second, "the read ends with its budget, not with its slowest section")
+	assert.False(t, report.ByStorageClass.Available)
+	assert.Contains(t, report.ByStorageClass.Detail, "deadline exceeded")
+	assert.True(t, report.Hourly.Available, "the sections are read at once, so the others are complete")
+	assert.True(t, report.ByStatusCode.Available)
+	assert.True(t, report.Storage.Available)
+	assert.EqualValues(t, 950, report.Totals.ClassA)
 }
 
 func TestAnAnswerThatNamesNoAccountIsNotReadAsZeroOperations(t *testing.T) {

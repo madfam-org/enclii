@@ -335,6 +335,9 @@ What Cloudflare offers, as its documentation stood on 2026-12-05
   storage-class one is refused the section says so. A rate limit or a server
   fault is reported as such and is never retried that way.
 - Cloudflare answers at most 31 days per read.
+- The sections after `by_action` are read at once, within 24 seconds in all. A
+  section that does not answer in time says so in its `detail`; the others are
+  returned.
 - Counts include failed requests. Cloudflare bills some failures and not
   others, so an invoice can be lower than `class_a`.
 

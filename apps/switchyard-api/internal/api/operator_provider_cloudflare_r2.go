@@ -31,6 +31,11 @@ import (
 const (
 	cloudflareR2DefaultDays = 7
 	cloudflareR2MaxDays     = 31
+
+	// cloudflareR2ReadBudget bounds the whole read below the CLI's 30-second
+	// client timeout, so a slow section is reported in its own detail instead
+	// of the caller losing every section to a timeout.
+	cloudflareR2ReadBudget = 24 * time.Second
 )
 
 // cloudflareAnalyticsToken returns the stored token id and value, or empty
@@ -141,6 +146,8 @@ func (h *Handler) handleCloudflareR2ReadOperation(ctx context.Context, provider,
 	}
 
 	client := r2analytics.NewClient(token, h.r2Provisioner.AccountID(), h.r2Provisioner.APIBaseURL())
+	ctx, cancel := context.WithTimeout(ctx, cloudflareR2ReadBudget)
+	defer cancel()
 	report, err := r2analytics.BuildReport(ctx, client, params)
 	if err != nil {
 		var qe *r2analytics.QueryError

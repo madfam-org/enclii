@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -352,11 +353,25 @@ func BuildReport(ctx context.Context, c *Client, p Params) (*Report, error) {
 		report.Notes = append(report.Notes, "the by-call-type query returned the row limit; totals may be incomplete")
 	}
 
-	report.ByStatusCode = c.statusCodes(ctx, p)
-	report.Hourly = c.hourly(ctx, p)
-	report.ByStorageClass = c.storageClasses(ctx, p)
-	report.ByPrefix = c.prefixes(ctx, p, report.Totals.ClassA)
-	report.Storage = c.storage(ctx, p)
+	// The remaining sections are independent of each other and each writes
+	// its own field, so they are read at once: a caller waits on this read,
+	// and one slow section must not cost the others.
+	classA := report.Totals.ClassA
+	var wg sync.WaitGroup
+	for _, section := range []func(){
+		func() { report.ByStatusCode = c.statusCodes(ctx, p) },
+		func() { report.Hourly = c.hourly(ctx, p) },
+		func() { report.ByStorageClass = c.storageClasses(ctx, p) },
+		func() { report.ByPrefix = c.prefixes(ctx, p, classA) },
+		func() { report.Storage = c.storage(ctx, p) },
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			section()
+		}()
+	}
+	wg.Wait()
 	return report, nil
 }
 

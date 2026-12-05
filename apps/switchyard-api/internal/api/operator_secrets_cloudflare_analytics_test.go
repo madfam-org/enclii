@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -36,6 +37,7 @@ const (
 // caCloudflare answers the token API and the GraphQL analytics endpoint, and
 // counts every mutation, so "nothing was minted" is a number, not a hope.
 type caCloudflare struct {
+	mu            sync.Mutex // the read's sections query concurrently
 	server        *httptest.Server
 	onMint        func() // runs after a token is minted, before the answer is sent
 	onProbe       func() // runs when the new token is probed
@@ -57,7 +59,9 @@ func newCACloudflare(t *testing.T) *caCloudflare {
 		path := r.URL.Path
 		switch {
 		case r.Method == http.MethodPost && path == "/graphql":
+			cf.mu.Lock()
 			cf.graphqlTokens = append(cf.graphqlTokens, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			cf.mu.Unlock()
 			var body struct {
 				Query     string         `json:"query"`
 				Variables map[string]any `json:"variables"`
@@ -81,7 +85,9 @@ func newCACloudflare(t *testing.T) *caCloudflare {
 			case cf.readForbidden:
 				refuse(http.StatusForbidden, "not authorized for that account")
 			case strings.Contains(body.Query, "query R2ByAction"):
+				cf.mu.Lock()
 				cf.lastVariables = body.Variables
+				cf.mu.Unlock()
 				_, _ = w.Write([]byte(`{"data":{"viewer":{"accounts":[{"g":[
 					{"sum":{"requests":940},"dimensions":{"actionType":"ListObjects","actionStatus":"success"}},
 					{"sum":{"requests":60},"dimensions":{"actionType":"PutObject","actionStatus":"success"}},
