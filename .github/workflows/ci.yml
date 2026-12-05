@@ -292,11 +292,16 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install PyYAML
-        run: pip install pyyaml
+      - name: Install PyYAML and pytest
+        run: pip install pyyaml pytest
 
       - name: Run NetworkPolicy port lint
         run: python3 scripts/check-networkpolicy-ports.py infra/k8s/
+
+      # The lint's own tests. No workflow ran them until 2026-12: a checker
+      # that stops detecting passes the step above on a clean tree.
+      - name: Run NetworkPolicy port lint tests
+        run: pytest tests/scripts/test_check_networkpolicy_ports.py -v
 
   dependabot-secret-trap-lint:
     name: Dependabot secret-trap lint
@@ -322,6 +327,10 @@ jobs:
 
       - name: Run Dependabot secret-trap lint
         run: python3 scripts/check-dependabot-secret-traps.py .github/workflows/
+
+      # The lint's own tests, including the real regression it was written for.
+      - name: Run Dependabot secret-trap lint tests
+        run: pytest tests/scripts/test_check_dependabot_secret_traps.py -v
 
       # The label merge train runs its github-script body under node against an
       # in-memory GitHub. It must merge with the App token (or the legacy PAT),
@@ -2791,5 +2800,12 @@ jobs:
       - name: Run descheduler policy guard
         run: pytest tests/scripts/test_descheduler_policy.py -v
 
+      # infra/k8s/cross-namespace-rbac: Janua's inert inventory grants stay
+      # namespaced and bound to the Switchyard identity, and the directory's
+      # resource list is exact. This file ran in no workflow and was red on
+      # main through three merges (#1037, #1039, #1040) before anyone saw it.
+      - name: Run cross-namespace RBAC guard
+        run: pytest tests/scripts/test_janua_staging_rbac.py -v
+
       - name: Run workflow contract tests
-        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py -v -rs
+        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py tests/scripts/test_gitops_argo_sync.py -v -rs
