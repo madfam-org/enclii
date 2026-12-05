@@ -174,7 +174,8 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	}
 	var vaultVersion int
 	signingAuthority := target.ID == "karafiel/hcm-signing-bindings" || target.ID == "symbiosis-hcm/signing-bindings"
-	if signingAuthority || (target.Generate != nil && target.Generate.Profile != "") {
+	telesiaSessionBootstrap := target.ID == "telesia/web-session" && len(keysGenerated) == 1
+	if signingAuthority || telesiaSessionBootstrap || (target.Generate != nil && target.Generate.Profile != "") {
 		initializer, ok := h.vaultClient.(vaultSecretInitializer)
 		if !ok {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initializer_disabled", "message": "atomic secret initialization is unavailable"})
@@ -192,6 +193,10 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 		if errors.Is(err, lockbox.ErrSecretInitializationConflict) {
 			if signingAuthority {
 				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "signing authority already exists or changed; inspect and review the existing binding, do not retry blindly"})
+				return
+			}
+			if telesiaSessionBootstrap {
+				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Telesia session signing custody already exists or changed. Inspect the existing custody before retrying."})
 				return
 			}
 			c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "staging custody already exists or changed; no retry or rotation was performed"})

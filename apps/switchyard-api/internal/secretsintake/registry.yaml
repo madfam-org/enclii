@@ -889,7 +889,7 @@ targets:
   # telesia/oidc-janua (intake writes merge), so the writer policy needs no new path.
   telesia/web-session:
     label: Telesia web session signing secret
-    description: Signs the Telesia dashboard (app.telesia.quest) Auth.js session cookie (AUTH_SECRET). Mint server-side with --generate auth_secret (48 bytes crypto/rand, never returned); rotating it signs every player out.
+    description: Signs the Telesia dashboard Auth.js session cookie. Server-side generation initializes an absent key with 48 random bytes and refuses existing custody.
     vault_path: secret/telesia
     namespace: telesia
     external_secret: telesia-web-secrets  # pragma: allowlist secret
