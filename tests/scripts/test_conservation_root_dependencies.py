@@ -62,22 +62,27 @@ class RootDependencyConservationTests(unittest.TestCase):
         self.services = json.loads((REPO / "services.json").read_text())["services"]
         self.counter = 0
 
-    def matrix(self, changes, requested="", force=False):
+    def matrix(self, changes, requested="", force=False, *, event=None, targeted=False, invalid=False):
         script = matrix_script()
-        script = script.replace("${{ github.event.inputs.services || '' }}", requested)
-        script = script.replace("${{ github.event_name }}", "workflow_dispatch" if requested or force else "push")
-        script = script.replace("${{ github.event.inputs.force_build || 'false' }}", "true" if force else "false")
         self.assertNotIn("${{", script)
+        event = event or ("workflow_dispatch" if requested or force else "push")
         self.counter += 1
         output = self.root / ("output-" + str(self.counter))
         result = subprocess.run(
             ["/bin/bash", "-euo", "pipefail", "-c", script], cwd=REPO,
-            env={**self.env, "GITHUB_OUTPUT": str(output),
+            env={**self.env, "GITHUB_OUTPUT": str(output), "GITHUB_EVENT_NAME": event,
+                 "REQUESTED_SERVICES": requested, "FORCE_BUILD": "true" if force else "false",
                  "FIXTURE_CHANGED_FILES": "\n".join(changes)},
             text=True, capture_output=True, timeout=30,
         )
+        if invalid:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("exact registered service names", result.stderr)
+            self.assertFalse(output.exists())
+            return set()
         self.assertEqual(result.returncode, 0, result.stderr)
         values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        self.assertEqual(values["targeted_dispatch"], "true" if targeted else "false")
         rows = json.loads(values["matrix"])["include"]
         self.assertEqual(values["has_changes"], "true" if rows else "false")
         # Selection adds no bypass: downstream receives the registry's exact
@@ -137,9 +142,27 @@ class RootDependencyConservationTests(unittest.TestCase):
 
     def test_explicit_requested_services_override_root_and_path_detection(self):
         self.assertEqual(self.matrix(
-            [*ROOT_INPUTS, "apps/status/pnpm-lock.yaml"], requested="docs-site"), {"docs-site"})
+            [*ROOT_INPUTS, "apps/status/pnpm-lock.yaml"], requested="docs-site", targeted=True), {"docs-site"})
         self.assertEqual(self.matrix(
-            ["package.json"], requested=" docs-site , enclii-status "), {"docs-site", "enclii-status"})
+            ["package.json"], requested=" docs-site , enclii-status ", targeted=True), {"docs-site", "enclii-status"})
+        self.assertEqual(self.matrix(
+            ["services.json"], requested="switchyard-api", targeted=True), {"switchyard-api"})
+
+    def test_invalid_requests_do_not_emit_a_build_or_pin_matrix(self):
+        for requested in (
+            "unknown-service",
+            "switchyard-api,unknown-service",
+            "switchyard-api,SWITCHYARD-UI",
+            ",switchyard-api",
+            "switchyard-api,",
+            "switchyard-api,  ,switchyard-ui",
+            " ",
+            "switchyard-api\nswitchyard-ui",
+            'switchyard-api"',
+        ):
+            with self.subTest(requested=requested):
+                self.matrix(["apps/switchyard-api/src/fixture.go"], requested=requested, invalid=True)
+        self.matrix(["package.json"], requested="switchyard-api,", force=True, invalid=True)
 
     def test_large_changed_lists_do_not_sigpipe_away_any_required_build(self):
         # Over 112KB: early-exit grep can close its pipe while printf is still
@@ -160,12 +183,14 @@ class RootDependencyConservationTests(unittest.TestCase):
                     self.assertEqual(self.matrix(changes), expected)
 
         self.assertEqual(self.matrix(
-            [".npmrc", *unrelated], requested="docs-site"), {"docs-site"})
+            [".npmrc", *unrelated], requested="docs-site", targeted=True), {"docs-site"})
 
-    def test_force_and_registry_changes_keep_their_existing_all_service_precedence(self):
+    def test_default_and_force_dispatch_keep_their_existing_selection(self):
         all_services = {service["name"] for service in self.services}
         self.assertEqual(self.matrix(["package.json"], requested="docs-site", force=True), all_services)
-        self.assertEqual(self.matrix(["services.json"], requested="docs-site"), all_services)
+        self.assertEqual(self.matrix(["services.json"], event="workflow_dispatch"), all_services)
+        self.assertEqual(self.matrix(["package.json"], event="workflow_dispatch"), ROOT_CONSUMERS)
+        self.assertEqual(self.matrix([".github/workflows/ci.yml"], event="workflow_dispatch"), set())
 
 
 if __name__ == "__main__":
