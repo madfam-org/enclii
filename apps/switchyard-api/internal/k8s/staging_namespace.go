@@ -50,14 +50,7 @@ func (c *Client) PrepareOwnedStagingNamespace(ctx context.Context, namespace str
 	}
 	// Work from the verified object itself and its resourceVersion. A replaced
 	// or concurrently changed namespace cannot be adopted through a second read.
-	changed := false
-	for key, value := range onboardingNamespaceLabels(project) {
-		if current.Labels[key] != value {
-			current.Labels[key] = value
-			changed = true
-		}
-	}
-	if changed {
+	if reconcileOnboardingNamespaceLabels(current, project) {
 		if _, err = namespaces.Update(ctx, current, metav1.UpdateOptions{}); err != nil {
 			return err
 		}

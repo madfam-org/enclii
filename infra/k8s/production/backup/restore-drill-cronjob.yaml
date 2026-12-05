@@ -128,8 +128,14 @@ spec:
                   fi
                   echo "  Found: ${LATEST}"
                   echo "[2/5] Downloading backup..."
-                  aws s3 cp "s3://${R2_BUCKET}/postgres/${LATEST}" /shared/backup.sql.gz \
-                    --endpoint-url "${R2_ENDPOINT}" --quiet
+                  # GetObject streams one response to disk and avoids the
+                  # multipart transfer worker queues under this init container's limit.
+                  aws s3api get-object --bucket "${R2_BUCKET}" --key "postgres/${LATEST}" \
+                    --endpoint-url "${R2_ENDPOINT}" /shared/backup.sql.gz >/dev/null
+                  if [ ! -s /shared/backup.sql.gz ]; then
+                    echo "FAIL: Downloaded backup is empty"
+                    exit 1
+                  fi
                   echo "${LATEST}" > /shared/backup-name.txt
                   echo "  Downloaded: $(du -h /shared/backup.sql.gz | cut -f1)"
               resources:

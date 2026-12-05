@@ -24,7 +24,7 @@ on:
         type: string
 
 env:
-  GO_VERSION: '1.26.10'
+  GO_VERSION: '1.26.11'
   NODE_VERSION: '22'
 
 # Keep only the newest proof for a PR. Non-PR runs have distinct groups so
@@ -317,11 +317,18 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install PyYAML
-        run: pip install pyyaml
+      - name: Install PyYAML and pytest
+        run: pip install pyyaml pytest
 
       - name: Run Dependabot secret-trap lint
         run: python3 scripts/check-dependabot-secret-traps.py .github/workflows/
+
+      # The label merge train runs its github-script body under node against an
+      # in-memory GitHub. It must merge with the App token (or the legacy PAT),
+      # and with neither it must go red and comment instead of a quiet notice
+      # (enclii#980/#981 sat approved and unmerged on 2026-11-19).
+      - name: Run merge-train tests (fusionar-aprobado.yml)
+        run: pytest tests/scripts/test_fusionar_aprobado_train.py -v
 
   externalsecret-writer-lint:
     name: ExternalSecret multi-writer policy
@@ -449,6 +456,13 @@ jobs:
       - name: Run pgBackRest restore drill tests
         run: pytest tests/scripts/test_pgbackrest_restore_drill.py tests/scripts/test_pgbackrest_version_parity.py -v
 
+      # switchyard-api and roundhouse both build cosign from source and raise
+      # its vulnerable dependencies with `go get` floors. The two copies must
+      # stay identical and every floor must meet its advisory's fixed version
+      # (the roundhouse copy drifted; the compress floor lagged enclii#942).
+      - name: Run bundled cosign dependency floor guard
+        run: pytest tests/scripts/test_bundled_cosign_floors.py -v
+
       # Managed-Postgres addon backups: the intake target, ExternalSecret,
       # switchyard-api env and ScheduledBackup RBAC must agree with each other
       # and with the provisioner (no addon was ever backed up while any one was
@@ -532,7 +546,7 @@ jobs:
     # the Job's Failed condition). And the per-project CNPG health rules
     # (test_cnpg_project_rules.py: every kube_cnpg_cluster_* series they read
     # is one kube-state-metrics' custom-resource config publishes; hibernated
-    # clusters excluded only once CNPG confirms). promtool evaluates the real
+    # clusters excluded only once CNPG confirms). And test_critical_coverage_rules.py. promtool evaluates the real
     # rules with the image production runs; a failed pull skips with a reason.
     steps:
       - uses: actions/checkout@v7
@@ -551,7 +565,36 @@ jobs:
             docker run --rm --entrypoint /bin/promtool -v {dir}:/w:ro
             docker.io/prom/prometheus:v2.53.3
             test rules /w/{name}
-        run: pytest tests/scripts/test_alert_noise_rules.py tests/scripts/test_pager_path_drill.py tests/scripts/test_retainer_cycle_rules.py tests/scripts/test_cv_rules.py tests/scripts/test_cnpg_project_rules.py -v -rs
+        run: pytest tests/scripts/test_alert_noise_rules.py tests/scripts/test_pager_path_drill.py tests/scripts/test_retainer_cycle_rules.py tests/scripts/test_cv_rules.py tests/scripts/test_cnpg_project_rules.py tests/scripts/test_critical_coverage_rules.py -v -rs
+
+  prometheus-storage-budget-test:
+    name: Prometheus storage budget
+    runs-on: ubuntu-24.04
+    # Cheap. The main Prometheus must hold 7-9 days inside its 16GB cap
+    # (RFC 0049 D6). Until 2026-11-04 the size cap fired first and history was
+    # about 56 hours. Pins the retention flags and the volume headroom, that
+    # every exporter is scraped by one job only, and that no bucket drop
+    # removes a metric a rule or a git-provisioned dashboard reads. promtool
+    # parses the rendered prometheus.yml with the image production runs; a
+    # failed pull skips with a reason.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install --quiet pyyaml pytest
+
+      - name: Run Prometheus storage budget tests
+        env:
+          ENCLII_PROMTOOL_CHECK_CONFIG: >-
+            docker run --rm --entrypoint /bin/promtool -v {dir}:/w:ro
+            docker.io/prom/prometheus:v2.53.3
+            check config --syntax-only /w/{name}
+        run: pytest tests/scripts/test_prometheus_storage_budget.py -v -rs
 
   client-slo-rules-test:
     name: Client SLO rule coverage
@@ -635,6 +678,57 @@ jobs:
           chmod -R a+rX "$dir"
           image="$(python3 -c 'import yaml; d=[x for x in yaml.safe_load_all(open("infra/k8s/production/monitoring/blackbox-exporter.yaml")) if x and x.get("kind")=="Deployment"][0]; print(d["spec"]["template"]["spec"]["containers"][0]["image"])')"
           docker run --rm -v "$dir":/w:ro "$image" --config.file=/w/config.yml --config.check
+
+  capacity-scrapes-test:
+    name: Capacity plane scrapes
+    runs-on: ubuntu-24.04
+    # Cheap. The Longhorn, ARC controller and Selva grant scrape jobs (RFC
+    # 0049 Phase 1) select their targets by port name and keep a bounded set
+    # of series. A port name the target does not serve, or a keep regex that
+    # misses, gives an empty job that looks configured. Pins the selectors,
+    # the kept/dropped metric names and the egress path to each target.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install --quiet pyyaml pytest
+
+      - name: Run capacity scrape tests
+        run: pytest tests/scripts/test_capacity_scrapes.py -v -rs
+
+  synthetic-journeys-test:
+    name: Synthetic buyer manifests and rules
+    runs-on: ubuntu-24.04
+    # Cheap. The S-Gate 1 synthetic buyer: infra/k8s/production/synthetics,
+    # its Argo Application, its pushgateway ingress and intake target, and the
+    # synthetic-journeys rule group in prometheus.yaml. The structural tests
+    # pin the wiring, kustomize renders the directory, promtool checks and
+    # evaluates the rules (and proves the legacy synthetic-flow-probe rule no
+    # longer pages on the runner's series). test_journeys_image_digest_is_published
+    # keeps the all-zero placeholder from ever coming back.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install --quiet pyyaml pytest
+
+      - name: Run synthetic buyer tests
+        env:
+          ENCLII_PROMTOOL: >-
+            docker run --rm --entrypoint /bin/promtool -v {dir}:/w:ro
+            docker.io/prom/prometheus:v2.53.3
+            test rules /w/{name}
+        run: pytest tests/scripts/test_synthetic_journeys.py -v -rs
 
   courier-envelope-lint:
     name: Courier envelope shape (ops scripts)
@@ -745,6 +839,21 @@ jobs:
 
       - name: Run intake/policy parity check
         run: ./scripts/check-intake-policy-parity.sh
+
+      # The owner-run Vault -> Keychain recovery for `provision oidc
+      # --keychain`, against fake ssh, kubectl, vault and security: no network,
+      # no cluster. Also keeps its platform list equal to the registry's
+      # local_delivery entries.
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install --quiet pyyaml pytest
+
+      - name: Run ops-agents Keychain delivery self-tests (stubbed, no network)
+        run: pytest tests/scripts/test_deliver_ops_agents_keychain.py -v
 
   status-configmap-drift:
     name: Status Configmap Drift (ST-3)
@@ -1549,10 +1658,11 @@ jobs:
   detect-changes:
     name: Detect Changes (Conservation Law)
     runs-on: ubuntu-24.04
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     outputs:
       matrix: ${{ steps.build-matrix.outputs.matrix }}
       has_changes: ${{ steps.build-matrix.outputs.has_changes }}
+      targeted_dispatch: ${{ steps.build-matrix.outputs.targeted_dispatch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1560,6 +1670,9 @@ jobs:
 
       - name: Build service matrix from services.json
         id: build-matrix
+        env:
+          REQUESTED_SERVICES: ${{ inputs.services }}
+          FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           echo "🔍 Conservation Law - Building change matrix from services.json..."
 
@@ -1569,25 +1682,34 @@ jobs:
           echo "$CHANGED_FILES"
           echo ""
 
-          # Drain each matcher input instead of grep -q: an early match can
-          # SIGPIPE its writer under pipefail and silently skip a required build
-          # when the changed-file/request list exceeds a pipe buffer.
-          # Build matrix of changed services
+          # Drain changed-file matcher input instead of grep -q to avoid
+          # SIGPIPE under pipefail when the list exceeds a pipe buffer.
           SERVICES_JSON=$(cat services.json)
           MATRIX_INCLUDE="[]"
+          REQUESTED_NAMES="[]"
+          TARGETED_DISPATCH=false
           FORCE_ALL=false
-          REQUESTED_SERVICES="${{ github.event.inputs.services || '' }}"
 
-          if printf '%s\n' "$CHANGED_FILES" | grep -Fx 'services.json' >/dev/null; then
-            echo "services.json changed; rebuilding every registered service"
-            FORCE_ALL=true
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$REQUESTED_SERVICES" ]; then
+            # Treat the workflow input as data. An invalid token refuses the
+            # entire selection before the matrix or pin intent is emitted.
+            REQUESTED_NAMES=$(jq -ce --arg requested "$REQUESTED_SERVICES" '
+              ($requested | split(",") | map(gsub("^[ \t]+|[ \t]+$"; ""))) as $names |
+              [.services[].name] as $registered |
+              if any($names[]; . as $name | ($registered | index($name)) == null) then
+                error("services must be a comma-separated list of exact registered service names")
+              else $names end
+            ' <<< "$SERVICES_JSON")
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force_build || 'false' }}" = "true" ]; then
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_BUILD" = "true" ]; then
             echo "workflow_dispatch force_build=true; rebuilding every registered service"
             FORCE_ALL=true
-          fi
-          if [ -n "$REQUESTED_SERVICES" ]; then
-            echo "workflow_dispatch requested services: $REQUESTED_SERVICES"
+          elif [ "$REQUESTED_NAMES" != "[]" ]; then
+            TARGETED_DISPATCH=true
+          elif printf '%s\n' "$CHANGED_FILES" | grep -Fx 'services.json' >/dev/null; then
+            echo "services.json changed; rebuilding every registered service"
+            FORCE_ALL=true
           fi
 
           while IFS= read -r line; do
@@ -1631,8 +1753,8 @@ jobs:
             CHANGED=false
             if [ "$FORCE_ALL" == "true" ]; then
               CHANGED=true
-            elif [ -n "$REQUESTED_SERVICES" ]; then
-              if printf '%s\n' "$REQUESTED_SERVICES" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -Fx "$NAME" >/dev/null; then
+            elif [ "$TARGETED_DISPATCH" = "true" ]; then
+              if jq -e --arg name "$NAME" 'index($name) != null' <<< "$REQUESTED_NAMES" >/dev/null; then
                 CHANGED=true
               fi
             else
@@ -1687,6 +1809,7 @@ jobs:
             echo "has_changes=true" >> $GITHUB_OUTPUT
             echo "matrix=$(echo "{\"include\":$MATRIX_INCLUDE}" | jq -c '.')" >> $GITHUB_OUTPUT
           fi
+          echo "targeted_dispatch=$TARGETED_DISPATCH" >> "$GITHUB_OUTPUT"
 
   # =============================================================================
   # MATRIX DOCKER BUILD: Single template builds any service from services.json
@@ -1701,7 +1824,8 @@ jobs:
       (needs.ui-tests.result == 'success') &&
       (needs.ecosystem-e2e.result == 'success' || needs.ecosystem-e2e.result == 'skipped') &&
       needs.detect-changes.outputs.has_changes == 'true' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
       packages: write
@@ -2005,7 +2129,8 @@ jobs:
       contains(fromJSON('["success", "failure"]'), needs.docker-build.result) &&
       github.ref == 'refs/heads/main' &&
       needs.detect-changes.outputs.has_changes == 'true' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.force_build == 'true'))
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
+        (inputs.force_build == true || needs.detect-changes.outputs.targeted_dispatch == 'true')))
     permissions:
       contents: write
       packages: read
@@ -2078,9 +2203,9 @@ jobs:
           MATRIX: ${{ needs.detect-changes.outputs.matrix }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          UPDATED=0
-          MODIFIED_FILES=""
-          PINNED_NAMES=""
+          set -o pipefail
+          declare -a VERIFIED_NAMES=()
+          declare -A PIN_DIR PIN_ALIAS PIN_REF PIN_DIGEST PIN_BASELINE BLOCKED_PINS
           UNPINNED_FILE=/tmp/unpinned.tsv
           : > "$UNPINNED_FILE"
 
@@ -2088,6 +2213,21 @@ jobs:
           unpinned() {
             printf '%s\t%s\n' "$1" "$2" >> "$UNPINNED_FILE"
             echo "::error title=Built but NOT pinned: $1::$2. The image was built but its digest is not pinned, so it does not deploy. Sibling services still pin."
+          }
+
+          # The runner checks out the latest main for publication, which can
+          # already include another build's pins. Take baselines from this
+          # run's actual build commit even when the checkout is shallow.
+          if ! git cat-file -e "${GITHUB_SHA:?}^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          fi
+
+          image_entry() {
+            yq -o=json '.' - | jq -cS -s --arg alias "$1" '
+              if length != 1 or (.[0] | type) != "object" then error("expected one kustomization") else .[0] end |
+              if .images == null or (.images | type) == "array" then (.images // []) else error("expected images array") end |
+              [.[] | select(.name == $alias)] |
+              if length > 1 then error("duplicate image alias") else .[0] end'
           }
 
           # Get list of services that were actually built (from the matrix)
@@ -2166,35 +2306,24 @@ jobs:
               continue
             fi
 
-            echo "Updating ${NAME} in ${KUSTOMIZATION}: signed digest=${DIGEST}"
-            (cd "${KUSTOMIZATION}" && kustomize edit set image "${KUSTOMIZE_IMAGE}=ghcr.io/${REPOSITORY}/${IMAGE}@${DIGEST}")
-            UPDATED=$((UPDATED + 1))
-            PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
             KUST_FILE="${KUSTOMIZATION}/kustomization.yaml"
-            if ! echo "$MODIFIED_FILES" | grep -q "$KUST_FILE"; then
-              MODIFIED_FILES="$MODIFIED_FILES $KUST_FILE"
+            if ! BASELINE=$(git show "${GITHUB_SHA}:${KUST_FILE}" | image_entry "$KUSTOMIZE_IMAGE"); then
+              unpinned "$NAME" "could not verify the build source's kustomization image entry"
+            else
+              VERIFIED_NAMES+=("$NAME")
+              PIN_DIR["$NAME"]="$KUSTOMIZATION"
+              PIN_ALIAS["$NAME"]="$KUSTOMIZE_IMAGE"
+              PIN_REF["$NAME"]="ghcr.io/${REPOSITORY}/${IMAGE}"
+              PIN_DIGEST["$NAME"]="$DIGEST"
+              PIN_BASELINE["$NAME"]="$BASELINE"
             fi
           done
 
-          echo "Updated $UPDATED service digest(s)"
-          echo "UPDATED=$UPDATED" >> $GITHUB_ENV
-          echo "MODIFIED_FILES=$MODIFIED_FILES" >> $GITHUB_ENV
-
           EXPECTED=$(echo "$BUILT_NAMES" | wc -l | tr -d ' ')
-          if [ "$UPDATED" -lt "$EXPECTED" ]; then
-            echo "::warning::Only $UPDATED/$EXPECTED built service digests will be pinned; the job fails after pushing them (see the job summary)"
-          fi
-
-          if [ "$UPDATED" -eq 0 ]; then
+          if [ "${#VERIFIED_NAMES[@]}" -eq 0 ]; then
             echo "::error::No digests resolved despite $EXPECTED services built"
             exit 1
           fi
-
-          # Save modified kustomization files for retry
-          for f in $MODIFIED_FILES; do
-            BACKUP="/tmp/$(echo "$f" | tr '/' '_')"
-            cp "$f" "$BACKUP"
-          done
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -2206,13 +2335,35 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
 
-            # Re-apply our digest changes on top of latest remote
-            for f in $MODIFIED_FILES; do
-              BACKUP="/tmp/$(echo "$f" | tr '/' '_')"
-              cp "$BACKUP" "$f"
+            # Replay only verified aliases against the current tree. A
+            # different pin for the same alias has unknown ordering relative
+            # to this build. Hold that service and publish unaffected siblings.
+            PINNED_NAMES=""
+            UPDATED=0
+            for NAME in "${VERIFIED_NAMES[@]}"; do
+              if [ -n "${BLOCKED_PINS[$NAME]:-}" ]; then
+                continue
+              fi
+              KUST_FILE="${PIN_DIR[$NAME]}/kustomization.yaml"
+              if ! CURRENT=$(image_entry "${PIN_ALIAS[$NAME]}" < "$KUST_FILE"); then
+                unpinned "$NAME" "could not verify the current kustomization image entry"
+                BLOCKED_PINS["$NAME"]=1
+              elif jq -e --arg ref "${PIN_REF[$NAME]}" --arg digest "${PIN_DIGEST[$NAME]}" \
+                '.digest == $digest and (.newName // .name) == $ref and (.newTag // "") == "" and (.tagSuffix // "") == ""' \
+                <<< "$CURRENT" >/dev/null; then
+                PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
+              elif [ "$CURRENT" != "${PIN_BASELINE[$NAME]}" ]; then
+                unpinned "$NAME" "the same image entry changed after this build source; build from fresh main"
+                BLOCKED_PINS["$NAME"]=1
+              else
+                echo "Updating ${NAME} in ${PIN_DIR[$NAME]}: signed digest=${PIN_DIGEST[$NAME]}"
+                (cd "${PIN_DIR[$NAME]}" && kustomize edit set image "${PIN_ALIAS[$NAME]}=${PIN_REF[$NAME]}@${PIN_DIGEST[$NAME]}")
+                git add -- "$KUST_FILE"
+                PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
+                UPDATED=$((UPDATED + 1))
+              fi
             done
 
-            git add $MODIFIED_FILES
             if git diff --staged --quiet; then
               echo "No changes to commit"
               PUSHED=1
@@ -2230,6 +2381,10 @@ jobs:
           done
           if [ "$PUSHED" -ne 1 ]; then
             echo "::error::Failed to push digest pins after 3 attempts; nothing from this run is pinned"
+            exit 1
+          fi
+          if [ -z "$PINNED_NAMES" ]; then
+            echo "::error::No verified digest was safe to pin on current main"
             exit 1
           fi
           # Only services whose pin is on main. report-lifecycle reads this.
@@ -2602,6 +2757,12 @@ jobs:
       - name: Install Python test deps
         run: pip install --quiet pyyaml pytest
 
+      # `"lifecycle": "retired"` in a project's config.json drops that one
+      # Application's auto-sync and resources finalizer; every other project
+      # must render unchanged. Deleting a config.json instead would cascade.
+      - name: Run project ApplicationSet lifecycle guard
+        run: pytest tests/scripts/test_project_appset_lifecycle.py -v
+
       - name: Verify actual Trivy image command parser
         run: |
           set -euo pipefail
@@ -2624,5 +2785,11 @@ jobs:
           python3 tests/scripts/check_build_publish_trivy_image_cli.py \
             --trivy "$parser_fixture/trivy" --archive "$archive"
 
+      # The descheduler evicts pods on a schedule. Pins what it may never
+      # evict (local storage, PVCs, DaemonSets, excluded namespaces, builder
+      # nodes), its 5-per-run cap and its least-privilege RBAC.
+      - name: Run descheduler policy guard
+        run: pytest tests/scripts/test_descheduler_policy.py -v
+
       - name: Run workflow contract tests
-        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py -v -rs
+        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py -v -rs

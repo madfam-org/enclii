@@ -6,55 +6,6 @@
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
-  name: block-host-ports
-  annotations:
-    policies.kyverno.io/title: Block Host Ports
-    policies.kyverno.io/category: Security
-    policies.kyverno.io/severity: high
-    policies.kyverno.io/subject: Pod
-    policies.kyverno.io/description: >-
-      Prevents pods from using hostPort, which can expose services to the
-      public network. All database and internal services must use ClusterIP
-      or localhost binding only.
-spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: deny-host-ports
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      exclude:
-        any:
-          # Exclude all platform-managed namespaces via label selector
-          # New projects get this label automatically during onboarding
-          - resources:
-              namespaceSelector:
-                matchExpressions:
-                  - key: enclii.dev/type
-                    operator: Exists
-      validate:
-        message: >-
-          hostPort is forbidden. Use ClusterIP services for internal communication.
-          Law 1: All databases MUST bind to 127.0.0.1 or ClusterIP only.
-        pattern:
-          spec:
-            containers:
-              - ports:
-                  - hostPort: "!*"
-            =(initContainers):
-              - ports:
-                  - hostPort: "!*"
-            =(ephemeralContainers):
-              - ports:
-                  - hostPort: "!*"
-
----
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
   name: require-health-probes
   annotations:
     policies.kyverno.io/title: Require Health Probes

@@ -1,6 +1,6 @@
 # enclii secrets
 
-Last Updated: 2026-10-20
+Last Updated: 2026-11-22
 
 Manage service secrets and environment variables.
 
@@ -275,9 +275,11 @@ Chat-safe credential handoff into Vault — values never appear in agent transcr
 ```bash
 enclii secrets intake targets
 enclii secrets intake training-capabilities --json
+enclii secrets intake coupler-key-presence --json
 enclii secrets intake submit ceq/vast-api-key --reason "orchestrator bootstrap"
 enclii secrets intake submit ceq/vast-api-key --value-file ~/.config/madfam/vast.key --reason "orchestrator bootstrap"
 enclii secrets intake submit <client-portal>/internal-api-key --generate internal_api_key --reason "client portal smoke gate"
+enclii secrets intake group phynd-crm/lead-intake-hmac --reason "lead-intake HMAC key"
 enclii secrets intake status int_1234567890
 ```
 
@@ -285,7 +287,9 @@ enclii secrets intake status int_1234567890
 |------------|-------------|
 | `targets` | List registered intake targets (Vault path, keys, namespace) |
 | `training-capabilities` | Observe current writer authorization on ten fixed training custody paths; metadata only |
+| `coupler-key-presence` | Report the presence of the Zoom webhook and Nauta ingestion keys in the current Coupler Vault version |
 | `submit TARGET` | Send secret value(s) once; masked prompt, `--value-file`, `--stdin`, or `--generate` |
+| `group GROUP` | Write one server-generated value to every member of a shared group ([below](#group-one-value-for-several-targets)); `--rotate` replaces it |
 | `status INTAKE_ID` | Poll metadata only — safe for agents (no values returned) |
 
 **`submit` flags**
@@ -319,6 +323,21 @@ authorization only; it grants no permission to mint credentials and proves no
 delivery, ownership, admission or runtime readiness. See the
 [training custody capability contract](../../runbooks/TRAINING_CUSTODY_CAPABILITIES.md).
 
+### `coupler-key-presence` (read-only custody evidence)
+
+Requires a platform operator and a separately authorized `read` capability for
+exactly `secret/subkeys/coupler` on the configured Vault client. The command
+accepts no target, query or body. Switchyard requests the current KV v2 subkey
+names at depth one and returns only the Vault version and two presence flags.
+A missing, denied or unverifiable response exits nonzero.
+The command reports a fixed diagnostic when Vault denies the read, returns 404,
+or returns metadata that fails validation. A Vault 404 leaves both record
+existence and route availability unverified. Diagnostic output contains no Vault
+response body or key values.
+
+This shows key membership only. Populated values, credential identity or
+equality, and ESO and workload readiness require separate evidence.
+
 ### `--generate` (server-side minting)
 
 For shared internal keys nobody should ever read, skip generating and pasting a
@@ -347,6 +366,34 @@ matched RSA/Fernet or Redis group, with no supplied values. An existing group
 or concurrent Vault change refuses with 409 and no retry. Database/CA targets
 are supplied-only and reject generation. No arbitrary generator, destination,
 production key reuse or rotation option is exposed.
+
+### `group` (one value for several targets)
+
+Some services must hold the **same** key, such as an HMAC key one service
+verifies and others sign with. Intake writes one Vault path per target, so the
+registry declares a shared group (`groups:` in the registry) whose member
+targets each name it (`generate: {group: <id>}`):
+
+```bash
+enclii secrets intake group phynd-crm/lead-intake-hmac --reason "lead-intake HMAC key"
+enclii secrets intake group phynd-crm/lead-intake-hmac --rotate --reason "rotate lead-intake HMAC key"
+```
+
+- Switchyard mints the value (`crypto/rand`, 32 bytes by default, hex-encoded)
+  and writes it to every member, in registry order, each with a Vault
+  compare-and-set. It is never returned, printed or logged; the response lists
+  each member's result (`written`, `unchanged`, `failed`, `not_attempted`).
+- **Without `--rotate` a run never changes a held value.** If the members
+  already hold one, it is copied to any member that lacks it; if none holds
+  one, a new value is minted. Re-running a complete group writes nothing.
+- **A failed member stops the run** (HTTP 207, `status: partial`, exit
+  nonzero) and names the member. Re-run the same command: it completes the
+  group with the value already written. After an interrupted `--rotate`, the
+  members hold different values; a plain run then refuses with 409 and writes
+  nothing, and `--rotate` converges them on one new value.
+- A member target refuses `submit`, generated or supplied, before any prompt or
+  file read: only its group writes it.
+- Restart every member service after a write: each reads the value at start.
 
 Requires Switchyard Vault writer enabled (`ENCLII_SECRET_ROTATION_ENABLED` + `vault-credentials` secret). Until then, submit returns `503 vault_writer_disabled`.
 
@@ -379,6 +426,7 @@ enclii secrets provision oidc --all --dry-run --reason "ecosystem sweep"
 | `--json` | JSON output (no secret values) |
 | `--grace-hours` | Grace period, `0`–`168` hours, for the previous secrets when a secret is rotated. Unset keeps Janua's default (24 h) |
 | `--intake-profile` | Stored login that submits the Vault intake (the `platform_admin` operator under ADR-003). The active profile keeps the Janua calls. Unset uses the active profile |
+| `--keychain` | macOS only, one `--platform` whose registry entry declares `local_delivery.macos_keychain`, never with `--dry-run`. Before Janua is touched, proves the login Keychain takes a write (a throwaway item, written, read back and deleted). After the Vault intake succeeds, also files `client_id` and `client_secret` in the login Keychain under that service (through `/usr/bin/security` on stdin, values of at most 1024 characters, read back to verify) and lists the item names as `keychain_items`. A failed Keychain write exits non-zero, says Vault holds the complete pair and what each Keychain item holds (`keychain_state` in `--json`); see the [SECRET_INTAKE runbook](../../runbooks/SECRET_INTAKE.md#cogs-mcp-consumer-clients-2026-11-06) for the recovery |
 
 **Two identities since ADR-003 (2026-10-17).** The Vault intake routes accept only
 the `platform_admin` operator, so a tenant administrator such as `admin@madfam.io`

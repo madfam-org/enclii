@@ -37,6 +37,8 @@ spec:
                   name: waybill-secrets
                   key: DATABASE_URL
             # The service key every caller presents on /internal and /api/v1.
+            # Release enforcement after Switchyard, Roundhouse and Weighbridge
+            # have loaded the dedicated key and passed usage and metering checks.
             # NOT optional, on purpose: Waybill refuses to start without it,
             # and a missing key here holds the new pod in
             # CreateContainerConfigError while the running one keeps serving.
@@ -56,8 +58,8 @@ spec:
               protocol: TCP
           resources:
             requests:
-              memory: "128Mi"
-              cpu: "100m"
+              memory: "32Mi"
+              cpu: "50m"
             limits:
               memory: "512Mi"
               cpu: "500m"
