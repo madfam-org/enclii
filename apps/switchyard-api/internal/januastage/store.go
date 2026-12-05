@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"unicode"
 
@@ -59,6 +60,9 @@ func ValidatePlan(p Plan) error {
 			return ErrRefused
 		}
 		delete(expected, key)
+		if object.Kind == "AppProject" && !reflect.DeepEqual(object.Body.Object["spec"], nativeArgoProject().Object["spec"]) {
+			return ErrRefused
+		}
 		if object.Kind == "Deployment" {
 			n, found, err := unstructured.NestedInt64(object.Body.Object, "spec", "replicas")
 			if err != nil || !found || n != 0 {

@@ -238,17 +238,20 @@ func ObjectDigest(object *unstructured.Unstructured) string {
 	return Digest(copy.Object)
 }
 
+// Switchyard creates the held objects through the Kubernetes API. Argo must
+// reject every managed kind, including a manually requested selective sync.
 func nativeArgoProject() *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "argoproj.io/v1alpha1", "kind": "AppProject",
 		"metadata": map[string]any{"name": Application, "namespace": "argocd"},
 		"spec": map[string]any{
-			"description":                "Inert Janua staging; workload/service only; custody and activation held",
+			"description":                "Inert Janua staging with Argo sync, custody and activation held",
 			"sourceRepos":                []any{Repository},
 			"destinations":               []any{map[string]any{"server": "https://kubernetes.default.svc", "namespace": Namespace}},
 			"clusterResourceWhitelist":   []any{},
 			"clusterResourceBlacklist":   []any{map[string]any{"group": "*", "kind": "*"}},
-			"namespaceResourceWhitelist": []any{map[string]any{"group": "apps", "kind": "Deployment"}, map[string]any{"group": "", "kind": "Service"}},
+			"namespaceResourceWhitelist": []any{},
+			"namespaceResourceBlacklist": []any{map[string]any{"group": "*", "kind": "*"}},
 		},
 	}}
 }
