@@ -53,6 +53,7 @@ func parseJanuaStagingIntent(raw []byte) (januaStagingIntentRequest, bool) {
 func registerJanuaStagingIntentRoutes(platform *gin.RouterGroup, h *Handler) {
 	registerJanuaInertMaterializationRoutes(platform, h)
 	registerJanuaNetworkPreparationRoutes(platform, h)
+	platform.GET("/projects/:slug/environments/staging/custody-readiness", h.RequirePlatformOperator(), h.JanuaStagingCustodyReadiness)
 	platform.POST("/projects/:slug/environments/staging/preregistration-intents", h.RequirePlatformOperator(), h.JanuaStagingIntent)
 	platform.GET("/projects/:slug/environments/staging/preregistration-intents/:operation_id", h.RequirePlatformOperator(), h.ReadJanuaStagingIntent)
 }

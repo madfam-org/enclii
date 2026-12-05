@@ -79,6 +79,24 @@ enclii secrets vault-backfill enclii-secrets --namespace enclii --vault-path sec
 ./scripts/wave1-ga-ops.sh --apply --backup-drill --reason "GA Wave 1"
 ```
 
+## Telesia web Secret ownership
+
+The authenticated Switchyard API read `GET /v1/ops/secrets/telesia-web-custody`
+requires platform operator authority and access to the existing Telesia
+project. It accepts no query or body and observes the fixed Telesia browser
+session Secret through Kubernetes metadata-only requests.
+
+| `ownership` | Meaning |
+|---|---|
+| `absent` | Kubernetes confirmed the named Secret does not exist. |
+| `unowned` | The named Secret exists with no owner references. |
+| `external_secret_owned` | Its sole controller reference matches the current ExternalSecret. |
+| `other_owner` | Its owner references differ from the expected current controller. |
+
+An unavailable or unverified read returns an error. The response contains
+the ownership class alone. Credential custody, ESO readiness and any
+ownership transition require their separate operator evidence.
+
 ## Ops logging delivery
 
 `enclii ops logging delivery --json` reads a fixed Prometheus query through

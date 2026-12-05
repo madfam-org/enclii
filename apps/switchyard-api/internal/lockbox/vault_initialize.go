@@ -27,16 +27,8 @@ func (v *VaultClient) InitializeSecretData(ctx context.Context, path string, upd
 		}
 	}
 	endpoint := fmt.Sprintf("%s/v1/%s", v.address, vaultKVv2DataPath(path))
-	// Do not replay a credential-bearing POST at a redirect destination. A
-	// per-operation copy preserves the shared client's policy and concurrency.
-	client := *v.httpClient
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	read, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return 0, fmt.Errorf("create initialization read request")
-	}
-	v.setInitializationHeaders(read)
-	resp, err := client.Do(read)
+	client := v.initializationHTTPClient()
+	resp, err := v.readInitializationCustody(ctx, client, endpoint)
 	if err != nil {
 		return 0, fmt.Errorf("read initialization custody")
 	}
@@ -108,6 +100,22 @@ func decodeInitializationJSON(body io.Reader, value interface{}) error {
 		return fmt.Errorf("invalid initialization JSON")
 	}
 	return nil
+}
+
+// Never forward Vault custody credentials or replay a write to a redirect.
+func (v *VaultClient) initializationHTTPClient() *http.Client {
+	client := *v.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &client
+}
+
+func (v *VaultClient) readInitializationCustody(ctx context.Context, client *http.Client, endpoint string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	v.setInitializationHeaders(req)
+	return client.Do(req)
 }
 
 func (v *VaultClient) setInitializationHeaders(req *http.Request) {

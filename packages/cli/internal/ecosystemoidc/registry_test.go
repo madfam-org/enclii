@@ -233,8 +233,7 @@ func TestRegistry_humanCopyMatchesEmbedded(t *testing.T) {
 // all-or-nothing per ExternalSecret, so a case drift here syncs zero keys and
 // telesia-web starts with no environment at all.
 //
-// client_id is deliberately NOT asserted: the client is not registered on Janua
-// yet, and pinning its jnc_… id here later must not break this test.
+// The existing production client ID must be pinned so provisioning reconciles it.
 func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -255,6 +254,7 @@ func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, "Telesia", jc.Name)
 	assert.Equal(t, "telesia-api", jc.ClientKey)
+	assert.Regexp(t, `^jnc_[A-Za-z0-9_-]{8,56}$`, jc.ClientID)
 	assert.Equal(t, "telesia-api", jc.Audience)
 	assert.Equal(t, "https://app.telesia.quest", jc.WebsiteURL)
 	assert.True(t, jc.confidential(), "the dashboard client must be confidential")
