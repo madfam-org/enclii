@@ -291,6 +291,7 @@ var localDeliveryPlatforms = map[string]localDeliveryContract{
 	"ops-agents-converge-dash-cogs": {service: "madfam-ops-agents-converge-dash-cogs", audience: "converge-dash", scope: "converge-dash-cogs:read"},
 	"ops-agents-pravara-cogs":       {service: "madfam-ops-agents-pravara-cogs", audience: "pravara-api", scope: "pravara-cogs:read"},
 	"ops-agents-nauta-cogs":         {service: "madfam-ops-agents-nauta-cogs", audience: "nauta-api", scope: "nauta-cogs:read"},
+	"ops-agents-enclii-cogs":        {service: "madfam-ops-agents-enclii-cogs", audience: "janua.dev", scope: "enclii-cogs:read"},
 	"ops-agents-phynd-crm-pipeline": {service: "madfam-ops-agents-phynd-crm-pipeline", audience: "phynd-crm", scope: "phynd-crm-pipeline:read"},
 }
 

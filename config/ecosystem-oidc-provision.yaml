@@ -2088,6 +2088,8 @@ platforms:
     intake_key_map:
       enclii_cogs_client_id: client_id
       enclii_cogs_client_secret: client_secret  # pragma: allowlist secret
+    local_delivery:
+      macos_keychain: madfam-ops-agents-enclii-cogs
     janua_client:
       name: ops-agents-enclii-cogs
       client_key: ops-agents-enclii-cogs  # pragma: allowlist secret
