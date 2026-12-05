@@ -12,6 +12,7 @@ import (
 var operatorReadActions = map[string]map[string]map[string]bool{
 	"ops": {
 		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true},
+		"logging":    {"delivery": true},
 		"apps":       {"status": true, "diff": true},
 		"pods":       {"diagnose": true, "logs": true},
 		"jobs":       {"list": true},
@@ -92,6 +93,9 @@ func operatorReadFailed(operation, domain, action string, err error) operatorOpe
 func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, operation string, req operatorOperationRequest) operatorOperationResponse {
 	if domain == "inventory" {
 		return h.readPlatformInventory(ctx, action, operation, req)
+	}
+	if domain == "logging" && action == "delivery" {
+		return h.readLoggingDelivery(ctx, operation, req)
 	}
 
 	if domain == "quote-flow" && action == "verify" {
@@ -176,7 +180,7 @@ func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, op
 		if h.k8sClient.Clientset == nil {
 			return operatorReadUnavailable(operation, domain, action, "kubernetes typed client is not configured on switchyard-api")
 		}
-		data, err := h.readPodsInNamespace(ctx, operationNamespace(req, "vault"), req, "app.kubernetes.io/name=vault")
+		data, err := h.readPodsInNamespace(ctx, operationNamespace(req, "vault"), req, "app.kubernetes.io/name=vault", false)
 		if err != nil {
 			return operatorReadFailed(operation, domain, action, err)
 		}

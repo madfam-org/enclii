@@ -233,6 +233,8 @@ type Config struct {
 	// query_range calls. Default 32/min matches Vercel/Railway parity.
 	LokiQueryBudgetPerMinute int
 	LokiQueryBudgetBurst     int
+	// LoggingDeliveryPrometheusURL is empty unless the operator delivery readback is wired.
+	LoggingDeliveryPrometheusURL string
 
 	// Outbound Lifecycle Webhooks (P2.3)
 	// WebhookMasterKeyB64 is a base64-encoded 32-byte key used to
@@ -380,6 +382,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("loki-url", "http://loki.monitoring.svc.cluster.local:3100")
 	viper.SetDefault("loki-query-budget-per-minute", 32) // per-caller
 	viper.SetDefault("loki-query-budget-burst", 8)
+	viper.SetDefault("logging-delivery-prometheus-url", "")
 
 	// Outbound lifecycle webhooks (P2.3)
 	viper.SetDefault("webhook-master-key", "") // ENCLII_WEBHOOK_MASTER_KEY — base64 32-byte; empty disables feature
@@ -494,6 +497,7 @@ func Load() (*Config, error) {
 		LokiURL:                           viper.GetString("loki-url"),
 		LokiQueryBudgetPerMinute:          viper.GetInt("loki-query-budget-per-minute"),
 		LokiQueryBudgetBurst:              viper.GetInt("loki-query-budget-burst"),
+		LoggingDeliveryPrometheusURL:      viper.GetString("logging-delivery-prometheus-url"),
 		WebhookMasterKeyB64:               viper.GetString("webhook-master-key"),
 		WebhookWorkerPool:                 viper.GetInt("webhook-worker-pool"),
 

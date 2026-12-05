@@ -199,6 +199,27 @@ func postIntake(t *testing.T, h *Handler, body string) *httptest.ResponseRecorde
 	return w
 }
 
+func TestSubmitSecretIntake_PanalEnrollmentValidatedBeforeVault(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var written map[string]interface{}
+	h := newIntakeVaultRecorder(t, &written)
+	for _, body := range []string{
+		`{"target":"nauta/erp-notification-producers","values":{"published_plinth_producers":"fixture-private-invalid-input"},"reason":"fixture"}`,
+		`{"target":"karafiel/nauta-panal-pilot","values":{"nauta_panal_pilot":"fixture-private-invalid-input"},"reason":"fixture"}`,
+		`{"target":"karafiel/nauta-panal-client","values":{"nauta_panal_client_id":"jnc_fixture_id"},"reason":"fixture"}`,
+		`{"target":"nauta/erp-notification-producers","generate":["published_plinth_producers"],"reason":"fixture"}`,
+	} {
+		w := postIntake(t, h, body)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		require.Nil(t, written)
+		require.NotContains(t, w.Body.String(), "fixture-private-invalid-input")
+	}
+
+	w := postIntake(t, h, `{"target":"nauta/erp-notification-producers","values":{"published_plinth_producers":"[]"},"reason":"fixture"}`)
+	require.Equal(t, http.StatusAccepted, w.Code)
+	require.Equal(t, map[string]interface{}{"published_plinth_producers": "[]"}, written)
+}
+
 func TestSubmitSecretIntake_GeneratesValueNeverEchoed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var written map[string]interface{}

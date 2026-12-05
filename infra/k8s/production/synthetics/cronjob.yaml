@@ -1,0 +1,111 @@
+# Dhanam Essentials pre-session synthetic: check the public price, route
+# recommendation and registration CTA every 15 minutes. The pinned runner
+# blocks form submission, non-GET requests, Stripe and session-creating URLs.
+# It uses the dedicated journey ID for its Prometheus metrics.
+#
+# The staging checkout schedule is disabled. Checkout, email, webhook,
+# entitlement and S-Gate 1 verification require a separately approved run.
+#
+# Sizing: one headless Chromium. activeDeadlineSeconds (14 min) ends a hung
+# run before the next schedule; backoffLimit 0 preserves each run's outcome.
+#
+# The runner has no listening ports. The synthetics namespace stays subject
+# to block-host-ports and the other admission policies.
+#
+# Verified locally against the image built from tools/journeys/Dockerfile:
+# runs as uid/gid 1001 (`pwuser`) with a read-only root filesystem, every
+# capability dropped and /tmp, /app/out and /dev/shm as the only writable
+# paths.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: journeys-dhanam-essentials-pre-session
+  labels:
+    app.kubernetes.io/name: journeys
+    app.kubernetes.io/component: synthetics
+spec:
+  schedule: "*/15 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 840
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: journeys
+            app.kubernetes.io/component: synthetics
+            app.kubernetes.io/part-of: enclii
+        spec:
+          serviceAccountName: journeys
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          imagePullSecrets:
+            - name: ghcr-credentials
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: journeys
+              image: journeys
+              imagePullPolicy: IfNotPresent
+              # privileged: false is spelled out: the cluster's
+              # disallow-privileged-containers policy requires the field, and
+              # it would refuse this pod at Job time, not at sync.
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: JOURNEYS_MODE
+                  value: pre-session
+                - name: JOURNEYS_FILTER
+                  value: '^dhanam[.]essentials[.]pricing-to-boundary$'
+                - name: JOURNEYS_WORKERS
+                  value: "1"
+                - name: JOURNEYS_OUT
+                  value: /app/out
+                - name: JOURNEYS_PUSHGATEWAY_URL
+                  value: http://pushgateway.monitoring.svc.cluster.local:9091
+                - name: HOME
+                  value: /tmp
+                - name: NPM_CONFIG_UPDATE_NOTIFIER
+                  value: "false"
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 1Gi
+                limits:
+                  cpu: 1500m
+                  memory: 2Gi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: out
+                  mountPath: /app/out
+                - name: dshm
+                  mountPath: /dev/shm
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 512Mi
+            - name: out
+              emptyDir:
+                sizeLimit: 512Mi
+            # Chromium's shared memory; the container default (64Mi) crashes tabs.
+            - name: dshm
+              emptyDir:
+                medium: Memory
+                sizeLimit: 512Mi

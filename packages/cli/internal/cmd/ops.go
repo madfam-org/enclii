@@ -25,6 +25,7 @@ once the server-side adapter supports the operation.`,
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
 	cmd.AddCommand(newOpsAppsCommand(cfg))
 	cmd.AddCommand(newOpsPodsCommand(cfg))
+	cmd.AddCommand(newOpsLoggingCommand(cfg))
 	cmd.AddCommand(newOpsJobsCommand(cfg))
 	cmd.AddCommand(newOpsStorageCommand(cfg))
 	cmd.AddCommand(newOpsAddonsCommand(cfg))
@@ -125,6 +126,22 @@ func newOpsPodsCommand(cfg *config.Config) *cobra.Command {
 	cmd.AddCommand(newOpsReadCommand(cfg, "pods", "diagnose", "Diagnose pod scheduling, probe, image, and event issues"))
 	cmd.AddCommand(newOpsPodsLogsCommand(cfg))
 	cmd.AddCommand(newOpsPodsRestartCommand(cfg))
+	return cmd
+}
+
+func newOpsLoggingCommand(cfg *config.Config) *cobra.Command {
+	cmd := &cobra.Command{Use: "logging", Short: "Inspect platform log delivery"}
+	var flags operationFlags
+	delivery := &cobra.Command{
+		Use:   "delivery",
+		Short: "Read Fluent Bit delivery and buffer telemetry",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runOperation(cmd, cfg, opsPath("logging", "delivery"), "ops.logging.delivery", flags, nil)
+		},
+	}
+	addReadFlags(delivery, &flags)
+	cmd.AddCommand(delivery)
 	return cmd
 }
 

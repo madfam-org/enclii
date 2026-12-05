@@ -46,4 +46,67 @@ func TestReadPodsRetainsPreviousTerminationForReadyContainer(t *testing.T) {
 	require.Equal(t, finished, previous["finishedAt"])
 	require.NotContains(t, containers[1], "lastTerminationState")
 	require.NotContains(t, containers[1], "imageID")
+	require.NotContains(t, pods[0], "initContainers")
+}
+
+func TestReadPodsDiagnosesInitContainerFailureWithoutOutput(t *testing.T) {
+	finished := metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "restore-drill-test", Namespace: "fixture"},
+		Status: corev1.PodStatus{
+			Phase:   corev1.PodFailed,
+			Reason:  "Evicted",
+			Message: "pod-level diagnostic text",
+			InitContainerStatuses: []corev1.ContainerStatus{
+				{
+					Name: "download-backup",
+					State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+						Reason: "OOMKilled", ExitCode: 137, FinishedAt: finished, Message: "init diagnostic text",
+					}},
+				},
+				{
+					Name:         "second-init",
+					RestartCount: 1,
+					State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{
+						Reason: "CrashLoopBackOff", Message: "waiting diagnostic text",
+					}},
+					LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+						Reason: "Error", ExitCode: 1, FinishedAt: finished, Message: "previous diagnostic text",
+					}},
+				},
+			},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "restore",
+				State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}},
+			}},
+		},
+	}
+	handler := &Handler{k8sClient: &k8sclient.Client{KubeClient: k8sfake.NewSimpleClientset(pod)}}
+	ctx := context.Background()
+	req := operatorOperationRequest{Scope: map[string]string{"namespace": "fixture"}}
+	data, err := handler.readPods(ctx, req)
+	require.NoError(t, err)
+	pods := data["pods"].([]gin.H)
+	require.Len(t, pods, 1)
+	require.Equal(t, "Evicted", pods[0]["reason"])
+	require.NotContains(t, pods[0], "message")
+	require.Equal(t, int32(0), pods[0]["restarts"])
+	require.Len(t, pods[0]["containers"], 1)
+	initContainers := pods[0]["initContainers"].([]gin.H)
+	require.Len(t, initContainers, 2)
+	require.Equal(t, "download-backup", initContainers[0]["name"])
+	require.Equal(t, gin.H{
+		"state": "terminated", "reason": "OOMKilled", "exitCode": int32(137), "finishedAt": finished,
+	}, initContainers[0]["state"])
+	require.Equal(t, int32(1), initContainers[1]["restartCount"])
+	require.Equal(t, gin.H{"state": "waiting", "reason": "CrashLoopBackOff"}, initContainers[1]["state"])
+	require.Equal(t, gin.H{
+		"state": "terminated", "reason": "Error", "exitCode": int32(1), "finishedAt": finished,
+	}, initContainers[1]["lastTerminationState"])
+
+	data, err = handler.readPodsInNamespace(ctx, "fixture", req, "", false)
+	require.NoError(t, err)
+	sharedSummary := data["pods"].([]gin.H)[0]
+	require.NotContains(t, sharedSummary, "initContainers")
+	require.NotContains(t, sharedSummary, "reason")
 }
