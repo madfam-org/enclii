@@ -126,14 +126,9 @@ func validJanuaStagingCrypto(values map[string]string) bool {
 		return false
 	}
 	privatePEM, publicPEM := strings.TrimSpace(values["jwt_private_key"]), strings.TrimSpace(values["jwt_public_key"])
-	if len(privatePEM) > 4096 || len(publicPEM) > 1024 || !strings.HasPrefix(privatePEM, "-----BEGIN PRIVATE KEY-----") ||
-		!strings.HasPrefix(publicPEM, "-----BEGIN PUBLIC KEY-----") {
-		return false
-	}
-	privateBlock, privateRest := pem.Decode([]byte(privatePEM))
-	publicBlock, publicRest := pem.Decode([]byte(publicPEM))
-	if privateBlock == nil || publicBlock == nil || privateBlock.Type != "PRIVATE KEY" || publicBlock.Type != "PUBLIC KEY" ||
-		len(privateRest) != 0 || len(publicRest) != 0 {
+	privateBlock := singleJanuaStagingPEM(privatePEM, "PRIVATE KEY", 4096)
+	publicBlock := singleJanuaStagingPEM(publicPEM, "PUBLIC KEY", 1024)
+	if privateBlock == nil || publicBlock == nil {
 		return false
 	}
 	private, privateErr := x509.ParsePKCS8PrivateKey(privateBlock.Bytes)
@@ -141,6 +136,21 @@ func validJanuaStagingCrypto(values map[string]string) bool {
 	privateKey, privateOK := private.(*rsa.PrivateKey)
 	publicKey, publicOK := public.(*rsa.PublicKey)
 	return privateErr == nil && publicErr == nil && privateOK && publicOK && privateKey.N.BitLen() == 2048 && privateKey.PublicKey.Equal(publicKey)
+}
+
+// pem.Decode can skip leading content. Require the first line to be the
+// decoded block's header so this check recognizes only the minted format.
+func singleJanuaStagingPEM(value, blockType string, maxBytes int) *pem.Block {
+	if len(value) > maxBytes {
+		return nil
+	}
+	block, rest := pem.Decode([]byte(value))
+	firstLine, _, _ := strings.Cut(value, "\n")
+	if block == nil || block.Type != blockType || len(rest) != 0 ||
+		strings.TrimSuffix(firstLine, "\r") != "-----BEGIN "+block.Type+"-----" {
+		return nil
+	}
+	return block
 }
 
 func validJanuaStagingRedis(values map[string]string) bool {
