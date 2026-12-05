@@ -101,13 +101,15 @@ leave the operation held before any real native create. The real CREATE and
 fresh GET must agree on the first UID. Only that live UID enters the
 journal. Read-only plan and status calls retain the existing scoped reads.
 
-A separate owner-reviewed platform change is required for any release of
-first-create authority. Install and observe the exact native policy and
-binding before granting CREATE. The adapter needs named `get` on that
-policy and binding in `admissionregistration.k8s.io`. Keep the existing
-named GET on `argocd/janua-staging`. The eventual create-only grant must be
-namespace-scoped to `argocd`. Kubernetes authorizes CREATE before admission,
-so an identity-specific server dry-run also requires that grant. Qualify
+A separate owner-reviewed platform change is required for first-create
+authority. The cross-namespace RBAC overlay defines the exact native policy
+and Deny binding and the Switchyard service account's named `get` on the
+pair. Its parity test checks the manifest definitions against the runtime
+contract. It retains the existing named GET on `argocd/janua-staging`.
+Observe installed policy and binding lineage and current, warning-free type
+checking before reviewing any CREATE grant. The eventual create-only grant
+must be namespace-scoped to `argocd`. Kubernetes authorizes CREATE before
+admission, so an identity-specific server dry-run also requires that grant. Qualify
 the exact pair with an independent local test before rollout and repeat
 the signed-in guard probes before any live materialization. Close the
 create lane and verify CREATE is revoked before removing the native guard
