@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+from fnmatch import fnmatchcase
 from functools import lru_cache
 from pathlib import Path
 
@@ -45,6 +46,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROMETHEUS = REPO_ROOT / "infra" / "k8s" / "production" / "monitoring" / "prometheus.yaml"
+FLUENT_BIT = REPO_ROOT / "infra" / "k8s" / "production" / "logging" / "fluent-bit-daemonset.yaml"
 PG_HA = REPO_ROOT / "infra" / "k8s" / "production" / "postgres-ha"
 PODMONITOR = PG_HA / "podmonitor.yaml"
 CLUSTER = PG_HA / "cluster.yaml"
@@ -56,6 +58,40 @@ RECORD = "argocd:namespace_degraded_only_by_stale_failed_jobs"
 def _docs(path: Path) -> list[dict]:
     with path.open("r", encoding="utf-8") as fh:
         return [d for d in yaml.safe_load_all(fh) if isinstance(d, dict)]
+
+
+def test_fluent_bit_excludes_pipeline_diagnostics_from_loki():
+    config, = [doc for doc in _docs(FLUENT_BIT) if doc["metadata"]["name"] == "fluent-bit-config"]
+    text = config["data"]["fluent-bit.conf"]
+    log_dir = "/var/log/containers/"
+    paths = re.findall(r"(?m)^[ \t]+Path[ \t]+(\S+)$", text)
+    assert paths == [f"{log_dir}*.log"]
+    exclusion, = re.findall(r"(?m)^[ \t]+Exclude_Path[ \t]+(\S+)$", text)
+    patterns = exclusion.split(",")
+    assert patterns == [
+        f"{log_dir}fluent-bit-*_logging_fluent-bit-*.log",
+        f"{log_dir}loki-*_logging_loki-*.log",
+    ]
+
+    def is_tailed(filename: str) -> bool:
+        path = log_dir + filename
+        return fnmatchcase(path, paths[0]) and not any(fnmatchcase(path, pattern) for pattern in patterns)
+
+    for filename in (
+        "fluent-bit-abc12_logging_fluent-bit-deadbeef.log",
+        "loki-0_logging_loki-deadbeef.log",
+        "loki-12_logging_loki-deadbeef.log",
+    ):
+        assert not is_tailed(filename), filename
+    for filename in (
+        "switchyard-api-abc12_enclii_switchyard-api-deadbeef.log",
+        "fluent-bit-abc12_monitoring_fluent-bit-deadbeef.log",
+        "loki-0_monitoring_loki-deadbeef.log",
+        "fluent-bit-abc12_logging_metrics-deadbeef.log",
+        "loki-0_logging_config-reloader-deadbeef.log",
+        "loki-exporter-abc12_logging_exporter-deadbeef.log",
+    ):
+        assert is_tailed(filename), filename
 
 
 @lru_cache(maxsize=None)
