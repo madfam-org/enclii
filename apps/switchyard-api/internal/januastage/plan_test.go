@@ -1,6 +1,7 @@
 package januastage
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -48,6 +49,13 @@ func TestPlanMaterializesOnlyInertObjectsOutsideActiveInventory(t *testing.T) {
 		require.Equal(t, Manager, object.Body.GetLabels()["enclii.dev/managed-by"])
 		require.Empty(t, object.Body.GetUID())
 		switch object.Kind {
+		case "AppProject":
+			spec := object.Body.Object["spec"].(map[string]any)
+			denyAll := []any{map[string]any{"group": "*", "kind": "*"}}
+			require.Equal(t, []any{}, spec["clusterResourceWhitelist"])
+			require.Equal(t, []any{}, spec["namespaceResourceWhitelist"])
+			require.Equal(t, denyAll, spec["clusterResourceBlacklist"])
+			require.Equal(t, denyAll, spec["namespaceResourceBlacklist"])
 		case "Deployment":
 			replicas, found, err := unstructured.NestedInt64(object.Body.Object, "spec", "replicas")
 			require.NoError(t, err)
@@ -63,6 +71,47 @@ func TestPlanMaterializesOnlyInertObjectsOutsideActiveInventory(t *testing.T) {
 		}
 	}
 	require.Equal(t, map[string]int{"Deployment": 2, "Service": 2, "Application": 1, "AppProject": 1}, counts)
+}
+
+func TestStoredPlansAndReadbackRejectBroaderAppProjects(t *testing.T) {
+	plan, err := BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "ns", "baseline", sourceFixture(t))
+	require.NoError(t, err)
+	require.NoError(t, ValidatePlan(plan))
+	project := plan.Objects[0]
+	require.Equal(t, "AppProject", project.Kind)
+
+	for name, change := range map[string]func(map[string]any){
+		"previous workload allowlist": func(spec map[string]any) {
+			delete(spec, "namespaceResourceBlacklist")
+			spec["namespaceResourceWhitelist"] = []any{map[string]any{"group": "apps", "kind": "Deployment"}, map[string]any{"group": "", "kind": "Service"}}
+		},
+		"omit namespaced denial": func(spec map[string]any) { delete(spec, "namespaceResourceBlacklist") },
+		"widen destination":      func(spec map[string]any) { spec["destinations"].([]any)[0].(map[string]any)["namespace"] = "*" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			altered := plan
+			altered.Objects = append([]Object(nil), plan.Objects...)
+			projectBody := project.Body.DeepCopy()
+			change(projectBody.Object["spec"].(map[string]any))
+			altered.Objects[0].Body = projectBody
+			altered.Objects[0].SHA256 = ObjectDigest(projectBody)
+			altered.SHA256 = ""
+			altered.SHA256 = Digest(altered)
+			require.NotEqual(t, plan.SHA256, altered.SHA256)
+
+			raw, err := json.Marshal(altered)
+			require.NoError(t, err)
+			_, err = DecodePlan(raw)
+			require.ErrorIs(t, err, ErrRefused)
+			native := &nativeFixture{objects: map[string]*unstructured.Unstructured{}}
+			_, err = Materialize(t.Context(), altered, native, &journalFixture{})
+			require.ErrorIs(t, err, ErrRefused)
+			require.Zero(t, native.creates)
+
+			projectBody.SetUID("native-project")
+			require.False(t, ProjectionMatches(project, projectBody))
+		})
+	}
 }
 
 func TestPlanRejectsUnreviewedProfileAndUnpinnedOrForeignSource(t *testing.T) {

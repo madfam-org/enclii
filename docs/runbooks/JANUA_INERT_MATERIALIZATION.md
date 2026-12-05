@@ -38,15 +38,16 @@ collisions and exact plan CAS.
 
 Only six native objects are selected:
 
-- `janua-staging` AppProject: one repo/destination, no cluster resources,
-  Deployment/Service whitelist only.
+- `janua-staging` AppProject: one repo/destination, empty allowlists and
+  wildcard denials for both cluster and namespaced kinds.
 - `janua-staging` Application: exact source SHA; automatic sync is omitted entirely.
 - API and Redis Deployments: zero replicas, reviewed source and operation ownership.
 - API and Redis Services: namespace-local ClusterIP selectors and fixed ports.
 
-The source's ESO resources and Redis PVC remain deferred. The AppProject refuses
-those kinds. The Application is expected to remain held/out of sync; this is not
-a healthy staging claim. No broad Argo sync is invoked.
+Switchyard creates the inert Deployments and Services directly through the
+Kubernetes API. The AppProject denies every managed kind in Argo, including
+a manually requested selective sync. The source's ESO resources and Redis PVC
+remain deferred. The Application is expected to remain held and OutOfSync.
 
 Migration049 adds immutable operation, native-object and completed-authority
 history only. It never inserts active services/addons/onboarding/targets. Rollback
@@ -81,6 +82,11 @@ role flags and migration. Additional policies do not become network qualificatio
 through this reader.
 
 ## Release gates
+
+The deny-all AppProject changes both its object digest and the full plan
+fingerprint. Review a fresh dry run before any apply. The journal refuses plans
+that carry the former namespaced Deployment/Service allowlist. An existing
+AppProject with that broader spec needs separate reviewed recovery.
 
 Source/CI does not apply migration049 or materialize anything. Deployment and
 explicit operator native apply remain separate. DB/custody/fixed migration,
