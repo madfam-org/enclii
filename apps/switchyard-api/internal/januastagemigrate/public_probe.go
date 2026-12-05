@@ -156,12 +156,17 @@ type PublicProbeReceipt struct {
 	FinishedAt   time.Time        `json:"finished_at"`
 }
 
-// ObservePublicProbeReceipt checks only typed native readback. It must receive
-// the first Job UID from the durable claim and the complete owned Pod read.
-// This check does not establish the registry policy or prove packet isolation.
-func ObservePublicProbeReceipt(p PublicProbePlan, retainedJobUID ktypes.UID, job *batchv1.Job, pod *corev1.Pod) (PublicProbeReceipt, error) {
+// ObservePublicProbeReceipt checks typed native readback of the first claimed
+// Job, its owned Pod and the bound ServiceAccount. Registry policy, ambient
+// worker credentials and packet isolation require independent evidence.
+func ObservePublicProbeReceipt(p PublicProbePlan, retainedJobUID ktypes.UID, job *batchv1.Job, pod *corev1.Pod, account *corev1.ServiceAccount) (PublicProbeReceipt, error) {
 	want, err := p.Job()
-	if err != nil || retainedJobUID == "" || !ClosedJob(want, job, false) || job.UID != retainedJobUID || job.ResourceVersion == "" ||
+	if err != nil || account == nil || account.Name != PublicProbeServiceAccount || account.Namespace != want.Namespace ||
+		account.UID != p.Binding.ServiceAccountUID || account.ResourceVersion != p.Binding.ServiceAccountVersion ||
+		account.DeletionTimestamp != nil || len(account.ImagePullSecrets) != 0 {
+		return PublicProbeReceipt{}, ErrRefused
+	}
+	if retainedJobUID == "" || !ClosedJob(want, job, false) || job.UID != retainedJobUID || job.ResourceVersion == "" ||
 		!condition(job, batchv1.JobComplete) || condition(job, batchv1.JobFailed) || job.Status.Succeeded != 1 || job.Status.Active != 0 || job.Status.Failed != 0 ||
 		!closedOwnedJobPod(want, job, pod) || pod.UID == job.UID || pod.Status.Phase != corev1.PodSucceeded || len(pod.Status.ContainerStatuses) != 1 {
 		return PublicProbeReceipt{}, ErrRefused
