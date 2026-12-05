@@ -31,6 +31,8 @@ type cfStub struct {
 	refuseStorageCls bool
 	refuseLike       bool
 	unauthorized     bool
+	rateLimitHourly  bool
+	noAccount        bool
 	queries          []string
 	variables        []map[string]any
 }
@@ -76,6 +78,8 @@ func newCFStub(t *testing.T) *cfStub {
 		switch {
 		case s.unauthorized:
 			refuse(http.StatusForbidden, "not authorized for that account")
+		case s.noAccount:
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"viewer": map[string]any{"accounts": []any{}}}, "errors": nil})
 		case strings.Contains(q, "query Probe"):
 			answer(map[string]any{"probe": []any{groupJSON(1, nil)}})
 		case strings.Contains(q, "query R2ByAction"):
@@ -102,6 +106,10 @@ func newCFStub(t *testing.T) *cfStub {
 				groupJSON(900, map[string]any{"storageClass": "Standard", "actionType": "ListObjects"}),
 			}})
 		case strings.Contains(q, "query R2Hourly"):
+			if s.rateLimitHourly {
+				refuse(http.StatusTooManyRequests, "rate limiter budget depleted")
+				return
+			}
 			if s.refuseHourDim {
 				refuse(http.StatusOK, `unknown field "datetimeHour"`)
 				return
@@ -274,6 +282,50 @@ func TestHourlyFallsBackToOneWindowPerHourWhenTheDimensionIsRefused(t *testing.T
 	assert.Equal(t, 2, windows, "48 hours in requests of 24 windows")
 }
 
+func TestHourlyFallbackIsOnlyForARefusedDimensionAndIsBounded(t *testing.T) {
+	s := newCFStub(t)
+	s.refuseHourDim = true
+	report, err := BuildReport(context.Background(), s.client(), twoDays())
+	require.NoError(t, err)
+	assert.Contains(t, report.Hourly.Detail, `unknown field "datetimeHour"`, "Cloudflare's own answer is kept")
+
+	// A rate limit is not a missing dimension: no fallback, and the reason is reported.
+	s.refuseHourDim, s.rateLimitHourly = false, true
+	before := len(s.queries)
+	report, err = BuildReport(context.Background(), s.client(), twoDays())
+	require.NoError(t, err)
+	assert.False(t, report.Hourly.Available)
+	assert.Contains(t, report.Hourly.Detail, "rate limiter budget depleted")
+	for _, q := range s.queries[before:] {
+		assert.NotContains(t, q, "query R2HourWindows", "a rate limit must not trigger dozens more requests")
+	}
+
+	// The fallback costs a request per day, so it is not attempted for a month.
+	s.refuseHourDim, s.rateLimitHourly = true, false
+	month := twoDays()
+	month.Since = month.Until.Add(-30 * 24 * time.Hour)
+	before = len(s.queries)
+	report, err = BuildReport(context.Background(), s.client(), month)
+	require.NoError(t, err)
+	assert.False(t, report.Hourly.Available)
+	assert.Contains(t, report.Hourly.Detail, "limited to 7 days")
+	for _, q := range s.queries[before:] {
+		assert.NotContains(t, q, "query R2HourWindows")
+	}
+	assert.EqualValues(t, 950, report.Totals.ClassA, "the rest of the read is unaffected")
+}
+
+func TestAnAnswerThatNamesNoAccountIsNotReadAsZeroOperations(t *testing.T) {
+	s := newCFStub(t)
+	s.noAccount = true
+	_, err := BuildReport(context.Background(), s.client(), twoDays())
+	require.Error(t, err, "a token that does not see the account must not yield an all-zero report")
+	var qe *QueryError
+	require.True(t, errors.As(err, &qe))
+	assert.True(t, qe.Unauthorized())
+	assert.Error(t, s.client().Probe(context.Background(), time.Now()), "and the mint's probe must not pass on it")
+}
+
 func TestStorageClassIsReportedUnavailableWithCloudflaresAnswer(t *testing.T) {
 	s := newCFStub(t)
 	report, err := BuildReport(context.Background(), s.client(), twoDays())
@@ -355,6 +407,7 @@ func TestParamsAreValidatedBeforeAnyCall(t *testing.T) {
 		"pattern in prefix":  {Since: until.Add(-time.Hour), Until: until, Prefixes: []string{"cnpg/%"}},
 		"underscore prefix":  {Since: until.Add(-time.Hour), Until: until, Prefixes: []string{"a_b/"}},
 		"empty prefix":       {Since: until.Add(-time.Hour), Until: until, Prefixes: []string{""}},
+		"overlapping":        {Since: until.Add(-time.Hour), Until: until, Prefixes: []string{"backupstore/", "backupstore/volumes/"}},
 		"too many prefixes":  {Since: until.Add(-time.Hour), Until: until, Prefixes: strings.Split(strings.Repeat("a/,", MaxPrefixes+1), ",")[:MaxPrefixes+1]},
 	}
 	for name, p := range cases {

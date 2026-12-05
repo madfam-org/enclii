@@ -59,6 +59,9 @@ func NewClient(token, accountID, apiBase string) *Client {
 	}
 }
 
+// errNoAccount is the message of a 2xx answer that names no account.
+const errNoAccount = "the answer named no account: the token does not have access to this account's analytics"
+
 // QueryError is a refusal from the API: an HTTP error, or a GraphQL `errors`
 // array. It carries Cloudflare's messages and never the token.
 type QueryError struct {
@@ -72,6 +75,12 @@ func (e *QueryError) Error() string {
 		detail = "no message"
 	}
 	return fmt.Sprintf("cloudflare analytics API refused the query (HTTP %d): %s", e.Status, detail)
+}
+
+// Unsupported reports a refusal of the query itself (an unknown field or
+// argument), as opposed to a rejected token, a rate limit or a server fault.
+func (e *QueryError) Unsupported() bool {
+	return !e.Unauthorized() && e.Status < http.StatusTooManyRequests && e.Status != http.StatusRequestTimeout
 }
 
 // Unauthorized reports that the token was rejected or lacks the permission,
@@ -151,7 +160,10 @@ func (c *Client) query(ctx context.Context, doc string, vars map[string]any) (ma
 		return nil, fmt.Errorf("decode analytics response: %w", decodeErr)
 	}
 	if parsed.Data == nil || len(parsed.Data.Viewer.Accounts) == 0 {
-		return map[string]json.RawMessage{}, nil
+		// An account with no traffic still answers with one (empty) account
+		// entry. No entry at all means the token does not see this account,
+		// and reading that as "zero operations" would be a false measurement.
+		return nil, &QueryError{Status: resp.StatusCode, Messages: []string{errNoAccount}}
 	}
 	return parsed.Data.Viewer.Accounts[0], nil
 }

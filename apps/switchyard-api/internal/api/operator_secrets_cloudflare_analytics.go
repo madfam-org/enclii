@@ -62,6 +62,12 @@ var (
 	cloudflareAnalyticsProbeDelay    = 3 * time.Second
 )
 
+// cloudflareAnalyticsApplyBudget bounds an apply once it has started. The
+// apply runs on a context detached from the request: a caller that times out
+// or disconnects after the mint must not leave a live token that is neither
+// stored nor revoked.
+const cloudflareAnalyticsApplyBudget = 3 * time.Minute
+
 // cloudflareAnalyticsPlan is the deterministic, secret-free plan.
 type cloudflareAnalyticsPlan struct {
 	TokenAction    string   `json:"token_action"` // mint | rotate | keep
@@ -213,6 +219,11 @@ func (h *Handler) handleOpsSecretsProvisionCloudflareAnalytics(ctx context.Conte
 		return resp, http.StatusConflict
 	}
 
+	// From here on the work no longer follows the request: see
+	// cloudflareAnalyticsApplyBudget.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cloudflareAnalyticsApplyBudget)
+	defer cancel()
+
 	const resourceType, resourceID = "cloudflare_api_token", "analytics-read"
 	details := map[string]any{
 		"operation": opsSecretsProvisionCloudflareAnalyticsOperation, "plan_hash": plan.PlanHash,
@@ -265,13 +276,28 @@ func (h *Handler) handleOpsSecretsProvisionCloudflareAnalytics(ctx context.Conte
 	}
 	result.ReadVerified = true
 
+	// The mutex only serialises this process. Another replica may have applied
+	// the same plan while this one minted and probed: look again before
+	// writing, so the loser revokes its own token instead of overwriting.
+	if again, planErr := h.planCloudflareAnalytics(ctx, rotate); planErr != nil || again.PlanHash != plan.PlanHash {
+		token.Value = ""
+		resp.Status = "failed"
+		return fail(http.StatusConflict, revokeNew(token.ID, "the stored credential changed while this apply ran (another apply, or Vault could not be read)"))
+	}
 	version, err := h.vaultClient.MergeSecretData(ctx, plan.VaultPath, map[string]interface{}{
 		plan.VaultKeys[0]: token.ID,
 		plan.VaultKeys[1]: token.Value,
 	})
 	token.Value = ""
 	if err != nil {
-		return fail(http.StatusBadGateway, revokeNew(token.ID, "the Vault write failed"))
+		// A write can commit and still report an error. Revoking a token that
+		// Vault now holds would leave a dead credential in place, so read back
+		// first and revoke only when the new token is not there.
+		stored, readErr := h.vaultClient.GetSecretData(ctx, plan.VaultPath)
+		if id, _ := stored[plan.VaultKeys[0]].(string); readErr != nil || strings.TrimSpace(id) != token.ID {
+			return fail(http.StatusBadGateway, revokeNew(token.ID, "the Vault write failed"))
+		}
+		resp.Warnings = append(resp.Warnings, "Vault reported an error on the write ("+err.Error()+") but holds the new token; it was kept")
 	}
 	result.VaultVersion = version
 	outcome["vault_version"], outcome["read_verified"] = version, true

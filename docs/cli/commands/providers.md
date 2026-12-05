@@ -300,7 +300,8 @@ limitation, not a failure.
 
 `enclii providers cloudflare r2 [bucket]` reads R2 usage from Cloudflare's
 GraphQL Analytics API, for one bucket or (with no argument) the whole account.
-Read-only.
+Read-only. Platform rank: it answers for the platform's whole Cloudflare
+account, any bucket.
 
 ```bash
 enclii providers cloudflare r2 my-bucket --json
@@ -330,8 +331,9 @@ What Cloudflare offers, as its documentation stood on 2026-12-05
   object name, so `class_a_not_under_any_prefix` is reported next to the rows.
 - **No storage-class and no hourly dimension are documented.** The read asks
   for both. If the hourly one is refused it reads each hour with its own time
-  filter (`hourly.method` says which); if the storage-class one is refused the
-  section says so.
+  filter (`hourly.method` says which), for periods of up to 7 days; if the
+  storage-class one is refused the section says so. A rate limit or a server
+  fault is reported as such and is never retried that way.
 - Cloudflare answers at most 31 days per read.
 - Counts include failed requests. Cloudflare bills some failures and not
   others, so an invoice can be lower than `class_a`.
@@ -340,7 +342,7 @@ What Cloudflare offers, as its documentation stood on 2026-12-05
 |------|-------------|
 | `--days` | Days to read, ending at the last whole UTC hour (default 7, at most 31) |
 | `--since`, `--until` | The period as RFC 3339 instants, instead of `--days` |
-| `--prefixes` | Literal key prefixes, comma-separated, at most 12; `%`, `_` and `\` are refused |
+| `--prefixes` | Literal key prefixes, comma-separated, at most 12; `%`, `_` and `\` are refused, and so are prefixes that overlap (they would count the same operations twice) |
 
 The read authenticates with a read-only token that Switchyard mints and keeps
 in Vault itself, never with the token it provisions with. Until that token

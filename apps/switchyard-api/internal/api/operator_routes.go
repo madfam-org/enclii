@@ -53,7 +53,16 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 		legacyAdmin(c)
 	}, h.HandleOpsOperation)
 
-	providers := protected.Group("/providers", legacyAdmin)
-	providers.GET("/capabilities", h.GetProviderCapabilities)
-	providers.POST("/:provider/:action", h.HandleProviderOperation)
+	// Provider routes keep the admin role guard, except the R2 usage read: it
+	// answers for the platform's whole Cloudflare account, any bucket, so it
+	// requires platform rank like the operations above.
+	providers := protected.Group("/providers")
+	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)
+	providers.POST("/:provider/:action", func(c *gin.Context) {
+		if c.Param("provider") == "cloudflare" && c.Param("action") == "r2" {
+			platformOperator(c)
+			return
+		}
+		legacyAdmin(c)
+	}, h.HandleProviderOperation)
 }

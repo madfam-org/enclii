@@ -640,6 +640,12 @@ a `plan_hash`, and writes nothing. The apply, bound to that hash:
    `enclii/cloudflare-analytics-read`. If the write fails the token is revoked;
 5. on `--rotate`, revokes the previous token once the new one is stored.
 
+Once it has started, the apply no longer follows the request: a caller that
+times out or disconnects after the mint does not leave a token that is neither
+stored nor revoked. Just before the Vault write it looks at the stored
+credential again, so when two applies of the same plan run on different
+replicas, the second revokes its own token and answers `409`.
+
 The token is never returned, logged or printed; the token id (its revocation
 handle) is. When Vault already holds the credential the plan is `keep` and an
 apply writes nothing. No ExternalSecret is involved: Switchyard reads the token

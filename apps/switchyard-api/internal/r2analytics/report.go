@@ -27,6 +27,10 @@ const (
 	// request when the API has no hour dimension.
 	windowsPerRequest = 24
 
+	// maxWindowFallback bounds the fallback, which costs one request per day
+	// read: a caller waits on these, so a month of them is not attempted.
+	maxWindowFallback = 7 * 24 * time.Hour
+
 	// MaxPrefixes bounds the optional per-prefix section.
 	MaxPrefixes = 12
 
@@ -242,9 +246,15 @@ func (p Params) Validate() error {
 	if len(p.Prefixes) > MaxPrefixes {
 		return fmt.Errorf("at most %d prefixes per read", MaxPrefixes)
 	}
-	for _, prefix := range p.Prefixes {
+	for i, prefix := range p.Prefixes {
 		if err := ValidatePrefix(prefix); err != nil {
 			return err
+		}
+		// Overlapping prefixes would count the same operations twice.
+		for j, other := range p.Prefixes {
+			if i != j && strings.HasPrefix(prefix, other) {
+				return fmt.Errorf("prefix %q is inside prefix %q; pass prefixes that do not overlap", prefix, other)
+			}
 		}
 	}
 	return nil
@@ -489,13 +499,19 @@ func (c *Client) hourly(ctx context.Context, p Params) HourlySection {
 	method := "hour_dimension"
 	var detail string
 	if dimErr != nil {
+		// Only a refusal of the dimension itself is worth a second attempt
+		// with documented fields. A rejected token, a rate limit or a server
+		// fault would fail the same way, many requests later.
 		var qe *QueryError
-		if !errors.As(dimErr, &qe) || qe.Unauthorized() {
+		if !errors.As(dimErr, &qe) || !qe.Unsupported() {
 			return HourlySection{Detail: sectionDetail(dimErr)}
+		}
+		if end.Sub(start) > maxWindowFallback {
+			return HourlySection{Detail: "the dataset refused an hour dimension, and reading each hour with its own time filter is limited to 7 days: narrow the period. " + sectionDetail(dimErr)}
 		}
 		hours = map[time.Time]*HourRow{}
 		method = "hour_windows"
-		detail = "the dataset refused an hour dimension, so each hour was read with its own time filter"
+		detail = "the dataset refused an hour dimension, so each hour was read with its own time filter. " + sectionDetail(dimErr)
 		var winErr error
 		truncated, winErr = c.hourlyByWindows(ctx, p, start, end, hours)
 		if winErr != nil {

@@ -72,19 +72,32 @@ func TestSwitchyardReadsTheLonghornBackupStoreAndCannotWriteToIt(t *testing.T) {
 		for _, raw := range rules {
 			rule := namedArgoReadMap(raw)
 			groups, _ := rule["apiGroups"].([]any)
-			if len(groups) != 1 || groups[0] != "longhorn.io" {
+			longhorn := false
+			for _, group := range groups {
+				longhorn = longhorn || group == "longhorn.io" || group == "*"
+			}
+			if !longhorn {
 				continue
 			}
 			resources, _ := rule["resources"].([]any)
 			verbs, _ := rule["verbs"].([]any)
 			for _, resource := range resources {
 				name, _ := resource.(string)
-				if !want[name] {
-					continue
+				// A wildcard rule reaches the backup resources too.
+				covered := []string{name}
+				if name == "*" {
+					covered = []string{"backuptargets", "backupvolumes", "backups", "recurringjobs"}
 				}
-				seen[name] = true
-				for _, verb := range verbs {
-					assert.True(t, read[verb.(string)], "%s: verb %q; deleting a backup volume or a backup deletes off-site data", name, verb)
+				for _, target := range covered {
+					if !want[target] {
+						continue
+					}
+					if name != "*" {
+						seen[target] = true
+					}
+					for _, verb := range verbs {
+						assert.True(t, read[verb.(string)], "%s: verb %q; deleting a backup volume or a backup deletes off-site data", target, verb)
+					}
 				}
 			}
 		}

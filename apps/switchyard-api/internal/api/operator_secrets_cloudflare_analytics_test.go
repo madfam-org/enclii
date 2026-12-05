@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +37,9 @@ const (
 // counts every mutation, so "nothing was minted" is a number, not a hope.
 type caCloudflare struct {
 	server        *httptest.Server
+	onMint        func() // runs after a token is minted, before the answer is sent
+	onProbe       func() // runs when the new token is probed
+	mintNoValue   bool
 	mintForbid    bool
 	probeRefused  bool
 	readForbidden bool
@@ -65,6 +70,9 @@ func newCACloudflare(t *testing.T) *caCloudflare {
 			switch {
 			case strings.Contains(body.Query, "query Probe"):
 				cf.probes++
+				if cf.onProbe != nil {
+					cf.onProbe()
+				}
 				if cf.probeRefused {
 					refuse(http.StatusForbidden, "not authorized for that account")
 					return
@@ -115,6 +123,13 @@ func newCACloudflare(t *testing.T) *caCloudflare {
 			if !strings.HasPrefix(body.Name, "enclii-analytics-read-") {
 				t.Errorf("token name %q is not recognisable", body.Name)
 			}
+			if cf.onMint != nil {
+				cf.onMint()
+			}
+			if cf.mintNoValue {
+				_, _ = fmt.Fprintf(w, `{"success":true,"errors":[],"result":{"id":"tok-%d","value":""}}`, cf.mints)
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{"success":true,"errors":[],"result":{"id":"tok-%d","value":"raw-analytics-token-%d"}}`, cf.mints, cf.mints)
 		case r.Method == http.MethodDelete && strings.Contains(path, "/tokens/"):
 			cf.revokes = append(cf.revokes, path[strings.LastIndex(path, "/")+1:])
@@ -130,10 +145,31 @@ func newCACloudflare(t *testing.T) *caCloudflare {
 
 type caFixture struct {
 	router  *gin.Engine
+	handler *Handler
 	cf      *caCloudflare
 	vault   *fakeVault
 	mock    sqlmock.Sqlmock
 	logFile string
+	// reqCtx, when set, is the context of the next requests: a test cancels it
+	// to play a caller that went away.
+	reqCtx context.Context
+}
+
+// noTokenArg matches any audit_logs argument that does not carry a token
+// value, so "the token never reaches an audit row" is asserted, not assumed.
+type noTokenArg struct{}
+
+func (noTokenArg) Match(v driver.Value) bool {
+	return !strings.Contains(fmt.Sprint(v), "raw-analytics-token") && !strings.Contains(fmt.Sprintf("%s", v), "raw-analytics-token")
+}
+
+// commitThenFailVault stores the write and then reports an error, the way a
+// timeout after the commit does.
+type commitThenFailVault struct{ *fakeVault }
+
+func (v commitThenFailVault) MergeSecretData(ctx context.Context, path string, updates map[string]interface{}) (int, error) {
+	_, _ = v.fakeVault.MergeSecretData(ctx, path, updates)
+	return 0, errors.New("context deadline exceeded")
 }
 
 func newCAFixture(t *testing.T) *caFixture {
@@ -165,7 +201,7 @@ func newCAFixture(t *testing.T) *caFixture {
 	})
 	router.POST("/v1/ops/:domain/:action", h.HandleOpsOperation)
 	router.POST("/v1/providers/:provider/:action", h.HandleProviderOperation)
-	return &caFixture{router: router, cf: cf, vault: vault, mock: mock, logFile: logFile}
+	return &caFixture{router: router, handler: h, cf: cf, vault: vault, mock: mock, logFile: logFile}
 }
 
 func (f *caFixture) send(t *testing.T, path string, req operatorOperationRequest) (int, map[string]any, string) {
@@ -174,6 +210,9 @@ func (f *caFixture) send(t *testing.T, path string, req operatorOperationRequest
 	require.NoError(t, err)
 	httpReq := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 	httpReq.Header.Set("Content-Type", "application/json")
+	if f.reqCtx != nil {
+		httpReq = httpReq.WithContext(f.reqCtx)
+	}
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, httpReq)
 	var resp map[string]any
@@ -208,8 +247,12 @@ func (f *caFixture) apply(t *testing.T, hash string, extra map[string]string) (i
 }
 
 func (f *caFixture) expectAuditRows(n int) {
+	args := make([]driver.Value, 16) // the sixteen columns of an audit row
+	for i := range args {
+		args[i] = noTokenArg{}
+	}
 	for i := 0; i < n; i++ {
-		f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+		f.mock.ExpectExec(`INSERT INTO audit_logs`).WithArgs(args...).WillReturnResult(sqlmock.NewResult(1, 1))
 	}
 }
 
@@ -356,6 +399,58 @@ func TestOpsSecretsProvisionCloudflareAnalyticsMintsNothingWithoutAnAuditRow(t *
 	code, resp, _ := f.apply(t, hash, nil)
 	assert.Equal(t, http.StatusServiceUnavailable, code, resp)
 	assert.Zero(t, f.cf.mints)
+}
+
+func TestOpsSecretsProvisionCloudflareAnalyticsFinishesWhenTheCallerGoesAway(t *testing.T) {
+	f := newCAFixture(t)
+	_, hash := f.dryRun(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.reqCtx = ctx
+	f.cf.onMint = cancel // the caller times out the moment the token exists
+	f.expectAuditRows(2)
+	code, resp, _ := f.apply(t, hash, nil)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Equal(t, "tok-1", f.vault.str(t, caVault, caKeyID), "a token that was minted is stored, not orphaned")
+	assert.Empty(t, f.cf.revokes)
+	assert.NoError(t, f.mock.ExpectationsWereMet(), "both audit rows are written on the detached context")
+}
+
+func TestOpsSecretsProvisionCloudflareAnalyticsYieldsToAnotherApplyThatWonTheRace(t *testing.T) {
+	f := newCAFixture(t)
+	_, hash := f.dryRun(t, nil)
+	// Another replica stores its own token while this one is probing.
+	f.cf.onProbe = func() {
+		f.vault.data[caVault] = map[string]interface{}{caKeyID: "tok-other", caKeyToken: "other-token"}
+	}
+	f.expectAuditRows(2)
+	code, resp, _ := f.apply(t, hash, nil)
+	assert.Equal(t, http.StatusConflict, code, resp)
+	assert.Equal(t, []string{"tok-1"}, f.cf.revokes, "the loser revokes its own token")
+	assert.Equal(t, "tok-other", f.vault.str(t, caVault, caKeyID), "and does not overwrite the winner")
+	assert.Zero(t, f.vault.writes)
+}
+
+func TestOpsSecretsProvisionCloudflareAnalyticsKeepsATokenVaultHoldsDespiteAWriteError(t *testing.T) {
+	f := newCAFixture(t)
+	f.handler.vaultClient = commitThenFailVault{f.vault}
+	_, hash := f.dryRun(t, nil)
+	f.expectAuditRows(2)
+	code, resp, _ := f.apply(t, hash, nil)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Empty(t, f.cf.revokes, "revoking a token Vault holds would leave a dead credential in place")
+	assert.Equal(t, "tok-1", f.vault.str(t, caVault, caKeyID))
+	assert.Contains(t, fmt.Sprint(resp["warnings"]), "holds the new token")
+}
+
+func TestOpsSecretsProvisionCloudflareAnalyticsRevokesATokenWhoseValueNeverArrived(t *testing.T) {
+	f := newCAFixture(t)
+	f.cf.mintNoValue = true
+	_, hash := f.dryRun(t, nil)
+	f.expectAuditRows(2)
+	code, resp, _ := f.apply(t, hash, nil)
+	assert.Equal(t, http.StatusFailedDependency, code, resp)
+	assert.Equal(t, []string{"tok-1"}, f.cf.revokes, "a token nobody can use is revoked at once")
+	assert.Zero(t, f.vault.writes)
 }
 
 // The read side: providers.cloudflare.r2.
