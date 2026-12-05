@@ -35,7 +35,7 @@ const (
 )
 
 // AnalyticsToken is a freshly minted read-only analytics token. Value is
-// secret: it goes to Vault and nowhere else, and is never logged.
+// sensitive; it goes to Vault and nowhere else, and is never logged.
 type AnalyticsToken struct {
 	ID    string
 	Name  string

@@ -158,7 +158,7 @@ func (h *Handler) handleCloudflareR2ReadOperation(ctx context.Context, provider,
 		"credential": gin.H{
 			"intake_target":       cloudflareAnalyticsIntakeTarget,
 			"token_id":            tokenID,
-			"secretValuesExposed": false,
+			"secretValuesExposed": false, // pragma: allowlist secret -- a boolean saying no value is returned; not a credential
 		},
 	})
 	resp.Summary = fmt.Sprintf("cloudflare.r2 read completed through Enclii: %d Class A operations (%d listings, %d writes) in %.0f hours",

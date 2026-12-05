@@ -40,11 +40,11 @@ import (
 //  6. result audit row.
 //
 // The token value is never returned, logged or put in an audit row. The token
-// id is non-secret: it is the handle needed to revoke the token.
+// id is not sensitive; it is the handle needed to revoke the token.
 //
 // Idempotent: when Vault already holds both keys the plan is `keep` and an
 // apply writes nothing. A new token is minted only with args.rotate=true.
-const opsSecretsProvisionCloudflareAnalyticsOperation = "ops.secrets.provision-cloudflare-analytics" // #nosec G101 -- operation name, not a credential
+const opsSecretsProvisionCloudflareAnalyticsOperation = "ops.secrets.provision-cloudflare-analytics" // #nosec G101 -- operation name, not a credential // pragma: allowlist secret
 
 // cloudflareAnalyticsIntakeTarget is the intake target whose Vault path and
 // keys this operation writes and the R2 reader reads: the token id first, the
