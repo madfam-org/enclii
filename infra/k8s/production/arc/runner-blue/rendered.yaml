@@ -190,6 +190,18 @@ spec:
           - dockerd
           - --host=unix:///var/run/docker.sock
           - --group=$(DOCKER_GROUP_GID)
+          # Job containers must not use a larger MTU than the pod network.
+          # dockerd defaults every bridge to 1500; on 2026-12-05 a job
+          # container reported eth0 at 1500 while the path to github.com
+          # carried 1450, so large inbound packets depended on path-MTU
+          # discovery (README: "Job container MTU"). --mtu covers only the
+          # default bridge (`docker run`, `docker build`); the networks the
+          # runner creates for `container:` / `services:` jobs take the
+          # default-network-opt. Keep the two values equal, in both pools.
+          # Hand-added: chart 0.14.0 writes these args from a fixed helper
+          # (see infra/helm/arc/values-runner-set.yaml).
+          - --mtu=1400
+          - --default-network-opt=bridge=com.docker.network.driver.mtu=1400
         env:
           - name: DOCKER_GROUP_GID
             value: "123"

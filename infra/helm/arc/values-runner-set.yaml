@@ -32,6 +32,20 @@ githubConfigSecret: github-app-secret
 # Required for workflows using `services:` (Postgres, Redis) or
 # `container:`. Chart's startup probe on dind has timeoutSeconds default
 # (no longer 1s as in the stale 2026-04-09 release).
+#
+# The dind sidecar itself is NOT configurable from this file. In this mode
+# chart 0.14.0 writes it from a fixed helper (`gha-runner-scale-set.dind-container`:
+# image, args, env, probe) and reads nothing from `template.spec` for it; a
+# container named `dind` added here is dropped from `containers`, and one added
+# under `initContainers` renders a second `dind` and an invalid pod. The
+# chart's own route is to leave containerMode empty and write the whole pod
+# template by hand. So everything specific to dind lives in the rendered
+# manifests (infra/k8s/production/arc/runner-{blue,deploy}/rendered.yaml):
+# its digest pin, requests, startup probe, and since 2026-12 the dockerd MTU
+# args (`--mtu` and `--default-network-opt=bridge=com.docker.network.driver.mtu`,
+# both 1400) that keep job containers at or below the pod network's MTU. A
+# Helm-path deploy (install-arc.sh, blue-green-switch.sh) carries none of
+# them. tests/scripts/test_arc_runner_requests.py checks the rendered args.
 containerMode:
   type: "dind"
 
