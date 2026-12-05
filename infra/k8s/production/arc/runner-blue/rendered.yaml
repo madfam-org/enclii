@@ -198,8 +198,8 @@ spec:
           # default bridge (`docker run`, `docker build`); the networks the
           # runner creates for `container:` / `services:` jobs take the
           # default-network-opt. Keep the two values equal, in both pools.
-          # Hand-added: chart 0.14.0 writes these args from a fixed helper
-          # (see infra/helm/arc/values-runner-set.yaml).
+          # infra/helm/arc/values-runner-set.yaml carries the same two args;
+          # tests/scripts/test_arc_runner_requests.py keeps them equal.
           - --mtu=1400
           - --default-network-opt=bridge=com.docker.network.driver.mtu=1400
         env:
