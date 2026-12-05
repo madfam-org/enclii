@@ -5,7 +5,7 @@ package workloadtargets
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"encoding/json"
 	"net/url"
 	"os"
 	"strings"
@@ -23,7 +23,7 @@ import (
 
 // Real SQL, synthetic source/native objects only. No Kubernetes API is called.
 // This is included by the required native PG18/TLS proof's TestNativeTarget filter.
-func nativeJanuaInertPlanFixture(t *testing.T) (*sql.DB, januastage.Plan, uuid.UUID) {
+func nativeJanuaInertPlanFixture(t *testing.T, legacy bool) (*sql.DB, januastage.Plan, uuid.UUID) {
 	t.Helper()
 	owner := nativeConnection(t, "ENCLII_TARGET_OWNER_PROOF_URL", "binding_owner")
 	ctx := context.Background()
@@ -45,7 +45,7 @@ CREATE TABLE onboarding_registrations(id uuid PRIMARY KEY,project_id uuid,repo_f
 CREATE TABLE users(id uuid PRIMARY KEY,is_platform_admin boolean,active boolean);
 CREATE TABLE services(id uuid PRIMARY KEY,name text,k8s_namespace text);`)
 	require.NoError(t, err)
-	for _, file := range []string{"045_janua_staging_preregistration.up.sql", "049_janua_staging_inert_materialization.up.sql"} {
+	for _, file := range []string{"045_janua_staging_preregistration.up.sql", "049_janua_staging_inert_materialization.up.sql", "053_janua_inert_create_history.up.sql"} {
 		body, err := os.ReadFile("../db/migrations/" + file)
 		require.NoError(t, err)
 		_, err = database.ExecContext(ctx, string(body))
@@ -77,55 +77,125 @@ CREATE TABLE services(id uuid PRIMARY KEY,name text,k8s_namespace text);`)
 	}
 	plan, err := januastage.BuildPlan(uuid.New(), intent, strings.Repeat("a", 40), "namespace-fixture", "baseline-fixture", files)
 	require.NoError(t, err)
-	store := januastage.Store{DB: database}
-	require.NoError(t, store.Prepare(ctx, actor, "synthetic inert objects", plan.SHA256, plan))
-	require.NoError(t, store.Prepare(ctx, actor, "synthetic inert objects", plan.SHA256, plan))
+	const reason = "synthetic inert objects"
+	if legacy {
+		raw, err := json.Marshal(plan)
+		require.NoError(t, err)
+		_, err = database.ExecContext(ctx, `INSERT INTO janua_staging_inert_operations(id,held_intent_id,project_id,environment_id,repository_registration_id,actor_id,held_service_id,profile,plan_sha256,request_sha256,reason,payload)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, plan.ID, plan.HeldIntentID, plan.ProjectID, plan.EnvironmentID, plan.RepositoryRegistrationID, actor, plan.HeldServiceID, plan.Profile, plan.SHA256,
+			januastage.Digest([]string{actor.String(), reason, plan.SHA256}), reason, raw)
+		require.NoError(t, err)
+	} else {
+		store := januastage.Store{DB: database}
+		require.NoError(t, store.Prepare(ctx, actor, reason, plan.SHA256, plan))
+		require.ErrorIs(t, store.Prepare(ctx, actor, reason, plan.SHA256, plan), januastage.ErrRefused)
+	}
 	return database, plan, actor
 }
 
-type existingInertNative struct {
-	object  *unstructured.Unstructured
-	creates int
-}
-
-func (n *existingInertNative) Guard(context.Context, januastage.Plan) error { return nil }
-func (n *existingInertNative) Get(context.Context, januastage.Object) (*unstructured.Unstructured, error) {
-	return n.object.DeepCopy(), nil
-}
-func (n *existingInertNative) Create(context.Context, januastage.Object) (*unstructured.Unstructured, error) {
-	n.creates++
-	return nil, errors.New("must not create after unconfirmed native incarnation")
-}
-
-func TestNativeTargetJanuaInertPartialRollbackCannotAdoptRecreatedUID(t *testing.T) {
-	database, plan, actor := nativeJanuaInertPlanFixture(t)
-	ctx := context.Background()
+func TestNativeTargetJanuaInertFirstReceiptSurvivesRollback(t *testing.T) {
+	database, plan, actor := nativeJanuaInertPlanFixture(t, false)
+	ctx := t.Context()
 	store := januastage.Store{DB: database}
 	first := plan.Objects[0]
-	prior := first.Body.DeepCopy()
-	prior.SetUID("original-synthetic-native-uid")
 	session, err := store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
 	require.NoError(t, err)
+	defer session.Close()
+	contender, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	_, err = store.Begin(contender, actor, "synthetic inert objects", plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	prior := first.Body.DeepCopy()
+	prior.SetUID("original-synthetic-native-uid")
+	prior.SetResourceVersion("101")
+	require.ErrorIs(t, session.RecordObject(ctx, first, prior), januastage.ErrRefused)
+	require.NoError(t, session.RecordIntent(ctx, 0, first))
+	require.NoError(t, session.RecordCreate(ctx, first, prior))
 	require.NoError(t, session.RecordObject(ctx, first, prior))
-	session.Close() // The partial SQL transaction rolled back; only intent persists.
+	require.NoError(t, session.RecordIntent(ctx, 1, plan.Objects[1]))
+	session.Close()
+
+	_, err = store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	_, _, err = store.Read(ctx, plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	var uid, resourceVersion, digest string
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT uid,resource_version,observed_sha256 FROM janua_staging_inert_creates WHERE operation_id=$1`, plan.ID).Scan(&uid, &resourceVersion, &digest))
+	require.Equal(t, string(prior.GetUID()), uid)
+	require.Equal(t, prior.GetResourceVersion(), resourceVersion)
+	require.Equal(t, januastage.ObjectDigest(prior), digest)
+
 	replacement := prior.DeepCopy()
-	replacement.SetUID("replacement-synthetic-native-uid") // Same spec/op labels, different incarnation.
-	native := &existingInertNative{object: replacement}
-	session, err = store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
+	replacement.SetUID("replacement-synthetic-native-uid")
+	diagnostic, err := store.InspectOperation(ctx, plan.ID, actor, plan.ProjectID, func(_ context.Context, object januastage.Object) (*unstructured.Unstructured, error) {
+		if object.Kind == first.Kind {
+			return replacement, nil
+		}
+		return nil, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, "prepared", diagnostic.JournalState)
+	require.Equal(t, "acknowledged", diagnostic.Objects[0].CreateHistory)
+	require.Equal(t, "unretained_match", diagnostic.Objects[0].Observation)
+	require.Equal(t, "intent_recorded", diagnostic.Objects[1].CreateHistory)
+	require.False(t, diagnostic.Objects[0].ReceiptRecorded)
+	_, err = database.ExecContext(ctx, `DELETE FROM janua_staging_inert_creates WHERE operation_id=$1`, plan.ID)
+	nativeState(t, err, "P0001")
+}
+
+func TestNativeTargetJanuaInertAcknowledgementSurvivesDisconnect(t *testing.T) {
+	database, plan, actor := nativeJanuaInertPlanFixture(t, false)
+	store := januastage.Store{DB: database}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	session, err := store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
 	require.NoError(t, err)
 	defer session.Close()
-	_, err = januastage.Materialize(ctx, plan, native, session)
-	require.ErrorIs(t, err, januastage.ErrUnknown)
-	require.Zero(t, native.creates)
-	uid, _, err := session.RetainedObject(ctx, first)
+
+	first := plan.Objects[0]
+	live := first.Body.DeepCopy()
+	live.SetUID("acknowledged-before-disconnect")
+	live.SetResourceVersion("101")
+	require.NoError(t, session.RecordIntent(ctx, 0, first))
+	cancel()
+
+	wrong := first
+	wrong.SHA256 = strings.Repeat("f", 64)
+	require.ErrorIs(t, session.RecordCreate(ctx, wrong, live), januastage.ErrUnknown)
+	require.NoError(t, session.RecordCreate(ctx, first, live))
+	require.Error(t, session.RecordObject(ctx, first, live))
+	_, _, err = store.Read(t.Context(), plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	_, err = store.Begin(t.Context(), actor, "synthetic inert objects", plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	var uid string
+	require.NoError(t, database.QueryRowContext(t.Context(), `SELECT uid FROM janua_staging_inert_creates WHERE operation_id=$1`, plan.ID).Scan(&uid))
+	require.Equal(t, string(live.GetUID()), uid)
+}
+
+func TestNativeTargetJanuaInertLegacyClaimIsInspectOnly(t *testing.T) {
+	database, plan, actor := nativeJanuaInertPlanFixture(t, true)
+	ctx := t.Context()
+	store := januastage.Store{DB: database}
+	require.ErrorIs(t, store.Prepare(ctx, actor, "synthetic inert objects", plan.SHA256, plan), januastage.ErrRefused)
+	_, err := store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	diagnostic, err := store.InspectOperation(ctx, plan.ID, actor, plan.ProjectID, nil)
 	require.NoError(t, err)
-	require.Empty(t, uid, "an unconfirmed object must never become retained UID authority")
+	require.Equal(t, "prepared", diagnostic.JournalState)
+	for _, object := range diagnostic.Objects {
+		require.Empty(t, object.CreateHistory)
+		require.False(t, object.ReceiptRecorded)
+	}
+	var starts int
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT count(*) FROM janua_staging_inert_starts`).Scan(&starts))
+	require.Zero(t, starts)
 }
 
 func TestNativeTargetJanuaInertRefusesOwnershipReassignment(t *testing.T) {
 	for _, table := range []string{"environments", "onboarding_registrations"} {
 		t.Run(table, func(t *testing.T) {
-			database, plan, actor := nativeJanuaInertPlanFixture(t)
+			database, plan, actor := nativeJanuaInertPlanFixture(t, false)
 			ctx := context.Background()
 			_, err := database.ExecContext(ctx, "UPDATE "+table+" SET project_id=$1", uuid.New())
 			require.NoError(t, err)
@@ -139,29 +209,20 @@ func TestNativeTargetJanuaInertRefusesOwnershipReassignment(t *testing.T) {
 
 func nativeJanuaInertAuthorityFixture(t *testing.T) (*sql.DB, januastage.Authority, uuid.UUID) {
 	t.Helper()
-	database, plan, actor := nativeJanuaInertPlanFixture(t)
+	database, plan, actor := nativeJanuaInertPlanFixture(t, false)
 	ctx := context.Background()
 	store := januastage.Store{DB: database}
 	session, err := store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
 	require.NoError(t, err)
 	defer session.Close()
-	for _, object := range plan.Objects {
-		live := object.Body.DeepCopy()
-		live.SetUID(types.UID(uuid.NewString()))
-		require.NoError(t, session.RecordObject(ctx, object, live))
-	}
-	// A prepared or partial operation alone never becomes a completed authority.
-	session.Close()
-	_, _, err = store.Read(ctx, plan.ID)
-	require.Error(t, err)
-	session, err = store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
-	require.NoError(t, err)
-	defer session.Close()
 	uids := map[string]string{}
-	for _, object := range plan.Objects {
+	for ordinal, object := range plan.Objects {
 		live := object.Body.DeepCopy()
 		uid := uuid.NewString()
 		live.SetUID(types.UID(uid))
+		live.SetResourceVersion("100")
+		require.NoError(t, session.RecordIntent(ctx, ordinal, object))
+		require.NoError(t, session.RecordCreate(ctx, object, live))
 		uids[object.Kind+"/"+object.Name] = uid
 		require.NoError(t, session.RecordObject(ctx, object, live))
 	}

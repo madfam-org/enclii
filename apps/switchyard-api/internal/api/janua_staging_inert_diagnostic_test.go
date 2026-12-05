@@ -54,7 +54,7 @@ func TestJanuaInertDiagnosticActualRouteScope(t *testing.T) {
 				if item.queryOutcome == "failed" {
 					query.WillReturnError(errors.New("private-journal-error-fixture"))
 				} else {
-					query.WillReturnRows(sqlmock.NewRows([]string{"plan", "completion", "objects"}))
+					query.WillReturnRows(sqlmock.NewRows([]string{"plan", "completion", "objects", "history"}))
 				}
 			}
 			response := httptest.NewRecorder()
@@ -87,7 +87,7 @@ func TestJanuaInertDiagnosticActualRouteNamesOnlySixObjects(t *testing.T) {
 	h, mock, client, router := inertDiagnosticRouteFixture(t, actor, true, true)
 	expectInertDiagnosticProject(mock, project)
 	mock.ExpectQuery(`SELECT o.payload`).WithArgs(id, actor, project).
-		WillReturnRows(sqlmock.NewRows([]string{"plan", "completion", "objects"}).AddRow(encoded, false, []byte(`{}`)))
+		WillReturnRows(sqlmock.NewRows([]string{"plan", "completion", "objects", "history"}).AddRow(encoded, false, []byte(`{}`), []byte(`{}`)))
 	for _, object := range plan.Objects[:2] {
 		actual := object.Body.DeepCopy()
 		actual.SetUID(ktypes.UID("private-uid-" + object.Kind))

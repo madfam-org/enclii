@@ -23,7 +23,8 @@ type Native interface {
 }
 
 type Journal interface {
-	RetainedObject(context.Context, Object) (string, string, error)
+	RecordIntent(context.Context, int, Object) error
+	RecordCreate(context.Context, Object, *unstructured.Unstructured) error
 	RecordObject(context.Context, Object, *unstructured.Unstructured) error
 	Complete(context.Context, Authority) error
 }
@@ -290,35 +291,27 @@ func Materialize(ctx context.Context, plan Plan, native Native, journal Journal)
 		return Authority{}, ErrRefused
 	}
 	observed := map[string]*unstructured.Unstructured{}
-	for _, object := range plan.Objects {
+	for ordinal, object := range plan.Objects {
 		if err := native.Guard(ctx, plan); err != nil {
 			return Authority{}, ErrRefused
 		}
-		actual, err := native.Get(ctx, object)
-		absent := apierrors.IsNotFound(err)
-		if err != nil && !absent {
-			return Authority{}, ErrRefused
-		}
-		uid, digest, proofErr := journal.RetainedObject(ctx, object)
-		if proofErr != nil {
+		_, err := native.Get(ctx, object)
+		if err == nil {
+			// Every attempt starts with an absent coordinate. A matching
+			// projection alone cannot establish the first native write.
 			return Authority{}, ErrUnknown
 		}
-		if absent {
-			if uid != "" || digest != "" {
-				// A completed operation owns its first native UID. A missing
-				// retained object requires separate operator recovery.
-				return Authority{}, ErrUnknown
-			}
-			actual, err = native.Create(ctx, object)
-			if errors.Is(err, ErrRefused) {
-				return Authority{}, ErrRefused
-			}
-			if err != nil {
-				return Authority{}, ErrUnknown
-			}
-		} else if actual == nil || uid == "" || uid != string(actual.GetUID()) || digest != ObjectDigest(actual) {
-			// An operation label does not prove an uncertain create. Refuse
-			// any pre-existing object without its durable UID and readback.
+		if !apierrors.IsNotFound(err) {
+			return Authority{}, ErrRefused
+		}
+		if err := journal.RecordIntent(ctx, ordinal, object); err != nil {
+			return Authority{}, ErrUnknown
+		}
+		actual, err := createWithReceiptBudget(ctx, native, object)
+		if errors.Is(err, ErrRefused) {
+			return Authority{}, ErrRefused
+		}
+		if err != nil || journal.RecordCreate(ctx, object, actual) != nil || ctx.Err() != nil {
 			return Authority{}, ErrUnknown
 		}
 		if !ProjectionMatches(object, actual) {
@@ -363,4 +356,18 @@ func Materialize(ctx context.Context, plan Plan, native Native, journal Journal)
 		return Authority{}, ErrUnknown
 	}
 	return a, nil
+}
+
+func createWithReceiptBudget(ctx context.Context, native Native, object Object) (*unstructured.Unstructured, error) {
+	deadline, bounded := ctx.Deadline()
+	if !bounded {
+		return native.Create(ctx, object)
+	}
+	createDeadline := deadline.Add(-4 * time.Second)
+	if !time.Now().Before(createDeadline) {
+		return nil, ErrUnknown
+	}
+	createCtx, cancel := context.WithDeadline(ctx, createDeadline)
+	defer cancel()
+	return native.Create(createCtx, object)
 }
