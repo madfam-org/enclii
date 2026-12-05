@@ -6,4 +6,3 @@ resources:
   - rbac.yaml
   - janua-staging.yaml
   - janua-appproject-admission.yaml
-  - janua-appproject-create.yaml
