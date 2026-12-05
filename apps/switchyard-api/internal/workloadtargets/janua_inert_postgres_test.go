@@ -143,6 +143,36 @@ func TestNativeTargetJanuaInertFirstReceiptSurvivesRollback(t *testing.T) {
 	nativeState(t, err, "P0001")
 }
 
+func TestNativeTargetJanuaInertAcknowledgementSurvivesDisconnect(t *testing.T) {
+	database, plan, actor := nativeJanuaInertPlanFixture(t, false)
+	store := januastage.Store{DB: database}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	session, err := store.Begin(ctx, actor, "synthetic inert objects", plan.ID)
+	require.NoError(t, err)
+	defer session.Close()
+
+	first := plan.Objects[0]
+	live := first.Body.DeepCopy()
+	live.SetUID("acknowledged-before-disconnect")
+	live.SetResourceVersion("101")
+	require.NoError(t, session.RecordIntent(ctx, 0, first))
+	cancel()
+
+	wrong := first
+	wrong.SHA256 = strings.Repeat("f", 64)
+	require.ErrorIs(t, session.RecordCreate(ctx, wrong, live), januastage.ErrUnknown)
+	require.NoError(t, session.RecordCreate(ctx, first, live))
+	require.Error(t, session.RecordObject(ctx, first, live))
+	_, _, err = store.Read(t.Context(), plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	_, err = store.Begin(t.Context(), actor, "synthetic inert objects", plan.ID)
+	require.ErrorIs(t, err, januastage.ErrRefused)
+	var uid string
+	require.NoError(t, database.QueryRowContext(t.Context(), `SELECT uid FROM janua_staging_inert_creates WHERE operation_id=$1`, plan.ID).Scan(&uid))
+	require.Equal(t, string(live.GetUID()), uid)
+}
+
 func TestNativeTargetJanuaInertLegacyClaimIsInspectOnly(t *testing.T) {
 	database, plan, actor := nativeJanuaInertPlanFixture(t, true)
 	ctx := t.Context()

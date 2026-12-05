@@ -207,8 +207,23 @@ func (s *Session) RecordCreate(ctx context.Context, object Object, live *unstruc
 		live.GetNamespace() != object.Namespace || live.GetName() != object.Name {
 		return ErrRefused
 	}
-	return s.appendEvidence(ctx, `INSERT INTO janua_staging_inert_creates(operation_id,object_key,uid,resource_version,observed_sha256) VALUES($1,$2,$3,$4,$5)`,
-		s.Plan.ID, objectKey(object), string(live.GetUID()), live.GetResourceVersion(), ObjectDigest(live))
+	// Preserve an already returned native response on caller disconnect.
+	// This write can only append to a retained intent. The request's canceled
+	// transaction still prevents any more effects or a completion.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	result, err := s.db.ExecContext(ctx, `INSERT INTO janua_staging_inert_creates(operation_id,object_key,uid,resource_version,observed_sha256)
+		SELECT operation_id,object_key,$3,$4,$5 FROM janua_staging_inert_attempts
+		WHERE operation_id=$1 AND object_key=$2 AND desired_sha256=$6`,
+		s.Plan.ID, objectKey(object), string(live.GetUID()), live.GetResourceVersion(), ObjectDigest(live), object.SHA256)
+	if err != nil {
+		return ErrUnknown
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count != 1 {
+		return ErrUnknown
+	}
+	return nil
 }
 
 func (s *Session) RecordObject(ctx context.Context, object Object, live *unstructured.Unstructured) error {

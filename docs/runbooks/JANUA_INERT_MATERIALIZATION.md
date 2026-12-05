@@ -64,7 +64,11 @@ Migration053 adds an append-only execution start, per-object create intent and
 first native response history. Prepared intent still reserves the unique project
 and environment before native effects. Existing migration049 claims stay
 inspect-only for the new writer. The versioned request hash prevents an older
-API replica from opening a new durable claim with its legacy writer.
+API replica from opening an existing durable claim with its legacy writer.
+Keep native materialization held until every API replica runs the durable
+writer. An older replica can still prepare a legacy claim for an empty slot.
+Confirm database pool capacity for the held transaction and a second
+connection for receipt writes before a separately authorized apply.
 
 For a new apply, all six coordinates must be absent. The writer locks the project
 and current operator/ownership metadata. Before each guarded native create it
@@ -72,6 +76,9 @@ commits the planned coordinate and digest. From the first successful CREATE
 response it commits the UID, resource version and canonical digest before any
 fresh read. Each write uses a separate bounded database operation. The writer
 reserves time for that response receipt before starting the native request.
+If the caller disconnects after the response arrives, the receipt write can
+finish independently against its retained intent. The canceled request cannot
+continue the sequence or record authority.
 
 The writer compares the immediate read and then all six final reads with
 their first responses. It publishes authority and the six verified object

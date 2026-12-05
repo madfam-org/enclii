@@ -311,7 +311,7 @@ func Materialize(ctx context.Context, plan Plan, native Native, journal Journal)
 		if errors.Is(err, ErrRefused) {
 			return Authority{}, ErrRefused
 		}
-		if err != nil || journal.RecordCreate(ctx, object, actual) != nil {
+		if err != nil || journal.RecordCreate(ctx, object, actual) != nil || ctx.Err() != nil {
 			return Authority{}, ErrUnknown
 		}
 		if !ProjectionMatches(object, actual) {
