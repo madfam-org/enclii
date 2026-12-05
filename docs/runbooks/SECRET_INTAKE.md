@@ -714,11 +714,10 @@ id in the platform binding below.
 Keychain; owner ruling 2026-11-23 (wave 2) adds `ops-agents-converge-dash-cogs`,
 `ops-agents-pravara-cogs`, `ops-agents-nauta-cogs` and
 `ops-agents-phynd-crm-pipeline` (each declares its `local_delivery.macos_keychain`
-service). Run their commands on that workstation, in its logged-in user
-session, with a CLI built from `main` that has the flag. The owner-run recovery
-script (`scripts/deliver-ops-agents-keychain.sh`) still covers Karafiel and
-Dhanam only. Before Janua is
-touched, the CLI writes, reads back and deletes a throwaway item
+service). Run `enclii secrets provision oidc --keychain` on that workstation
+in its logged-in user session. For Wave 2 the CLI verifies the fixed company
+reader, audience, read scope and intake mapping before it reaches Janua. The
+CLI writes, reads back and deletes a throwaway item
 (`<service>-preflight`) to prove the login Keychain is unlocked and writable;
 a locked Keychain (for example from an SSH session: "User interaction is not
 allowed") refuses the run with nothing changed. After the Vault intake succeeds, the CLI files
