@@ -83,6 +83,15 @@ completed authority. Results retain `activation_held=true`,
 `active_service_registered=false`, `native_043_binding_proven=false` and
 `runtime_qualified=false`.
 
+Use `GET .../inert-materialization/{operation_id}/diagnostic` with the same
+operation UUID and the original platform operator, with no query or request
+body. It returns `prepared` or `confirmed` from one journal snapshot and six
+fixed object observations. Each row shows whether a receipt was recorded and
+whether the named read found an absent or unreadable object, a matching or
+mismatching unretained projection, or a matching or mismatching retained
+incarnation. Native UIDs, digests, specifications and errors stay server-side.
+A matching unretained object still requires a separately reviewed recovery.
+
 This is an identity observer. Later DB steps independently qualify their exact
 additional network policies, capacity/budget, image admission, owner/runtime/CA,
 role flags and migration. Additional policies do not become network qualification
