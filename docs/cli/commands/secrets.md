@@ -330,6 +330,10 @@ exactly `secret/subkeys/coupler` on the configured Vault client. The command
 accepts no target, query or body. Switchyard requests the current KV v2 subkey
 names at depth one and returns only the Vault version and two presence flags.
 A missing, denied or unverifiable response exits nonzero.
+The command reports a fixed diagnostic when Vault denies the read, returns 404,
+or returns metadata that fails validation. A Vault 404 leaves both record
+existence and route availability unverified. Diagnostic output contains no Vault
+response body or key values.
 
 This shows key membership only. Populated values, credential identity or
 equality, and ESO and workload readiness require separate evidence.

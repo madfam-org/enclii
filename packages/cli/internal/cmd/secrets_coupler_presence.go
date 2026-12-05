@@ -42,13 +42,32 @@ func newSecretsCouplerPresenceCommand(cfg *config.Config) *cobra.Command {
 				return unavailable
 			}
 			defer func() { _ = response.Body.Close() }()
-			if response.StatusCode != http.StatusOK {
+			if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusServiceUnavailable {
 				return unavailable
 			}
 			const maxResponse = 4096
 			body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
 			if err != nil || len(body) > maxResponse {
 				return unavailable
+			}
+			if response.StatusCode == http.StatusServiceUnavailable {
+				var failure struct {
+					Error  string `json:"error"`
+					Reason string `json:"reason"`
+				}
+				if json.Unmarshal(body, &failure) != nil || failure.Error != "coupler_key_presence_unavailable" {
+					return unavailable
+				}
+				switch failure.Reason {
+				case "vault_read_denied":
+					return errors.New("the Vault server denied the Coupler key presence read")
+				case "vault_record_or_route_missing":
+					return errors.New("the Vault server did not find the Coupler key presence record or route")
+				case "vault_metadata_unverified":
+					return errors.New("the Vault server returned unverified Coupler key presence metadata")
+				default:
+					return unavailable
+				}
 			}
 			var presence struct {
 				VaultVersion int   `json:"vault_version"`
