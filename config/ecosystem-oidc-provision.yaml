@@ -565,6 +565,7 @@ platforms:
     janua_client:
       name: Telesia
       client_key: telesia-api  # pragma: allowlist secret
+      client_id: jnc_IMNqYEtRkf-yIKfurLwkmLFFJ8ajlXdl
       audience: telesia-api
       description: Telesia completionist dashboard (app.telesia.quest) — OIDC authorization-code flow, confidential
       is_confidential: true
