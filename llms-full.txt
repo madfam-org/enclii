@@ -287,7 +287,7 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
   URL and service key, so Waybill's handler is the one implementation.
 - Off by default: `ENCLII_MCP_ENABLED` (owner only, RFC 0051 M6). Also
   unmounted without a valid `ENCLII_MCP_READ_CLIENTS` list, the external Janua JWKS or
-  `ENCLII_WAYBILL_BASE_URL`.
+  `ENCLII_WAYBILL_BASE_URL` and `ENCLII_WAYBILL_INTERNAL_API_KEY`.
 - The route verifies the Janua signature, expiration, issuer, audience,
   canonical machine identity, exact client-to-organization binding and
   `enclii-cogs:read` scope. Browser origins are refused and each client has

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
@@ -29,7 +30,7 @@ const mcpInstructions = "Enclii reads for the cost ledger: Waybill's daily resou
 	"data yet; they are not zeros."
 
 // registerMCPRoutes leaves the route unmounted unless explicitly enabled with a
-// valid Janua client binding, machine verifier and Waybill endpoint.
+// valid Janua client binding, machine verifier and authenticated Waybill endpoint.
 func registerMCPRoutes(router gin.IRoutes, h *Handler) {
 	if h.config == nil || !h.config.MCP.Enabled {
 		return
@@ -62,6 +63,9 @@ func newMCPServer(cfg config.MCPConfig, manager auth.AuthManager, proxy *Billing
 	}
 	if proxy == nil || proxy.WaybillURL() == "" {
 		return nil, errors.New("ENCLII_WAYBILL_BASE_URL is unset: the tools read Waybill")
+	}
+	if strings.TrimSpace(proxy.InternalAPIKey) == "" {
+		return nil, errors.New("ENCLII_WAYBILL_INTERNAL_API_KEY is unset: the tools require the Waybill service credential")
 	}
 	tools := waybillmcp.Tools(&waybillmcp.Client{BaseURL: proxy.WaybillURL(), APIKey: proxy.InternalAPIKey})
 	return mcp.NewServer(mcp.Config{

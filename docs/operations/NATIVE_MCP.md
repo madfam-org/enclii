@@ -35,12 +35,11 @@ open in-cluster until enclii#907 adds the service key. Enclii's API host is
 switchyard-api, which already reaches Waybill for the billing proxy
 (`/v1/projects/:slug/billing/*`).
 
-So the MCP lives on switchyard-api. Each tool calls the Waybill route it
-covers, with the billing proxy's base URL (`ENCLII_WAYBILL_BASE_URL`) and
-service key (`ENCLII_WAYBILL_INTERNAL_API_KEY`, sent as `X-API-Key` when
-set). Waybill's own handler parses and validates every argument. There is
-no second implementation and no back door. No new network path exists:
-`switchyard-api-waybill-egress` and `waybill-ingress` already allow it.
+Each MCP tool calls its Waybill route using the billing proxy's base URL
+(`ENCLII_WAYBILL_BASE_URL`) and sends the required service key
+(`ENCLII_WAYBILL_INTERNAL_API_KEY`) as `X-API-Key`. The Waybill handler
+validates the arguments. The existing `switchyard-api-waybill-egress` and
+`waybill-ingress` policies already allow this traffic.
 
 ## Transport
 
@@ -158,7 +157,8 @@ every Go module on every PR, so a Waybill change runs both checks.
 | `ENCLII_MCP_BURST` | `10` | Calls a client may make at once. |
 
 The route also stays unmounted if the Janua verifier lacks its JWKS URL,
-issuer or audience, or if `ENCLII_WAYBILL_BASE_URL` is missing.
+issuer or audience, or if the Waybill URL or the required service key is
+missing.
 
 ## Enabling it (owner steps)
 

@@ -62,7 +62,7 @@ func mcpPost(r http.Handler, body string) *httptest.ResponseRecorder {
 
 func TestMCPRouteIsAbsentUnlessEverythingIsInPlace(t *testing.T) {
 	on := config.MCPConfig{Enabled: true, ReadClients: mcpFixtureBinding, RatePerMinute: 60, Burst: 10}
-	proxy := &BillingProxyConfig{WaybillBaseURL: "http://waybill"}
+	proxy := &BillingProxyConfig{WaybillBaseURL: "http://waybill", InternalAPIKey: "svc-key"}
 	for name, h := range map[string]*Handler{
 		"no config":              {},
 		"switch off":             {config: &config.Config{MCP: config.MCPConfig{ReadClients: on.ReadClients}}, auth: mcpAuthFake{true}, billingProxy: proxy},
@@ -70,6 +70,8 @@ func TestMCPRouteIsAbsentUnlessEverythingIsInPlace(t *testing.T) {
 		"no machine verifier":    {config: &config.Config{MCP: on}, auth: plainAuth{}, billingProxy: proxy},
 		"invalid client binding": {config: &config.Config{MCP: config.MCPConfig{Enabled: true, ReadClients: mcpFixtureOrg}}, auth: mcpAuthFake{true}, billingProxy: proxy},
 		"no external JWKS":       {config: &config.Config{MCP: on}, auth: mcpAuthFake{}, billingProxy: proxy},
+		"no Waybill key":         {config: &config.Config{MCP: on}, auth: mcpAuthFake{true}, billingProxy: &BillingProxyConfig{WaybillBaseURL: proxy.WaybillURL()}},
+		"blank Waybill key":      {config: &config.Config{MCP: on}, auth: mcpAuthFake{true}, billingProxy: &BillingProxyConfig{WaybillBaseURL: proxy.WaybillURL(), InternalAPIKey: " 	 "}},
 		"no Waybill":             {config: &config.Config{MCP: on}, auth: mcpAuthFake{true}},
 	} {
 		w := mcpPost(mcpRouter(h), `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
