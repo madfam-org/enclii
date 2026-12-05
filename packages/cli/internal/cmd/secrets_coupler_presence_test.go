@@ -31,7 +31,7 @@ func TestCouplerPresenceCommandProjectsFixedFields(t *testing.T) {
 		{
 			name: "recognized refusal", status: http.StatusServiceUnavailable,
 			body:      `{"error":"coupler_key_presence_unavailable","reason":"vault_read_denied","upstream":"untrusted fixture"}`,
-			wantError: "Vault denied the Coupler key presence read",
+			wantError: "the Vault server denied the Coupler key presence read",
 		},
 		{
 			name: "unknown reason", status: http.StatusServiceUnavailable,

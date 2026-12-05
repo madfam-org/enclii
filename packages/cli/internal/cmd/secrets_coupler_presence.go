@@ -60,11 +60,11 @@ func newSecretsCouplerPresenceCommand(cfg *config.Config) *cobra.Command {
 				}
 				switch failure.Reason {
 				case "vault_read_denied":
-					return errors.New("Vault denied the Coupler key presence read")
+					return errors.New("the Vault server denied the Coupler key presence read")
 				case "vault_record_or_route_missing":
-					return errors.New("Vault did not find the Coupler key presence record or route")
+					return errors.New("the Vault server did not find the Coupler key presence record or route")
 				case "vault_metadata_unverified":
-					return errors.New("Vault returned unverified Coupler key presence metadata")
+					return errors.New("the Vault server returned unverified Coupler key presence metadata")
 				default:
 					return unavailable
 				}
