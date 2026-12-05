@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/checks"
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/januastage"
@@ -51,6 +52,7 @@ func TestJanuaAppProjectCreateRequiresExactActiveAdmission(t *testing.T) {
 		name               string
 		controls           func(p *admissionv1.ValidatingAdmissionPolicy, b *admissionv1.ValidatingAdmissionPolicyBinding) []runtime.Object
 		admissionFailure   string
+		readDenied         bool
 		wantDry, wantWrite int
 	}{
 		{name: "missing native policy", controls: func(_ *admissionv1.ValidatingAdmissionPolicy, b *admissionv1.ValidatingAdmissionPolicyBinding) []runtime.Object {
@@ -59,6 +61,7 @@ func TestJanuaAppProjectCreateRequiresExactActiveAdmission(t *testing.T) {
 		{name: "missing native binding", controls: func(p *admissionv1.ValidatingAdmissionPolicy, _ *admissionv1.ValidatingAdmissionPolicyBinding) []runtime.Object {
 			return []runtime.Object{p}
 		}},
+		{name: "unreadable native binding", readDenied: true},
 		{name: "stale policy status", controls: func(p *admissionv1.ValidatingAdmissionPolicy, b *admissionv1.ValidatingAdmissionPolicyBinding) []runtime.Object {
 			p.Status.ObservedGeneration--
 			return []runtime.Object{p, b}
@@ -95,6 +98,11 @@ func TestJanuaAppProjectCreateRequiresExactActiveAdmission(t *testing.T) {
 				controls = tc.controls(policy, binding)
 			}
 			kube := kubefake.NewSimpleClientset(controls...)
+			if tc.readDenied {
+				kube.PrependReactor("get", "validatingadmissionpolicybindings", func(a kubetesting.Action) (bool, runtime.Object, error) {
+					return true, nil, apierrors.NewForbidden(a.GetResource().GroupResource(), binding.Name, januastage.ErrRefused)
+				})
+			}
 			dynamic := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 			dryCalls, writeCalls := 0, 0
 			dynamic.PrependReactor("create", "appprojects", func(a kubetesting.Action) (bool, runtime.Object, error) {
@@ -143,6 +151,20 @@ func TestJanuaAppProjectCreateRequiresExactActiveAdmission(t *testing.T) {
 				return true, body, nil
 			})
 			native := januaInertNative{h: &Handler{k8sClient: &k8s.Client{KubeClient: kube, DynamicClient: dynamic}}}
+			require.Equal(t, gin.H{
+				"schema":                          "enclii-janua-inert-materialization-plan-v1",
+				"dry_run":                         true,
+				"plan":                            plan,
+				"held_appproject_admission_ready": tc.controls == nil && !tc.readDenied,
+			}, native.dryRunReceipt(t.Context(), plan))
+			require.Empty(t, dynamic.Actions(), "the operator dry run may not create admission probes")
+			require.NotEmpty(t, kube.Actions())
+			for _, action := range kube.Actions() {
+				require.Equal(t, "get", action.GetVerb())
+				require.Equal(t, januastage.HeldAppProjectAdmissionName, action.(kubetesting.GetAction).GetName())
+			}
+			kube.ClearActions()
+
 			created, err := native.Create(t.Context(), object)
 			if tc.wantWrite > 0 {
 				require.NoError(t, err)

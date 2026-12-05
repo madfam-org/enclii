@@ -1,6 +1,6 @@
 # Inert Janua staging materialization
 
-Last updated: 2026-11-02
+Last updated: 2026-12-05
 
 Boundary checkpoint (2026-11-02, platform engineering): public-safe capability and synthetic fixtures only. Reviewer/owner: platform engineering. See the [public repository boundary](../PUBLIC_REPO_BOUNDARY.md). Actors,
 native identities, custody and receipts remain in the
@@ -35,6 +35,13 @@ requires platform operator and project access. Review JSON contains exactly
 Namespace, image, SQL, path, role, UID, credential and activation selectors refuse.
 Apply rechecks current active platform admin, owned metadata, absent active-service
 collisions and exact plan CAS.
+
+The dry-run response includes `held_appproject_admission_ready`. It is true
+when the exact installed policy and Deny binding can be read and the current
+policy generation has warning-free type checking. Missing, unreadable, stale
+or different guard resources report false and still return the valid plan.
+The observation does not enter the plan fingerprint. The dry run uses only
+named GETs for this observation and grants no CREATE authority.
 
 Only six native objects are selected:
 
