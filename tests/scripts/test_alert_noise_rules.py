@@ -633,6 +633,16 @@ def test_fluent_bit_delivery_scrape_reaches_only_the_metrics_listener():
     assert re.fullmatch(kept_series, "fluentbit_output_retries_failed_total;loki.0")
     assert not re.fullmatch(kept_series, "fluentbit_output_dropped_records_total;stdout.0")
 
+    (storage,) = [item for item in scrape if item["job_name"] == "fluent-bit-storage"]
+    assert storage["metrics_path"] == "/api/v2/metrics/prometheus"
+    assert storage["kubernetes_sd_configs"] == job["kubernetes_sd_configs"]
+    assert storage["relabel_configs"] == job["relabel_configs"]
+    assert storage["metric_relabel_configs"] == [{
+        "source_labels": ["__name__"],
+        "action": "keep",
+        "regex": "fluentbit_storage_fs_chunks",
+    }]
+
     root = PROMETHEUS.parents[1]
     logging = _docs(root / "logging" / "fluent-bit-daemonset.yaml")
     agent = next(d for d in logging if d["kind"] == "DaemonSet")

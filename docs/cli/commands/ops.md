@@ -90,9 +90,23 @@ Compare the returned pods with `enclii ops pods diagnose fluent-bit -n logging
 --json`. Require a recent `scrapedAtUnix` value and `scrapeUp: 1` for every
 expected forwarder. Take two readings to check that processed records advance
 and drops or terminal retry failures stay flat. Verify continuity when a pod
-changes or a counter resets. `filesystemChunks` counts buffered chunks present
-on disk when the storage series is scraped. Missing samples, stale samples, and
-an empty result are insufficient evidence to replace a logging pod.
+changes or a counter resets.
+
+`filesystemChunks` counts chunks currently on disk, including chunks also
+in memory. It comes from the separate, restricted Fluent Bit v2 metrics
+scrape. `filesystemScrapedAtUnix` is its own sample timestamp.
+Require a recent storage sample for every expected forwarder before using the
+counts for a rollout decision. An absent sample does not represent a measured
+zero. The pinned image serves this gauge with the existing agent settings.
+The v1 delivery scrape continues feeding the delivery counters and alerts.
+
+Run `python3 scripts/prove-fluent-bit-buffer.py` with a local Docker engine
+and PyYAML to exercise the exact pinned image with disposable log input. The
+fixture verifies an observed filesystem backlog after a synthetic output
+failure and recovery when a replacement process receives the original state.
+Production uses a pod-local `emptyDir`. Replacing a production pod removes
+its buffered chunks and saved offsets, so the fixture is not a production
+continuity receipt.
 
 For a named ExternalSecret, `projectionCounts` shows the live counts of
 `spec.data` and `spec.dataFrom`. Compare them with the rendered manifest when
