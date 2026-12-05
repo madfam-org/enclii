@@ -1808,7 +1808,7 @@ platforms:
   #
   # ORG-BOUND to madfam-ecosystem (like karafiel-dhanam-cost-events): Pravara
   # reads the tenant from tenant_id, Dhanam, Enclii and Selva refuse a token
-  # without org_id, Nauta admits only MADFAM's org, and Janua stamps those
+  # without org_id, Nauta pins the caller and its organization, and Janua stamps those
   # claims only on an org-bound client.
   #
   # The token alone is not enough on four of the seven. After the first
@@ -1819,7 +1819,7 @@ platforms:
   #   karafiel       SERVICE_CLIENT_RFC_BINDINGS += {"<client_id>": "<RFC>"}
   #   converge-dash  nothing more
   #   pravara        nothing more (tenant = the token's organization)
-  #   nauta          NAUTA_MADFAM_JANUA_ORG_ID = <organization_id>
+  #   nauta          NAUTA_MCP_READ_CLIENTS += <client_id>@<organization_id>
   #   enclii         ENCLII_MCP_READ_CLIENTS += <client_id>@<organization_id>
   #   selva          nothing more (org = the token's org_id)
   #
@@ -2008,9 +2008,9 @@ platforms:
       grant_types:
         - client_credentials
 
-  # Nauta (nauta#360). Audience nauta-api, Nauta's inbound machine audience
-  # (the one /api/internal/engagements verifies). A token whose org_id is not
-  # NAUTA_MADFAM_JANUA_ORG_ID gets 403 foreign_organization.
+  # Nauta (nauta#360 and #400). Audience nauta-api, Nauta's inbound machine
+  # audience. Set NAUTA_MCP_READ_CLIENTS to the exact client and organization
+  # pairs independently of the cockpit staff organization setting.
   selva-nauta-cogs:
     intake_target: selva/nauta-cogs-client
     intake_key_map:
@@ -2020,7 +2020,7 @@ platforms:
       name: selva-nauta-cogs
       client_key: selva-nauta-cogs  # pragma: allowlist secret
       audience: nauta-api
-      description: Machine client (client_credentials) for Selva's agent fleet to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits an org-bound token only when its org is NAUTA_MADFAM_JANUA_ORG_ID.
+      description: Machine client (client_credentials) for Selva's agent fleet to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits only the exact client and organization pair in NAUTA_MCP_READ_CLIENTS.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
@@ -2037,7 +2037,7 @@ platforms:
       name: ops-agents-nauta-cogs
       client_key: ops-agents-nauta-cogs  # pragma: allowlist secret
       audience: nauta-api
-      description: Machine client (client_credentials) for the MADFAM ops agents to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits an org-bound token only when its org is NAUTA_MADFAM_JANUA_ORG_ID.
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits only the exact client and organization pair in NAUTA_MCP_READ_CLIENTS.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:

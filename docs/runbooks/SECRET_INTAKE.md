@@ -756,7 +756,7 @@ ops-agents bindings exist, internal-devops
 | Karafiel (karafiel#356) | `SERVICE_CLIENT_RFC_BINDINGS` (JSON object) gains `"<client_id>": "<MADFAM's RFC>"`; the cost tools answer only when that RFC is `CFDI_EMISOR_RFC`. Before the bindings cutover the legacy pin applies | `KARAFIEL_MCP_ENABLED: "true"` (`infra/k8s/production/cfdi-config.yaml`) |
 | converge-dash (converge-dash#42) | none: audience and scope are the whole gate | `DASH_MCP_ENABLED=true` (`api-deployment.yaml`) |
 | Pravara MES (pravara-mes#69) | none: the tenant is the token's `tenant_id` (madfam-ecosystem), under RLS | `PRAVARA_MCP_ENABLED=true` |
-| Nauta (nauta#360) | `NAUTA_MADFAM_JANUA_ORG_ID=1a6233ef-185f-43ee-9181-e2591fbb2643` (once, for both clients). Not set in production today, and nauta's cockpit staff check (`grantsStaffAccess`, `apps/web/src/lib/env.ts`) reads the same variable, so setting it also admits people whose token carries that `org_id` | `NAUTA_MCP_ENABLED=true` |
+| Nauta (nauta#360, nauta#400) | `NAUTA_MCP_READ_CLIENTS` includes each approved `<client_id>@<organization_id>` pair as a comma-separated list. The cockpit staff organization setting is independent. | `NAUTA_MCP_ENABLED=true` |
 | Enclii (enclii#945) | `ENCLII_MCP_READ_CLIENTS` on switchyard-api includes `<client_id>@1a6233ef-185f-43ee-9181-e2591fbb2643` for each approved exact client. Review MCP and Waybill service-key readiness first. | `ENCLII_MCP_ENABLED=true` |
 | Selva (selva-office#362) | none: the MCP requires `selva-cogs:read` and an `org_id` claim, and reads only the token's org (madfam-ecosystem) | `SELVA_MCP_ENABLED=true` |
 
