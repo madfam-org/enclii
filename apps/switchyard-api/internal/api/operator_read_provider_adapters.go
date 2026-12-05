@@ -230,6 +230,8 @@ func (h *Handler) handleCloudflareReadOperation(ctx context.Context, provider, a
 			return operatorReadUnavailable(operation, provider, action, "cloudflare tunnel services are not configured")
 		}
 		return operatorReadSuccess(operation, provider, action, data)
+	case "r2":
+		return h.handleCloudflareR2ReadOperation(ctx, provider, action, operation, req)
 	default:
 		return operatorReadUnavailable(operation, provider, action, "cloudflare read adapter is not wired for this operation")
 	}

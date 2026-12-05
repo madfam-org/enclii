@@ -128,6 +128,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `enclii/internal-api-key` | `secret/enclii` | `INTERNAL_API_KEY` |
 | `enclii/waybill-internal-api-key` | `secret/enclii` | `waybill_internal_api_key` (`--generate`; see [Waybill service key](#waybill-service-key-2026-11-03)) |
 | `enclii/addon-db-backups` | `secret/enclii` | `addon_backup_access_key_id`, `addon_backup_secret_access_key`: **provisioned, never submitted.** `enclii ops addons backup-credential` ensures the bucket, mints a token scoped to it and writes both keys; no human holds the value (see [ADDON_BACKUPS.md](ADDON_BACKUPS.md#provisioning-the-credential-one-time-no-human-holds-it)). A hand submit is break-glass only. |
+| `enclii/cloudflare-analytics-read` | `secret/enclii` | `cloudflare_analytics_read_token_id`, `cloudflare_analytics_read_token`: **provisioned, never submitted.** `enclii ops secrets provision-cloudflare-analytics` mints a read-only token (only Account Analytics Read), proves it can read and writes both keys; no human holds the value (see [ops.md](../cli/commands/ops.md#ops-secrets-provision-cloudflare-analytics)). No ExternalSecret: Switchyard reads it from Vault for `enclii providers cloudflare r2`. A hand submit is break-glass only. |
 | `coupler/janua-service-token` | `secret/coupler` | `JANUA_SERVICE_TOKEN` |
 | `janua/internal-api-key` | `secret/janua` | `internal_api_key` |
 | `<client-portal>/internal-api-key` | `secret/<client-portal>` | `internal_api_key` |
