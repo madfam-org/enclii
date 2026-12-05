@@ -37,7 +37,8 @@ func ValidatePlan(p Plan) error {
 		p.HeldServiceID != HeldServiceID(p.ProjectID, p.HeldIntentID) || p.Profile != Profile ||
 		!p.ActivationHeld || p.ActiveServiceRegistered || p.Native043BindingProven ||
 		!validRevision(p.SourceRevision) || !hash.MatchString(p.SourceSHA256) ||
-		p.NamespaceUID == "" || p.BaselineUID == "" || len(p.Objects) != 6 || Digest(copy) != p.SHA256 {
+		p.NamespaceUID == "" || p.BaselineUID == "" || len(p.Objects) != 6 || p.Objects[0].Kind != "AppProject" ||
+		Digest(copy) != p.SHA256 {
 		return ErrRefused
 	}
 	for _, object := range p.Objects {

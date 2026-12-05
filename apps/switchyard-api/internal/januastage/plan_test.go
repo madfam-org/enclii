@@ -152,3 +152,13 @@ func TestUnrecordedIntentMissingOwnershipOrMovingRefCannotPlan(t *testing.T) {
 	_, err = BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "", "baseline", sourceFixture(t))
 	require.Error(t, err)
 }
+
+func TestRetainedPlanRequiresAppProjectBeforeAnyOtherNativeWrite(t *testing.T) {
+	p, err := BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "namespace-fixture", "baseline-fixture", sourceFixture(t))
+	require.NoError(t, err)
+	require.NoError(t, ValidatePlan(p))
+	p.Objects[0], p.Objects[1] = p.Objects[1], p.Objects[0]
+	p.SHA256 = ""
+	p.SHA256 = Digest(p)
+	require.ErrorIs(t, ValidatePlan(p), ErrRefused)
+}
