@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	telesiaProject       = "telesia"
-	telesiaWebSecret     = "telesia-web-secrets"
-	telesiaSecretPath    = "/api/v1/namespaces/telesia/secrets/telesia-web-secrets"
-	telesiaESOPath       = "/apis/external-secrets.io/v1beta1/namespaces/telesia/externalsecrets/telesia-web-secrets"
-	telesiaMetadataMedia = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1"
-	telesiaMetadataLimit = 320 << 10
+	telesiaProject           = "telesia"
+	telesiaWebAuthObjectName = "telesia-web-secrets"
+	telesiaSecretPath        = "/api/v1/namespaces/telesia/secrets/telesia-web-secrets"
+	telesiaESOPath           = "/apis/external-secrets.io/v1beta1/namespaces/telesia/externalsecrets/telesia-web-secrets"
+	telesiaMetadataMedia     = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1"
+	telesiaMetadataLimit     = 320 << 10
 )
 
 var errTelesiaCustodyUnverified = errors.New("Telesia web Secret ownership could not be verified")
@@ -85,19 +85,19 @@ func readTelesiaWebSecretCustody(ctx context.Context, config *rest.Config) (stri
 	client := *httpClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-	secret, err := readTelesiaObjectMetadata(ctx, &client, base.JoinPath(telesiaSecretPath), "", "secrets")
+	targetMetadata, err := readTelesiaObjectMetadata(ctx, &client, base.JoinPath(telesiaSecretPath), "", "secrets")
 	if err != nil {
 		return "", err
 	}
-	if secret == nil {
+	if targetMetadata == nil {
 		return "absent", nil
 	}
-	if len(secret.OwnerReferences) == 0 {
+	if len(targetMetadata.OwnerReferences) == 0 {
 		return "unowned", nil
 	}
-	owner := secret.OwnerReferences[0]
-	if len(secret.OwnerReferences) != 1 || owner.Controller == nil || !*owner.Controller ||
-		owner.Kind != "ExternalSecret" || owner.Name != telesiaWebSecret || owner.UID == "" ||
+	owner := targetMetadata.OwnerReferences[0]
+	if len(targetMetadata.OwnerReferences) != 1 || owner.Controller == nil || !*owner.Controller ||
+		owner.Kind != "ExternalSecret" || owner.Name != telesiaWebAuthObjectName || owner.UID == "" ||
 		(owner.APIVersion != "external-secrets.io/v1" && owner.APIVersion != "external-secrets.io/v1beta1") {
 		return "other_owner", nil
 	}
@@ -135,7 +135,7 @@ func readTelesiaObjectMetadata(ctx context.Context, client *http.Client, endpoin
 		var status metav1.Status
 		if json.Unmarshal(body, &status) != nil || status.Kind != "Status" || status.APIVersion != "v1" ||
 			status.Code != http.StatusNotFound || status.Reason != metav1.StatusReasonNotFound || status.Details == nil ||
-			status.Details.Group != group || status.Details.Kind != resource || status.Details.Name != telesiaWebSecret {
+			status.Details.Group != group || status.Details.Kind != resource || status.Details.Name != telesiaWebAuthObjectName {
 			return nil, errTelesiaCustodyUnverified
 		}
 		return nil, nil
@@ -154,7 +154,7 @@ func readTelesiaObjectMetadata(ctx context.Context, client *http.Client, endpoin
 		return nil, errTelesiaCustodyUnverified
 	}
 	var metadata telesiaObjectMetadata
-	if json.Unmarshal(envelope.Metadata, &metadata) != nil || metadata.Name != telesiaWebSecret ||
+	if json.Unmarshal(envelope.Metadata, &metadata) != nil || metadata.Name != telesiaWebAuthObjectName ||
 		metadata.Namespace != telesiaProject || metadata.UID == "" || metadata.DeletionTime != nil {
 		return nil, errTelesiaCustodyUnverified
 	}
