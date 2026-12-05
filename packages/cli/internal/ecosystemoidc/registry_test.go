@@ -1000,11 +1000,14 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 			jc := p.JanuaClient
 			assert.Equal(t, id, jc.Name)
 			assert.Equal(t, id, jc.ClientKey)
-			// Pinned after the first provision run (2026-11-22); every other
-			// consumer stays unpinned until its own provision prints its id.
+			// Pin verified IDs after their initial provisioning.
 			if pinned, ok := map[string]string{
-				"ops-agents-karafiel-cogs": "jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I",
-				"ops-agents-dhanam-cogs":   "jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d",
+				"ops-agents-karafiel-cogs":      "jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I",
+				"ops-agents-dhanam-cogs":        "jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d",
+				"ops-agents-converge-dash-cogs": "jnc_mU1-6V-BWN9ad4yZPphUniBJjsPo5Kli",
+				"ops-agents-enclii-cogs":        "jnc_hTJSc4NDSUh7WHMfD9r-9mBoPksUXe-I",
+				"ops-agents-nauta-cogs":         "jnc_fu_dDC-YbL7oqb50xc-peWMCp0srVPuD",
+				"ops-agents-pravara-cogs":       "jnc_Pw1ql214qOzQMgM_ag2ndEAObwC7p17l",
 			}[id]; ok {
 				assert.Equal(t, pinned, jc.ClientID,
 					"%s: pinned after the first provision; an unpinned re-run registers a duplicate", id)
@@ -1050,7 +1053,7 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, "ops-agents-selva-cogs", jc.Name)
 	assert.Equal(t, "ops-agents-selva-cogs", jc.ClientKey)
-	assert.Empty(t, jc.ClientID, "not pinned until the first provision prints it")
+	assert.Equal(t, "jnc_u1NrhzofsbhAGL4sefW6WmmOh7lp_tR2", jc.ClientID)
 	assert.Equal(t, "selva-office", jc.Audience, "nexus-api verify_jwt checks aud = JANUA_CLIENT_ID = selva-office")
 	assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 		"Selva's MCP refuses a machine token without org_id")
