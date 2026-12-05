@@ -1,0 +1,86 @@
+# Install the deny-only guard before any separate AppProject CREATE authorization.
+# The policy and binding are checked against januastage.HeldAppProjectAdmission.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: enclii-janua-held-appproject-create
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: request.userInfo.username == "system:serviceaccount:enclii:switchyard-api"
+    name: switchyard
+  matchConstraints:
+    matchPolicy: Exact
+    namespaceSelector: {}
+    objectSelector: {}
+    resourceRules:
+    - apiGroups:
+      - argoproj.io
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      resources:
+      - appprojects
+      scope: Namespaced
+  validations:
+  - expression: |2-
+
+      request.namespace == "argocd" &&
+      request.resource.version == "v1alpha1" &&
+      object.metadata.namespace == "argocd" &&
+      object.metadata.name == "janua-staging" &&
+      (!has(object.metadata.generateName) || object.metadata.generateName == "") &&
+      (!has(object.metadata.ownerReferences) || size(object.metadata.ownerReferences) == 0) &&
+      (!has(object.metadata.finalizers) || size(object.metadata.finalizers) == 0) &&
+      has(object.metadata.labels) &&
+      size(object.metadata.labels) == 3 &&
+      "enclii.dev/managed-by" in object.metadata.labels &&
+      object.metadata.labels["enclii.dev/managed-by"] == "janua-staging-inert-materialization" &&
+      "enclii.dev/project" in object.metadata.labels &&
+      object.metadata.labels["enclii.dev/project"] != "00000000-0000-0000-0000-000000000000" &&
+      object.metadata.labels["enclii.dev/project"].matches("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$") &&
+      "enclii.dev/inert-operation" in object.metadata.labels &&
+      object.metadata.labels["enclii.dev/inert-operation"] != "00000000-0000-0000-0000-000000000000" &&
+      object.metadata.labels["enclii.dev/inert-operation"].matches("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$") &&
+      has(object.metadata.annotations) &&
+      size(object.metadata.annotations) == 2 &&
+      "enclii.dev/reconcile" in object.metadata.annotations &&
+      object.metadata.annotations["enclii.dev/reconcile"] == "disabled" &&
+      "enclii.dev/source-sha256" in object.metadata.annotations &&
+      object.metadata.annotations["enclii.dev/source-sha256"].matches("^[a-f0-9]{64}$") &&
+      dyn(object.spec) == {"clusterResourceBlacklist": dyn([{"group":"*","kind":"*"}]), "clusterResourceWhitelist": dyn([]), "description": dyn("Inert Janua staging with Argo sync, custody and activation held"), "destinations": dyn([{"namespace":"janua-staging","server":"https://kubernetes.default.svc"}]), "namespaceResourceBlacklist": dyn([{"group":"*","kind":"*"}]), "namespaceResourceWhitelist": dyn([]), "sourceRepos": dyn(["https://github.com/madfam-org/janua.git"])}
+    message: Switchyard can create only the exact held Janua AppProject
+    reason: Invalid
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: enclii-janua-held-appproject-create
+spec:
+  policyName: enclii-janua-held-appproject-create
+  validationActions:
+  - Deny
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: switchyard-janua-appproject-admission-reader
+rules:
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    resourceNames: ["enclii-janua-held-appproject-create"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: switchyard-janua-appproject-admission-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: switchyard-janua-appproject-admission-reader
+subjects:
+  - kind: ServiceAccount
+    name: switchyard-api
+    namespace: enclii
