@@ -19,7 +19,7 @@ import (
 const (
 	telesiaProject           = "telesia"
 	telesiaWebAuthObjectName = "telesia-web-secrets"
-	telesiaSecretPath        = "/api/v1/namespaces/telesia/secrets/telesia-web-secrets"
+	telesiaWebObjectPath     = "/api/v1/namespaces/telesia/secrets/telesia-web-secrets"
 	telesiaESOPath           = "/apis/external-secrets.io/v1beta1/namespaces/telesia/externalsecrets/telesia-web-secrets"
 	telesiaMetadataMedia     = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1"
 	telesiaMetadataLimit     = 320 << 10
@@ -85,7 +85,7 @@ func readTelesiaWebSecretCustody(ctx context.Context, config *rest.Config) (stri
 	client := *httpClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-	targetMetadata, err := readTelesiaObjectMetadata(ctx, &client, base.JoinPath(telesiaSecretPath), "", "secrets")
+	targetMetadata, err := readTelesiaObjectMetadata(ctx, &client, base.JoinPath(telesiaWebObjectPath), "", "secrets")
 	if err != nil {
 		return "", err
 	}
