@@ -93,6 +93,24 @@ func TestNativeEngineCreatesOnlySixInertObjectsAndRetriesWithoutOverwrite(t *tes
 	require.Equal(t, 6, n.creates, "retry must only read exact owned native objects")
 }
 
+func TestCompletedOperationNeverRecreatesMissingFirstAppProject(t *testing.T) {
+	p, err := BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "ns", "baseline", sourceFixture(t))
+	require.NoError(t, err)
+	native := &nativeFixture{objects: map[string]*unstructured.Unstructured{}}
+	journal := &journalFixture{}
+	authority, err := Materialize(t.Context(), p, native, journal)
+	require.NoError(t, err)
+	appProject := "AppProject" + Application
+	require.Equal(t, authority.AppProjectUID, journal.retained[appProject][0])
+
+	delete(native.objects, appProject)
+	_, err = Materialize(t.Context(), p, native, journal)
+	require.ErrorIs(t, err, ErrUnknown)
+	require.Equal(t, 6, native.creates)
+	require.NotContains(t, native.objects, appProject)
+	require.Equal(t, authority.AppProjectUID, journal.retained[appProject][0])
+}
+
 func TestForeignObjectsAndDriftAreNeverAdoptedOrOverwritten(t *testing.T) {
 	p, err := BuildPlan(uuid.New(), intentFixture(), strings.Repeat("b", 40), "ns", "baseline", sourceFixture(t))
 	require.NoError(t, err)

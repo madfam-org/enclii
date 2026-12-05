@@ -81,6 +81,39 @@ additional network policies, capacity/budget, image admission, owner/runtime/CA,
 role flags and migration. Additional policies do not become network qualification
 through this reader.
 
+## First AppProject creation
+
+The AppProject is the first native create in the existing journaled sequence.
+Switchyard reads the exact policy and Deny binding named
+`enclii-janua-held-appproject-create` before preparing a new operation that
+needs a first AppProject and again at its create boundary. The policy must be
+current, free of evaluator warnings and configured to fail closed. It
+matches AppProject creates from the Switchyard service account across
+namespaces and versions. The only allowed projection is the held
+`argocd/janua-staging` AppProject with its fixed deny-all spec.
+
+Switchyard runs fixed server dry-runs as the same Kubernetes principal
+that will create the object. The native policy must deny both the alternate
+name and changed description with its own validation reason. The exact
+reviewed projection must pass the positive dry-run. Missing or unreadable
+guard resources, a different policy or binding, and an ambiguous probe
+leave the operation held before any real native create. The real CREATE and
+fresh GET must agree on the first UID. Only that live UID enters the
+journal. Read-only plan and status calls retain the existing scoped reads.
+
+A separate owner-reviewed platform change is required for any release of
+first-create authority. Install and observe the exact native policy and
+binding before granting CREATE. The adapter needs named `get` on that
+policy and binding in `admissionregistration.k8s.io`. Keep the existing
+named GET on `argocd/janua-staging`. The eventual create-only grant must be
+namespace-scoped to `argocd`. Kubernetes authorizes CREATE before admission,
+so an identity-specific server dry-run also requires that grant. Qualify
+the exact pair with an independent local test before rollout and repeat
+the signed-in guard probes before any live materialization. Close the
+create lane and verify CREATE is revoked before removing the native guard
+or rolling its runtime verifier back. Never delete or re-create a retained
+AppProject to retry an operation. A staged source change grants no authority.
+
 ## Release gates
 
 The deny-all AppProject changes both its object digest and the full plan

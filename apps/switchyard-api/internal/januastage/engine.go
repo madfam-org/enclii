@@ -2,6 +2,7 @@ package januastage
 
 import (
 	"context"
+	"errors"
 	"net"
 	"reflect"
 	"time"
@@ -294,21 +295,31 @@ func Materialize(ctx context.Context, plan Plan, native Native, journal Journal)
 			return Authority{}, ErrRefused
 		}
 		actual, err := native.Get(ctx, object)
-		if apierrors.IsNotFound(err) {
+		absent := apierrors.IsNotFound(err)
+		if err != nil && !absent {
+			return Authority{}, ErrRefused
+		}
+		uid, digest, proofErr := journal.RetainedObject(ctx, object)
+		if proofErr != nil {
+			return Authority{}, ErrUnknown
+		}
+		if absent {
+			if uid != "" || digest != "" {
+				// A completed operation owns its first native UID. A missing
+				// retained object requires separate operator recovery.
+				return Authority{}, ErrUnknown
+			}
 			actual, err = native.Create(ctx, object)
+			if errors.Is(err, ErrRefused) {
+				return Authority{}, ErrRefused
+			}
 			if err != nil {
 				return Authority{}, ErrUnknown
 			}
-		} else if err != nil {
-			return Authority{}, ErrRefused
-		} else {
-			uid, digest, proofErr := journal.RetainedObject(ctx, object)
-			if proofErr != nil || actual == nil || uid == "" || uid != string(actual.GetUID()) || digest != ObjectDigest(actual) {
-				// A plan/op label cannot prove which native incarnation an
-				// uncertain create produced. Partial rollback retains no UID:
-				// refuse rather than adopting a replacement or guessed object.
-				return Authority{}, ErrUnknown
-			}
+		} else if actual == nil || uid == "" || uid != string(actual.GetUID()) || digest != ObjectDigest(actual) {
+			// An operation label does not prove an uncertain create. Refuse
+			// any pre-existing object without its durable UID and readback.
+			return Authority{}, ErrUnknown
 		}
 		if !ProjectionMatches(object, actual) {
 			return Authority{}, ErrRefused
