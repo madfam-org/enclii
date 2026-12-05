@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-01
+**Last Updated:** 2026-12-05
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -50,6 +50,11 @@ require separate live provisioning and readiness receipts.
 > **Boundary checkpoint (2026-12-01, platform on-call):** The Karafiel PAC
 > test-mode key section adds a target id, a key NAME and a Vault path only. The
 > value is typed at the masked prompt and appears nowhere here.
+>
+> **Boundary checkpoint (2026-12-05, platform on-call):** The Selva provider
+> credit grants section adds a target id, a key NAME, a Vault path and
+> Kubernetes object names only. No grant, amount, date or provider account
+> detail appears here; the declaration lives only in Vault.
 
 Operators supply production credentials through Enclii without pasting values into
 agent chat or git. Switchyard merges keys into Vault once; agents poll `intake_id`
@@ -179,6 +184,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `monitoring/alertmanager-smtp` | `secret/monitoring` | `alertmanager_smtp_password` |
 | `selva/yantra4d-client` | `secret/selva` | `yantra4d_client_id`, `yantra4d_client_secret` |
 | `selva/pravara-mes-client` | `secret/selva` | `pravara_mes_client_id`, `pravara_mes_client_secret` |
+| `selva/provider-grants` | `secret/selva` | `provider_grants_json`: one JSON document, operator-supplied, generation disabled, delivered by ExternalSecret `selva-provider-grants` (see [Selva provider credit grants](#selva-provider-credit-grants-2026-12-05)) |
 
 **Angelia OWNS all five Courier targets** (verifier-owns): Angelia verifies every
 one of these credentials, so `secret/angelia` is their single writable home, and
@@ -1658,3 +1664,37 @@ enclii secrets intake submit karafiel/pac-test-key --reason "PAC test-mode key f
 
 The command asks for the value at a masked prompt. The intake write is a merge:
 the other `secret/karafiel` properties are untouched.
+
+## Selva provider credit grants (2026-12-05)
+
+Target `selva/provider-grants` writes one property, `provider_grants_json`, into
+`secret/selva`. It holds the grant declarations for Selva's metered inference
+providers as one JSON document: amounts and dates, no key material. The
+document's format is Selva's contract (selva-office
+`docs/PROVIDER_CREDIT_GRANTS.md`); Enclii carries it without reading it.
+
+- **Supplied, never generated.** The operator declares the grants; `--generate`
+  is refused for this target (pinned by `TestSelvaProviderGrantsTarget`).
+- **Its own ExternalSecret.** `selva-provider-grants` (namespace `selva`,
+  selva-office `infra/k8s/production/provider-grants-external-secret.yaml`)
+  reads this property and nothing else. Intake asks it to refresh right after
+  the write; `external_secret_refreshed` in the intake status says whether
+  that request landed. If it did not, the document arrives at the
+  ExternalSecret's next scheduled sync.
+- **The document is replaced whole.** The intake write is a merge on the path,
+  so the other `secret/selva` properties are untouched, but the property takes
+  exactly what was submitted. Submit every grant that should stay declared,
+  not only the new one.
+- **Intake sets the property; it does not remove it.** An empty value is
+  refused. Removing the property (Selva's fail-closed switch) is not an intake
+  operation.
+
+```bash
+enclii secrets intake submit selva/provider-grants --value-file <FILE> --reason "<why>"
+```
+
+`<FILE>` holds a single line, `provider_grants_json=` followed by the whole
+document on that same line: the file is read as `KEY=VALUE` lines, so a
+document spread over several lines is refused. Keep the file outside any
+repository. The reason is recorded on the intake and as an annotation on the
+ExternalSecret; write it without amounts.
