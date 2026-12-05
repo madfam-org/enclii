@@ -59,7 +59,7 @@ func createdKeychainRun(t *testing.T, id string) (*Registry, *fakeJanua) {
 	return reg, &fakeJanua{t: t, created: created}
 }
 
-// Only the two existing and four Wave 2 ops-agent readers may declare local delivery.
+// Only the reviewed ops-agent readers may declare local delivery.
 func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 	want := map[string]string{
 		"ops-agents-dhanam-cogs":        "madfam-ops-agents-dhanam-cogs",
@@ -67,6 +67,7 @@ func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 		"ops-agents-converge-dash-cogs": "madfam-ops-agents-converge-dash-cogs",
 		"ops-agents-pravara-cogs":       "madfam-ops-agents-pravara-cogs",
 		"ops-agents-nauta-cogs":         "madfam-ops-agents-nauta-cogs",
+		"ops-agents-enclii-cogs":        "madfam-ops-agents-enclii-cogs",
 		"ops-agents-phynd-crm-pipeline": "madfam-ops-agents-phynd-crm-pipeline",
 	}
 	for _, path := range []string{"", "../../../../config/ecosystem-oidc-provision.yaml"} {
@@ -92,6 +93,7 @@ func TestWaveTwoLocalDeliveryPinsCompanyReaderAndIntake(t *testing.T) {
 		{"ops-agents-converge-dash-cogs", "converge-dash", "converge-dash-cogs:read"},
 		{"ops-agents-pravara-cogs", "pravara-api", "pravara-cogs:read"},
 		{"ops-agents-nauta-cogs", "nauta-api", "nauta-cogs:read"},
+		{"ops-agents-enclii-cogs", "janua.dev", "enclii-cogs:read"},
 		{"ops-agents-phynd-crm-pipeline", "phynd-crm", "phynd-crm-pipeline:read"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
@@ -208,7 +210,7 @@ func TestKeychainRefusedForDryRunsAndUndeclaredPlatforms(t *testing.T) {
 	_, err := ValidateProvision(reg, ProvisionOptions{PlatformID: "ops-agents-karafiel-cogs", Reason: "test", DryRun: true, Keychain: keychain})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--dry-run")
-	for _, id := range []string{"ops-agents-enclii-cogs", "ops-agents-selva-cogs", "selva-nauta-cogs", "selva-karafiel-cogs", "tulana-dhanam-cogs"} {
+	for _, id := range []string{"ops-agents-selva-cogs", "selva-enclii-cogs", "selva-nauta-cogs", "selva-karafiel-cogs", "tulana-dhanam-cogs"} {
 		_, err := ProvisionPlatform(context.Background(), reg, nil, nil, ProvisionOptions{PlatformID: id, Reason: "test", Keychain: keychain})
 		require.Error(t, err, id)
 		assert.Contains(t, err.Error(), "declares no local_delivery.macos_keychain", id)

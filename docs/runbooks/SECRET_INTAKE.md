@@ -713,9 +713,14 @@ id in the platform binding below.
 2026-11-22: the Karafiel and Dhanam pairs also go to the ops agents' macOS login
 Keychain; owner ruling 2026-11-23 (wave 2) adds `ops-agents-converge-dash-cogs`,
 `ops-agents-pravara-cogs`, `ops-agents-nauta-cogs` and
-`ops-agents-phynd-crm-pipeline` (each declares its `local_delivery.macos_keychain`
-service). Run `enclii secrets provision oidc --keychain` on that workstation
-in its logged-in user session. For Wave 2 the CLI verifies the fixed company
+`ops-agents-phynd-crm-pipeline`. The conditional Enclii extension uses
+`ops-agents-enclii-cogs` and the fixed `madfam-ops-agents-enclii-cogs` service.
+This binding covers credential delivery. Enclii MCP activation still requires
+reviewed client evidence and the separate [Waybill caller and enforcement
+sequence](#waybill-service-key-2026-11-03). Each profile declares its
+`local_delivery.macos_keychain` service. Run `enclii secrets provision oidc
+--keychain` on that workstation in its logged-in user session. For Wave 2 the
+CLI verifies the fixed company
 reader, audience, read scope and intake mapping before it reaches Janua. The
 CLI writes, reads back and deletes a throwaway item
 (`<service>-preflight`) to prove the login Keychain is unlocked and writable;
