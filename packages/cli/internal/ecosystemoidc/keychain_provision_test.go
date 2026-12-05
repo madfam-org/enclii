@@ -59,21 +59,83 @@ func createdKeychainRun(t *testing.T, id string) (*Registry, *fakeJanua) {
 	return reg, &fakeJanua{t: t, created: created}
 }
 
-// Owner ruling 2026-11-22: exactly the ops agents' Karafiel and Dhanam COGS
-// clients declare a local delivery, each to its own Keychain service.
+// Only the two existing and four Wave 2 ops-agent readers may declare local delivery.
 func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
-	reg := embedded(t)
-	got := map[string]string{}
-	for id, p := range reg.Platforms {
-		if p.LocalDelivery != nil {
-			got[id] = p.LocalDelivery.MacOSKeychain
-		}
+	want := map[string]string{
+		"ops-agents-dhanam-cogs":        "madfam-ops-agents-dhanam-cogs",
+		"ops-agents-karafiel-cogs":      "madfam-ops-agents-karafiel-cogs",
+		"ops-agents-converge-dash-cogs": "madfam-ops-agents-converge-dash-cogs",
+		"ops-agents-pravara-cogs":       "madfam-ops-agents-pravara-cogs",
+		"ops-agents-nauta-cogs":         "madfam-ops-agents-nauta-cogs",
+		"ops-agents-phynd-crm-pipeline": "madfam-ops-agents-phynd-crm-pipeline",
 	}
-	assert.Equal(t, map[string]string{
-		"ops-agents-dhanam-cogs":   "madfam-ops-agents-dhanam-cogs",
-		"ops-agents-karafiel-cogs": "madfam-ops-agents-karafiel-cogs",
-	}, got)
-	assert.Equal(t, localDeliveryPlatforms, got, "the reviewed allowlist and the registry agree")
+	for _, path := range []string{"", "../../../../config/ecosystem-oidc-provision.yaml"} {
+		reg, err := LoadRegistry(path)
+		require.NoError(t, err)
+		got := map[string]string{}
+		for id, p := range reg.Platforms {
+			if p.LocalDelivery != nil {
+				got[id] = p.LocalDelivery.MacOSKeychain
+			}
+		}
+		assert.Equal(t, want, got, path)
+	}
+	allowed := map[string]string{}
+	for id, contract := range localDeliveryPlatforms {
+		allowed[id] = contract.service
+	}
+	assert.Equal(t, want, allowed, "the reviewed allowlist and both registries agree")
+}
+
+func TestWaveTwoLocalDeliveryPinsCompanyReaderAndIntake(t *testing.T) {
+	for _, tc := range []struct{ id, audience, scope string }{
+		{"ops-agents-converge-dash-cogs", "converge-dash", "converge-dash-cogs:read"},
+		{"ops-agents-pravara-cogs", "pravara-api", "pravara-cogs:read"},
+		{"ops-agents-nauta-cogs", "nauta-api", "nauta-cogs:read"},
+		{"ops-agents-phynd-crm-pipeline", "phynd-crm", "phynd-crm-pipeline:read"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			reg := embedded(t)
+			reviewed := reg.Platforms[tc.id]
+			assert.Equal(t, tc.id, reviewed.JanuaClient.Name)
+			assert.Equal(t, tc.id, reviewed.JanuaClient.ClientKey)
+			assert.Equal(t, opsAgentsCompanyOrg, reviewed.JanuaClient.OrganizationID)
+			assert.Equal(t, tc.audience, reviewed.JanuaClient.Audience)
+			assert.Equal(t, []string{tc.scope}, reviewed.JanuaClient.AllowedScopes)
+			assert.Equal(t, []string{"client_credentials"}, reviewed.JanuaClient.GrantTypes)
+			assert.True(t, reviewed.JanuaClient.confidential())
+			assert.Empty(t, reviewed.JanuaClient.RedirectURIs)
+			events := []string{}
+			opts := ProvisionOptions{PlatformID: tc.id, Reason: "fixture", Keychain: &fakeKeychain{events: &events}}
+			_, err := ValidateProvision(reg, opts)
+			require.NoError(t, err)
+			for _, invalid := range []struct {
+				name   string
+				mutate func(*Platform)
+			}{
+				{"client name", func(p *Platform) { p.JanuaClient.Name = "other-reader" }},
+				{"client key", func(p *Platform) { p.JanuaClient.ClientKey = "other-reader" }},
+				{"unbound", func(p *Platform) { p.JanuaClient.OrganizationID = "" }},
+				{"foreign company", func(p *Platform) { p.JanuaClient.OrganizationID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }},
+				{"other audience", func(p *Platform) { p.JanuaClient.Audience = "fixture-api" }},
+				{"extra scope", func(p *Platform) { p.JanuaClient.AllowedScopes = []string{tc.scope, "admin"} }},
+				{"other scope", func(p *Platform) { p.JanuaClient.AllowedScopes = []string{"fixture:read"} }},
+				{"other intake target", func(p *Platform) { p.IntakeTarget = "fixture/machine-client" }},
+				{"missing account mapping", func(p *Platform) { p.IntakeKeyMap = nil }},
+				{"other Keychain service", func(p *Platform) { p.LocalDelivery = &LocalDelivery{MacOSKeychain: "madfam-fixture-service"} }},
+			} {
+				t.Run(invalid.name, func(t *testing.T) {
+					candidate := reviewed
+					invalid.mutate(&candidate)
+					reg.Platforms[tc.id] = candidate
+					_, err := ProvisionPlatform(context.Background(), reg, nil, nil, opts)
+					require.Error(t, err)
+					assert.Contains(t, err.Error(), "local_delivery")
+					assert.Empty(t, events, "failed before the Keychain or any provider I/O")
+				})
+			}
+		})
+	}
 }
 
 const localDeliveryFixtureRegistry = `issuer: https://auth.example.test
@@ -106,7 +168,7 @@ func writeFixtureRegistry(t *testing.T, body string) string {
 
 func allowLocalDeliveryFixture(t *testing.T, id, service string) {
 	t.Helper()
-	localDeliveryPlatforms[id] = service
+	localDeliveryPlatforms[id] = localDeliveryContract{service: service}
 	t.Cleanup(func() { delete(localDeliveryPlatforms, id) })
 }
 
@@ -146,7 +208,7 @@ func TestKeychainRefusedForDryRunsAndUndeclaredPlatforms(t *testing.T) {
 	_, err := ValidateProvision(reg, ProvisionOptions{PlatformID: "ops-agents-karafiel-cogs", Reason: "test", DryRun: true, Keychain: keychain})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--dry-run")
-	for _, id := range []string{"ops-agents-nauta-cogs", "selva-karafiel-cogs", "tulana-dhanam-cogs"} {
+	for _, id := range []string{"ops-agents-enclii-cogs", "ops-agents-selva-cogs", "selva-nauta-cogs", "selva-karafiel-cogs", "tulana-dhanam-cogs"} {
 		_, err := ProvisionPlatform(context.Background(), reg, nil, nil, ProvisionOptions{PlatformID: id, Reason: "test", Keychain: keychain})
 		require.Error(t, err, id)
 		assert.Contains(t, err.Error(), "declares no local_delivery.macos_keychain", id)
@@ -159,7 +221,7 @@ func TestKeychainRefusedForDryRunsAndUndeclaredPlatforms(t *testing.T) {
 }
 
 func TestProvisionFilesTheKeychainAfterTheIntake(t *testing.T) {
-	for _, id := range []string{"ops-agents-karafiel-cogs", "ops-agents-dhanam-cogs"} {
+	for id := range localDeliveryPlatforms {
 		t.Run(id, func(t *testing.T) {
 			reg, janua := createdKeychainRun(t, id)
 			events := []string{}
@@ -241,6 +303,23 @@ func TestKeychainFailureAfterIntakeSaysWhatEachSideHolds(t *testing.T) {
 		assert.Contains(t, err.Error(), want)
 	}
 	assert.NotContains(t, err.Error(), "Vault only")
+	assert.NotContains(t, err.Error(), fixtureCreatedSecret)
+}
+
+func TestWaveTwoKeychainFailureKeepsReceiptForOwnerRecovery(t *testing.T) {
+	id := "ops-agents-phynd-crm-pipeline"
+	reg, janua := createdKeychainRun(t, id)
+	events := []string{}
+	keychain := &fakeKeychain{events: &events, fail: partialWrite()}
+	result, err := ProvisionPlatform(context.Background(), reg, janua.client(), &orderedSubmitter{events: &events}, ProvisionOptions{
+		PlatformID: id, Reason: "test", Keychain: keychain,
+	})
+	var delivery *KeychainDeliveryError
+	require.ErrorAs(t, err, &delivery)
+	assert.Equal(t, "int_fixture", result.IntakeID)
+	assert.Contains(t, err.Error(), "owner-managed Keychain recovery")
+	assert.NotContains(t, err.Error(), "deliver-ops-agents-keychain.sh")
+	assert.NotContains(t, err.Error(), "--rotate-secret")
 	assert.NotContains(t, err.Error(), fixtureCreatedSecret)
 }
 

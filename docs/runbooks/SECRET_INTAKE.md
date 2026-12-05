@@ -709,17 +709,20 @@ printed id as `janua_client.client_id` of its platform in both registry copies
 later runs reconcile the client instead of creating a twin, and use the same
 id in the platform binding below.
 
-**`--keychain` (the ops agents' Karafiel and Dhanam pairs only).** Owner
-ruling 2026-11-22: these two pairs also go to the ops agents' macOS login
-Keychain. Run their two commands on that workstation, in its logged-in user
-session, with a CLI built from `main` that has the flag. Before Janua is
-touched, the CLI writes, reads back and deletes a throwaway item
+**`--keychain` (the ops agents' reviewed pairs only).** Owner ruling
+2026-11-22: the Karafiel and Dhanam pairs also go to the ops agents' macOS login
+Keychain; owner ruling 2026-11-23 (wave 2) adds `ops-agents-converge-dash-cogs`,
+`ops-agents-pravara-cogs`, `ops-agents-nauta-cogs` and
+`ops-agents-phynd-crm-pipeline` (each declares its `local_delivery.macos_keychain`
+service). Run `enclii secrets provision oidc --keychain` on that workstation
+in its logged-in user session. For Wave 2 the CLI verifies the fixed company
+reader, audience, read scope and intake mapping before it reaches Janua. The
+CLI writes, reads back and deletes a throwaway item
 (`<service>-preflight`) to prove the login Keychain is unlocked and writable;
 a locked Keychain (for example from an SSH session: "User interaction is not
 allowed") refuses the run with nothing changed. After the Vault intake succeeds, the CLI files
-`client_id` and `client_secret` as generic passwords under the service
-`madfam-ops-agents-<platform>-cogs` (from the entry's
-`local_delivery.macos_keychain`), through `/usr/bin/security` on stdin, reads
+`client_id` and `client_secret` as generic passwords under the entry's fixed
+`local_delivery.macos_keychain` service through `/usr/bin/security` on stdin, reads
 each one back to compare, and adds `keychain_items` (names only) to the
 result. No value is printed or passed as an argument. The flag is refused with
 `--all`, with `--dry-run`, off macOS, and for any platform whose entry does not
@@ -730,8 +733,9 @@ field on any other platform.
 intake succeeded (Vault holds the complete new pair) and what each Keychain
 item holds now: `new value`, `different value` (for example an older one),
 `absent` or `unknown`. With `--json` the result still prints, with
-`keychain_state`. Recover without rotating, owner-run (the Vault admin token
-and the SSH bastion, as for the policy re-apply):
+`keychain_state`. For Wave 2, keep the intake receipt for owner-managed
+Keychain recovery. The earlier Karafiel and Dhanam pairs have this legacy
+owner-run recovery procedure:
 
 ```bash
 bash scripts/deliver-ops-agents-keychain.sh ops-agents-karafiel-cogs ops-agents-dhanam-cogs < ~/.config/madfam/vault-admin.token

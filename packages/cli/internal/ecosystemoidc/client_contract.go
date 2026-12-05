@@ -274,14 +274,24 @@ func decodeProviderJSON(data []byte, out interface{}) error {
 	return nil
 }
 
-// localDeliveryPlatforms is the reviewed set of platforms that may declare
-// local_delivery, with the one Keychain service each may write. Owner ruling
-// 2026-11-22: the ops agents' Karafiel and Dhanam COGS pairs also go to the
-// ops agents' macOS Keychain. A new entry needs its own ruling. Tests may add
-// a fixture here (and restore it); nothing at run time changes it.
-var localDeliveryPlatforms = map[string]string{
-	"ops-agents-dhanam-cogs":   "madfam-ops-agents-dhanam-cogs",
-	"ops-agents-karafiel-cogs": "madfam-ops-agents-karafiel-cogs",
+const opsAgentsCompanyOrg = "1a6233ef-185f-43ee-9181-e2591fbb2643"
+
+type localDeliveryContract struct {
+	service  string
+	audience string
+	scope    string
+}
+
+// localDeliveryPlatforms names the fixed workstation destinations from the
+// November 22 and 23 owner rulings. The Wave 2 entries additionally pin the
+// Janua audience and scope before the existing intake and Keychain sequence.
+var localDeliveryPlatforms = map[string]localDeliveryContract{
+	"ops-agents-dhanam-cogs":        {service: "madfam-ops-agents-dhanam-cogs"},
+	"ops-agents-karafiel-cogs":      {service: "madfam-ops-agents-karafiel-cogs"},
+	"ops-agents-converge-dash-cogs": {service: "madfam-ops-agents-converge-dash-cogs", audience: "converge-dash", scope: "converge-dash-cogs:read"},
+	"ops-agents-pravara-cogs":       {service: "madfam-ops-agents-pravara-cogs", audience: "pravara-api", scope: "pravara-cogs:read"},
+	"ops-agents-nauta-cogs":         {service: "madfam-ops-agents-nauta-cogs", audience: "nauta-api", scope: "nauta-cogs:read"},
+	"ops-agents-phynd-crm-pipeline": {service: "madfam-ops-agents-phynd-crm-pipeline", audience: "phynd-crm", scope: "phynd-crm-pipeline:read"},
 }
 
 // validateLocalDelivery refuses local_delivery anywhere but a reviewed
@@ -295,12 +305,27 @@ func validateLocalDelivery(id string, p Platform) error {
 	if !ok {
 		return fmt.Errorf("platform %q: local_delivery is reserved for reviewed ops-agents clients", id)
 	}
-	if p.LocalDelivery.MacOSKeychain != want {
-		return fmt.Errorf("platform %q: local_delivery.macos_keychain must be %q", id, want)
+	if p.LocalDelivery.MacOSKeychain != want.service {
+		return fmt.Errorf("platform %q: local_delivery.macos_keychain must be %q", id, want.service)
 	}
-	kind, err := p.JanuaClient.kind()
-	if err != nil || kind != machineClient || !p.JanuaClient.confidential() || !boundedText(p.IntakeTarget, 255) || p.SessionIntakeTarget != "" {
+	client := p.JanuaClient
+	kind, err := client.kind()
+	if err != nil || kind != machineClient || !client.confidential() || !boundedText(p.IntakeTarget, 255) || p.SessionIntakeTarget != "" {
 		return fmt.Errorf("platform %q: local_delivery needs a confidential machine client with one Vault intake target", id)
+	}
+	if want.scope == "" {
+		return nil
+	}
+	identityMatches := client.Name == id && client.ClientKey == id // pragma: allowlist secret -- registry key is the public profile name
+	if !identityMatches || client.OrganizationID != opsAgentsCompanyOrg || client.Audience != want.audience ||
+		!sameStrings(client.AllowedScopes, []string{want.scope}) || len(client.RedirectURIs) != 0 {
+		return fmt.Errorf("platform %q: local_delivery needs the reviewed MADFAM machine identity, audience and single read scope", id)
+	}
+	slug := strings.TrimPrefix(id, "ops-agents-")
+	keyPrefix := strings.ReplaceAll(slug, "-", "_")
+	if p.IntakeTarget != "ops-agents/"+slug+"-client" || len(p.IntakeKeyMap) != 2 ||
+		p.IntakeKeyMap[keyPrefix+"_client_id"] != "client_id" || p.IntakeKeyMap[keyPrefix+"_client_secret"] != "client_secret" {
+		return fmt.Errorf("platform %q: local_delivery needs the reviewed ops-agents intake target and credential accounts", id)
 	}
 	return nil
 }
