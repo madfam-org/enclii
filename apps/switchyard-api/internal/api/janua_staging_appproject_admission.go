@@ -47,8 +47,8 @@ func (n januaInertNative) proveHeldAppProjectAdmission(ctx context.Context, targ
 	return nil
 }
 
-// observeHeldAppProjectAdmission is read-only. An apply checks it before
-// preparing a new operation and again at the first-create boundary.
+// observeHeldAppProjectAdmission reads the exact installed guard. A plan
+// reports this observation. Apply repeats it before preparation and creation.
 func (n januaInertNative) observeHeldAppProjectAdmission(ctx context.Context) error {
 	admission := n.h.k8sClient.Kube().AdmissionregistrationV1()
 	wantPolicy, wantBinding := januastage.HeldAppProjectAdmission()

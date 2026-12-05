@@ -115,7 +115,7 @@ func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	if *r.DryRun {
-		c.JSON(http.StatusOK, gin.H{"schema": "enclii-janua-inert-materialization-plan-v1", "dry_run": true, "plan": plan})
+		c.JSON(http.StatusOK, native.dryRunReceipt(ctx, plan))
 		return
 	}
 	if appProjectAbsent && native.observeHeldAppProjectAdmission(ctx) != nil {
@@ -139,6 +139,17 @@ func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"schema": "enclii-janua-inert-native-receipt-v1", "phase": "INERT_OBJECTS_PRESENT", "dry_run": false, "authority": authority, "unresolved_gates": plan.Deferred})
+}
+
+func (n januaInertNative) dryRunReceipt(ctx context.Context, plan januastage.Plan) gin.H {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return gin.H{
+		"schema":                          "enclii-janua-inert-materialization-plan-v1",
+		"dry_run":                         true,
+		"plan":                            plan,
+		"held_appproject_admission_ready": n.observeHeldAppProjectAdmission(ctx) == nil,
+	}
 }
 
 func (h *Handler) JanuaInertMaterializationStatus(c *gin.Context) {
