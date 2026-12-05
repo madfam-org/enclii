@@ -112,6 +112,29 @@ def test_no_skip_is_a_plain_echo_warning():
         assert lines[i - 1].startswith('unpinned "$NAME" '), f"a skip without unpinned(): {lines[i - 1]!r}"
 
 
+def test_manual_image_publish_and_pin_require_main_and_validated_selection():
+    jobs = yaml.safe_load(CI.read_text())["jobs"]
+    detect = jobs["detect-changes"]
+    assert detect["outputs"]["targeted_dispatch"] == "${{ steps.build-matrix.outputs.targeted_dispatch }}"
+    step = next(step for step in detect["steps"] if step.get("id") == "build-matrix")
+    assert step["env"]["REQUESTED_SERVICES"] == "${{ inputs.services }}"
+    assert "${{" not in step["run"]
+
+    main = "github.ref == 'refs/heads/main' &&"
+    publish_events = "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+    assert detect["if"] == f"{main} {publish_events}"
+    assert f"{main} {publish_events}" in " ".join(jobs["docker-build"]["if"].split())
+    assert main in " ".join(jobs["image-scan"]["if"].split())
+
+    pin = " ".join(jobs["commit-digests"]["if"].split())
+    assert main in pin
+    assert "needs.detect-changes.outputs.has_changes == 'true' &&" in pin
+    assert (
+        "(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && "
+        "(inputs.force_build == true || needs.detect-changes.outputs.targeted_dispatch == 'true')))"
+    ) in pin
+
+
 def test_job_exports_pinned_and_lifecycle_reports_only_pinned():
     doc = yaml.safe_load(CI.read_text())
     assert doc["jobs"]["commit-digests"]["outputs"]["pinned"] == "${{ steps.pin.outputs.pinned }}"

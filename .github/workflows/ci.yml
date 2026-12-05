@@ -1658,10 +1658,11 @@ jobs:
   detect-changes:
     name: Detect Changes (Conservation Law)
     runs-on: ubuntu-24.04
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     outputs:
       matrix: ${{ steps.build-matrix.outputs.matrix }}
       has_changes: ${{ steps.build-matrix.outputs.has_changes }}
+      targeted_dispatch: ${{ steps.build-matrix.outputs.targeted_dispatch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1669,6 +1670,9 @@ jobs:
 
       - name: Build service matrix from services.json
         id: build-matrix
+        env:
+          REQUESTED_SERVICES: ${{ inputs.services }}
+          FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           echo "🔍 Conservation Law - Building change matrix from services.json..."
 
@@ -1678,25 +1682,34 @@ jobs:
           echo "$CHANGED_FILES"
           echo ""
 
-          # Drain each matcher input instead of grep -q: an early match can
-          # SIGPIPE its writer under pipefail and silently skip a required build
-          # when the changed-file/request list exceeds a pipe buffer.
-          # Build matrix of changed services
+          # Drain changed-file matcher input instead of grep -q to avoid
+          # SIGPIPE under pipefail when the list exceeds a pipe buffer.
           SERVICES_JSON=$(cat services.json)
           MATRIX_INCLUDE="[]"
+          REQUESTED_NAMES="[]"
+          TARGETED_DISPATCH=false
           FORCE_ALL=false
-          REQUESTED_SERVICES="${{ github.event.inputs.services || '' }}"
 
-          if printf '%s\n' "$CHANGED_FILES" | grep -Fx 'services.json' >/dev/null; then
-            echo "services.json changed; rebuilding every registered service"
-            FORCE_ALL=true
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$REQUESTED_SERVICES" ]; then
+            # Treat the workflow input as data. An invalid token refuses the
+            # entire selection before the matrix or pin intent is emitted.
+            REQUESTED_NAMES=$(jq -ce --arg requested "$REQUESTED_SERVICES" '
+              ($requested | split(",") | map(gsub("^[ \t]+|[ \t]+$"; ""))) as $names |
+              [.services[].name] as $registered |
+              if any($names[]; . as $name | ($registered | index($name)) == null) then
+                error("services must be a comma-separated list of exact registered service names")
+              else $names end
+            ' <<< "$SERVICES_JSON")
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force_build || 'false' }}" = "true" ]; then
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_BUILD" = "true" ]; then
             echo "workflow_dispatch force_build=true; rebuilding every registered service"
             FORCE_ALL=true
-          fi
-          if [ -n "$REQUESTED_SERVICES" ]; then
-            echo "workflow_dispatch requested services: $REQUESTED_SERVICES"
+          elif [ "$REQUESTED_NAMES" != "[]" ]; then
+            TARGETED_DISPATCH=true
+          elif printf '%s\n' "$CHANGED_FILES" | grep -Fx 'services.json' >/dev/null; then
+            echo "services.json changed; rebuilding every registered service"
+            FORCE_ALL=true
           fi
 
           while IFS= read -r line; do
@@ -1740,8 +1753,8 @@ jobs:
             CHANGED=false
             if [ "$FORCE_ALL" == "true" ]; then
               CHANGED=true
-            elif [ -n "$REQUESTED_SERVICES" ]; then
-              if printf '%s\n' "$REQUESTED_SERVICES" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -Fx "$NAME" >/dev/null; then
+            elif [ "$TARGETED_DISPATCH" = "true" ]; then
+              if jq -e --arg name "$NAME" 'index($name) != null' <<< "$REQUESTED_NAMES" >/dev/null; then
                 CHANGED=true
               fi
             else
@@ -1796,6 +1809,7 @@ jobs:
             echo "has_changes=true" >> $GITHUB_OUTPUT
             echo "matrix=$(echo "{\"include\":$MATRIX_INCLUDE}" | jq -c '.')" >> $GITHUB_OUTPUT
           fi
+          echo "targeted_dispatch=$TARGETED_DISPATCH" >> "$GITHUB_OUTPUT"
 
   # =============================================================================
   # MATRIX DOCKER BUILD: Single template builds any service from services.json
@@ -1810,7 +1824,8 @@ jobs:
       (needs.ui-tests.result == 'success') &&
       (needs.ecosystem-e2e.result == 'success' || needs.ecosystem-e2e.result == 'skipped') &&
       needs.detect-changes.outputs.has_changes == 'true' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
       packages: write
@@ -2114,7 +2129,8 @@ jobs:
       contains(fromJSON('["success", "failure"]'), needs.docker-build.result) &&
       github.ref == 'refs/heads/main' &&
       needs.detect-changes.outputs.has_changes == 'true' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.force_build == 'true'))
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
+        (inputs.force_build == true || needs.detect-changes.outputs.targeted_dispatch == 'true')))
     permissions:
       contents: write
       packages: read
