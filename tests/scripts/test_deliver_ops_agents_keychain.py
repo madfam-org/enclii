@@ -10,7 +10,7 @@ no network, no cluster, no real Keychain. The script runs in its test mode,
 which refuses any SSH host outside the reserved .invalid domain. Every value
 below is an obvious placeholder. What matters most is checked on every run:
 no value or token reaches stdout, stderr or any process's argv, and the
-script's platform list is exactly the registry's local_delivery set.
+legacy script stays limited to Dhanam and Karafiel.
 """
 from __future__ import annotations
 
@@ -188,8 +188,15 @@ def test_missing_pair_names_the_key_only(fakes: Path) -> None:
     assert_nothing_leaked(fakes, result)
 
 
-@pytest.mark.parametrize("platform", ["ops-agents-nauta-cogs", "selva-karafiel-cogs", "karafiel"])
-def test_platform_without_local_delivery_is_refused_before_the_token(fakes: Path, platform: str) -> None:
+@pytest.mark.parametrize("platform", [
+    "ops-agents-converge-dash-cogs",
+    "ops-agents-pravara-cogs",
+    "ops-agents-nauta-cogs",
+    "ops-agents-phynd-crm-pipeline",
+    "selva-karafiel-cogs",
+    "karafiel",
+])
+def test_platform_outside_legacy_recovery_is_refused_before_the_token(fakes: Path, platform: str) -> None:
     result = run(fakes, platform)
     assert result.returncode == 2
     assert "declares no local_delivery.macos_keychain" in result.stderr
@@ -203,7 +210,7 @@ def test_test_mode_never_reaches_a_real_host(fakes: Path) -> None:
     assert not (fakes / "ssh-argv.log").exists()
 
 
-def test_platform_list_matches_the_registry() -> None:
+def test_legacy_recovery_list_stays_on_the_two_original_profiles() -> None:
     registry = yaml.safe_load(REGISTRY.read_text())["platforms"]
     declared = {
         pid: p["local_delivery"]["macos_keychain"]
@@ -212,9 +219,10 @@ def test_platform_list_matches_the_registry() -> None:
     }
     match = re.search(r'^LOCAL_DELIVERY_PLATFORMS="([^"]*)"$', SCRIPT.read_text(), re.M)
     assert match, "LOCAL_DELIVERY_PLATFORMS not found"
-    assert sorted(match.group(1).split()) == sorted(declared)
-    for pid, service in declared.items():
-        assert service == "madfam-" + pid, "the script derives the service name the same way"
+    platforms = match.group(1).split()
+    assert sorted(platforms) == ["ops-agents-dhanam-cogs", "ops-agents-karafiel-cogs"]
+    for pid in platforms:
+        assert declared[pid] == "madfam-" + pid, "the script derives the service name the same way"
 
 
 @pytest.mark.parametrize(

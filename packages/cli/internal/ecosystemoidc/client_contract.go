@@ -316,8 +316,9 @@ func validateLocalDelivery(id string, p Platform) error {
 	if want.scope == "" {
 		return nil
 	}
-	if client.Name != id || client.ClientKey != id || client.OrganizationID != opsAgentsCompanyOrg ||
-		client.Audience != want.audience || !sameStrings(client.AllowedScopes, []string{want.scope}) || len(client.RedirectURIs) != 0 {
+	identityMatches := client.Name == id && client.ClientKey == id // pragma: allowlist secret -- registry key is the public profile name
+	if !identityMatches || client.OrganizationID != opsAgentsCompanyOrg || client.Audience != want.audience ||
+		!sameStrings(client.AllowedScopes, []string{want.scope}) || len(client.RedirectURIs) != 0 {
 		return fmt.Errorf("platform %q: local_delivery needs the reviewed MADFAM machine identity, audience and single read scope", id)
 	}
 	slug := strings.TrimPrefix(id, "ops-agents-")

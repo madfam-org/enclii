@@ -721,9 +721,8 @@ CLI writes, reads back and deletes a throwaway item
 (`<service>-preflight`) to prove the login Keychain is unlocked and writable;
 a locked Keychain (for example from an SSH session: "User interaction is not
 allowed") refuses the run with nothing changed. After the Vault intake succeeds, the CLI files
-`client_id` and `client_secret` as generic passwords under the service
-`madfam-ops-agents-<platform>-cogs` (from the entry's
-`local_delivery.macos_keychain`), through `/usr/bin/security` on stdin, reads
+`client_id` and `client_secret` as generic passwords under the entry's fixed
+`local_delivery.macos_keychain` service through `/usr/bin/security` on stdin, reads
 each one back to compare, and adds `keychain_items` (names only) to the
 result. No value is printed or passed as an argument. The flag is refused with
 `--all`, with `--dry-run`, off macOS, and for any platform whose entry does not
@@ -734,8 +733,9 @@ field on any other platform.
 intake succeeded (Vault holds the complete new pair) and what each Keychain
 item holds now: `new value`, `different value` (for example an older one),
 `absent` or `unknown`. With `--json` the result still prints, with
-`keychain_state`. Recover without rotating, owner-run (the Vault admin token
-and the SSH bastion, as for the policy re-apply):
+`keychain_state`. For Wave 2, keep the intake receipt for owner-managed
+Keychain recovery. The earlier Karafiel and Dhanam pairs have this legacy
+owner-run recovery procedure:
 
 ```bash
 bash scripts/deliver-ops-agents-keychain.sh ops-agents-karafiel-cogs ops-agents-dhanam-cogs < ~/.config/madfam/vault-admin.token

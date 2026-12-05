@@ -306,6 +306,23 @@ func TestKeychainFailureAfterIntakeSaysWhatEachSideHolds(t *testing.T) {
 	assert.NotContains(t, err.Error(), fixtureCreatedSecret)
 }
 
+func TestWaveTwoKeychainFailureKeepsReceiptForOwnerRecovery(t *testing.T) {
+	id := "ops-agents-phynd-crm-pipeline"
+	reg, janua := createdKeychainRun(t, id)
+	events := []string{}
+	keychain := &fakeKeychain{events: &events, fail: partialWrite()}
+	result, err := ProvisionPlatform(context.Background(), reg, janua.client(), &orderedSubmitter{events: &events}, ProvisionOptions{
+		PlatformID: id, Reason: "test", Keychain: keychain,
+	})
+	var delivery *KeychainDeliveryError
+	require.ErrorAs(t, err, &delivery)
+	assert.Equal(t, "int_fixture", result.IntakeID)
+	assert.Contains(t, err.Error(), "owner-managed Keychain recovery")
+	assert.NotContains(t, err.Error(), "deliver-ops-agents-keychain.sh")
+	assert.NotContains(t, err.Error(), "--rotate-secret")
+	assert.NotContains(t, err.Error(), fixtureCreatedSecret)
+}
+
 // An error without probed states says so instead of guessing.
 func TestKeychainFailureWithoutStatesSaysTheKeychainWasNotChecked(t *testing.T) {
 	reg, janua := createdKeychainRun(t, "ops-agents-karafiel-cogs")
