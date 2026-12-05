@@ -39,9 +39,9 @@ def test_janua_inert_permissions_remain_namespace_scoped(namespace, role_name, r
     kustomization = yaml.safe_load((RBAC_DIRECTORY / "kustomization.yaml").read_text())
     assert "namespace" not in kustomization
     # janua-appproject-admission.yaml (#1037) is the deny-only AppProject guard
-    # and its reader; internal/januastage/appproject_admission_manifest_test.go in
-    # apps/switchyard-api
-    # holds its contract. This list is exact so a new file here gets a reviewer.
+    # and its reader. Its contract is held by apps/switchyard-api's
+    # internal/januastage/appproject_admission_manifest_test.go. This list is
+    # exact so a new file here gets a reviewer.
     assert kustomization["resources"] == [
         "rbac.yaml",
         "janua-staging.yaml",
