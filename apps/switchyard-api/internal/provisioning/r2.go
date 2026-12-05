@@ -418,8 +418,17 @@ func (p *R2Provisioner) MintBucketToken(ctx context.Context, bucketName string) 
 		return nil, fmt.Errorf("decode token result: %w", err)
 	}
 	if result.ID == "" || result.Value == "" {
+		// A token that exists but whose value never arrived can be used by
+		// nobody and tracked by nobody: revoke it before reporting.
+		revoked := "no token id was returned, so there is nothing to revoke"
+		if result.ID != "" {
+			revoked = "the token " + result.ID + " was revoked"
+			if revokeErr := p.RevokeToken(ctx, result.ID); revokeErr != nil {
+				revoked = fmt.Sprintf("revoking the token %s failed (%v): revoke it in Cloudflare", result.ID, revokeErr)
+			}
+		}
 		return nil, fmt.Errorf("cloudflare returned an incomplete API token for bucket %q "+
-			"(id present: %t, value present: %t)", bucketName, result.ID != "", result.Value != "")
+			"(id present: %t, value present: %t); %s", bucketName, result.ID != "", result.Value != "", revoked)
 	}
 
 	// token_id is the Access Key ID — the non-secret half of the pair, and the
