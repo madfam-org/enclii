@@ -86,7 +86,7 @@ func TestTelesiaWebCustodyReadIsRestrictedToMetadataAndCurrentOwner(t *testing.T
 			}))
 			defer cluster.Close()
 			state, err := readTelesiaWebSecretCustody(t.Context(), &rest.Config{Host: cluster.URL})
-			wantPaths := []string{telesiaSecretPath}
+			wantPaths := []string{telesiaWebObjectPath}
 			if tc.eso != "" {
 				wantPaths = append(wantPaths, telesiaESOPath)
 			}
