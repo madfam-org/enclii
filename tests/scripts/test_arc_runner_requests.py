@@ -14,6 +14,10 @@ These tests keep the places that carry the runner template in agreement (the
 Helm values, both rendered pools, and the blue-green switch script's
 maxRunners) and stop a later edit from quietly cutting a request below the
 approved floor or a limit below the measured peak.
+
+They also keep the dind sidecar's two MTU args (hand-edits in both rendered
+pools; the chart cannot set them) present, equal, and at or below the path
+MTU measured on 2026-12-05.
 """
 
 import subprocess
@@ -35,6 +39,20 @@ DIND_MIN_MEMORY_MI = 512
 # job, the 2026-07-21 dhanam failure (no logs, reaped as a dead worker).
 RUNNER_MIN_CPU_LIMIT_MILLI = 1370
 RUNNER_MIN_MEMORY_LIMIT_MI = 6 * 1024 + 512
+
+# Job containers must not use a larger MTU than the pod network carries. On
+# 2026-12-05 a job container reported eth0 at 1500 while the path to
+# github.com carried 1450. Lowering the value is always safe; raising it above
+# the measured path needs a new measurement.
+MEASURED_PATH_MTU = 1450
+IPV6_MINIMUM_MTU = 1280
+DIND_CHART_ARGS = [
+    "dockerd",
+    "--host=unix:///var/run/docker.sock",
+    "--group=$(DOCKER_GROUP_GID)",
+]
+DIND_BRIDGE_MTU_FLAG = "--mtu="
+DIND_NETWORK_MTU_FLAG = "--default-network-opt=bridge=com.docker.network.driver.mtu="
 
 
 def cpu_milli(value):
@@ -107,6 +125,34 @@ def test_rendered_dind_sidecar_is_accounted_for():
         # No cpu/memory limit on dind: it would OOM-kill a job's service
         # containers or image build. Only the disk is capped.
         assert set(dind["resources"].get("limits", {})) == {"ephemeral-storage"}, pool
+
+
+def dind_mtu_args(pool):
+    args = container(pod_spec(pool), "dind", key="initContainers")["args"]
+    # What the chart injects stays first and untouched.
+    assert args[: len(DIND_CHART_ARGS)] == DIND_CHART_ARGS, pool
+    extra = args[len(DIND_CHART_ARGS) :]
+    values = {}
+    for flag in (DIND_BRIDGE_MTU_FLAG, DIND_NETWORK_MTU_FLAG):
+        matches = [a for a in extra if a.startswith(flag)]
+        assert len(matches) == 1, (pool, flag, extra)
+        values[flag] = int(matches[0][len(flag) :])
+    assert len(extra) == len(values), (pool, extra)
+    return values
+
+
+def test_rendered_dind_keeps_job_containers_within_the_pod_network_mtu():
+    # dockerd's --mtu covers only the default bridge; the networks the runner
+    # creates for `container:` and `services:` jobs take the bridge driver's
+    # default network option. One without the other leaves half the jobs at
+    # 1500, so both must be present, equal, and the same in both pools.
+    per_pool = {pool: dind_mtu_args(pool) for pool in POOLS}
+    for pool, values in per_pool.items():
+        bridge = values[DIND_BRIDGE_MTU_FLAG]
+        network = values[DIND_NETWORK_MTU_FLAG]
+        assert bridge == network, pool
+        assert IPV6_MINIMUM_MTU <= network <= MEASURED_PATH_MTU, pool
+    assert per_pool["blue"] == per_pool["deploy"]
 
 
 def test_pools_and_helm_values_request_the_same():

@@ -88,6 +88,29 @@ peaks. Moving either is a capacity decision made with new measurements; see
 the ARC items in the
 [engineering backlog](../../../../ROADMAP.md#engineering-backlog-platform-and-fleet-wide).
 
+## Job container MTU
+
+dockerd gives every bridge an MTU of 1500 unless told otherwise, and the pod
+network carries less. On 2026-12-05 the "Network preflight" step of horai's
+CI, a `container:` job on the blue pool, printed `eth0_mtu=1500` inside the
+job container and `path_mtu=1450` towards github.com; the same day two
+checkouts from a job container hung in `git fetch` and ended in a connection
+reset while non-container jobs on the pool passed. The mismatch is the likely cause, not a
+proven one. Both pools' dind sidecars now start with `--mtu=1400` (the default
+bridge: `docker run`, `docker build`) and
+`--default-network-opt=bridge=com.docker.network.driver.mtu=1400` (every
+network created afterwards, which is what the runner does for `container:` and
+`services:` jobs). 1400 is 50 bytes under the one path measured, so a second
+path a little narrower still fits; the cost is about 3.5% more packets on bulk
+transfers. The pinned `docker:dind` is Engine 29.5.2 and the option exists
+since 24.0.0. Chart 0.14.0 cannot set dind args from values in `dind` mode, so
+the two flags are hand-edits in both `rendered.yaml` files, kept equal by
+`tests/scripts/test_arc_runner_requests.py`. To verify after rollout, read
+the same preflight step in the next horai CI run that starts on a new blue
+runner: `eth0_mtu` must be 1400 and `path_mtu` at or above it. Nothing prints
+it on the deploy pool, which gets the same flags. To roll back, revert the
+commit; runner pods are ephemeral, so the next pods start without the flags.
+
 ## Capacity recovery without cancelling jobs
 
 Controller pods require non-builder nodes and retain two replicas, leader
