@@ -447,6 +447,92 @@ platforms:
         - client_credentials
 
   # ---------------------------------------------------------------------------
+  # Panal publishers → Nauta (2026-12-06; the owner approved building these on
+  # 2026-12-06). Nauta's ERP tray ("Panal") accepts per-recipient count
+  # snapshots from producer apps. Karafiel, Avala and Dhanam publish for
+  # MADFAM's own ERP, whose workspace is bound to the madfam-ecosystem
+  # organization. One producer, one client, one scope, client_credentials only,
+  # no browser leg.
+  #
+  # Nauta accepts a producer token only with aud `nauta-api`, scope
+  # `nauta-plinth-alerts:publish` and an org_id equal to the organization the
+  # producer is bound to in nauta/erp-notification-producers (an owner-attested
+  # intake value, never in this repo). So each client is org-bound to
+  # madfam-ecosystem and holds that one scope.
+  #
+  # RESERVED SCOPE: Janua reserves `nauta-plinth-alerts:publish`. Registering,
+  # editing or rotating a client that carries it needs a Janua PLATFORM-ADMIN
+  # session (`--profile admin` signed in as a platform admin). Before the first
+  # run, `enclii secrets provision oidc scope-holders --scope
+  # nauta-plinth-alerts:publish` must report no undeclared holder.
+  #
+  # Each pair lands through the app's `<app>/nauta-panal-client` intake target
+  # (LOWERCASE keys, a MERGE into the app's Vault path). The pilot binding is a
+  # separate owner-attested `<app>/nauta-panal-pilot` write. Consumers:
+  #   karafiel  the worker's Panal compliance publisher
+  #             (core/panal_compliance_publisher.py), karafiel-nauta-panal-client
+  #             ExternalSecret (secret/karafiel);
+  #   avala     the API's Panal notification publisher, avala-nauta-panal
+  #             ExternalSecret (secret/avala); it refuses to run when the
+  #             pilot's client_id differs from this pair's;
+  #   dhanam    the API's scheduled-payments Nauta payment-alert job,
+  #             dhanam-nauta-panal ExternalSecret (secret/dhanam).
+  #
+  # NOT pinned with a client_id: the first provision run of each CREATES the
+  # client and prints its jnc_… id; pin it here (both copies).
+  # ---------------------------------------------------------------------------
+  karafiel-nauta-panal:
+    intake_target: karafiel/nauta-panal-client
+    intake_key_map:
+      nauta_panal_client_id: client_id
+      nauta_panal_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Karafiel → Nauta Panal (publisher)
+      client_key: karafiel-nauta-panal  # pragma: allowlist secret
+      audience: nauta-api
+      description: Machine identity (client_credentials) of Karafiel's Panal compliance publisher (worker), which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-plinth-alerts:publish
+      grant_types:
+        - client_credentials
+
+  avala-nauta-panal:
+    intake_target: avala/nauta-panal-client
+    intake_key_map:
+      nauta_panal_client_id: client_id
+      nauta_panal_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Avala → Nauta Panal (publisher)
+      client_key: avala-nauta-panal  # pragma: allowlist secret
+      audience: nauta-api
+      description: Machine identity (client_credentials) of Avala's Panal notification publisher, which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-plinth-alerts:publish
+      grant_types:
+        - client_credentials
+
+  dhanam-nauta-panal:
+    intake_target: dhanam/nauta-panal-client
+    intake_key_map:
+      nauta_payment_alert_client_id: client_id
+      nauta_payment_alert_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Dhanam → Nauta Panal (publisher)
+      client_key: dhanam-nauta-panal  # pragma: allowlist secret
+      audience: nauta-api
+      description: Machine identity (client_credentials) of Dhanam's scheduled-payments Nauta payment-alert job, which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-plinth-alerts:publish
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
   # PhyndCRM native MCP reader (2026-11-14, RFC 0051 ruling M3; owner ruling V2:
   # the ops agents ONLY, Selva gets no client until it has a concrete need). Same shape and naming as
   # the COGS MCP consumers (<consumer>-<scope namespace>): one edge, one client, one

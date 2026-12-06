@@ -327,6 +327,7 @@ go through Enclii web, API, or CLI.
 | ---- | ---------------- |
 | 0    | success          |
 | 1    | any other error, including an expired or invalid token |
+| 2    | review required (`secrets provision oidc scope-holders` found an undeclared holder) |
 | 10   | validation error |
 | 20   | build failed     |
 | 30   | deploy failed    |

@@ -16,8 +16,10 @@ const (
 	nautaPanalProducers = "nauta/erp-notification-producers"
 	karafielPanalPilot  = "karafiel/nauta-panal-pilot"
 	karafielPanalClient = "karafiel/nauta-panal-client"
-	dhanamPanalPilot    = "dhanam/nauta-panal"
-	avalaPanalPilot     = "avala/nauta-panal"
+	dhanamPanalPilot    = "dhanam/nauta-panal-pilot"
+	dhanamPanalClient   = "dhanam/nauta-panal-client"
+	avalaPanalPilot     = "avala/nauta-panal-pilot"
+	avalaPanalClient    = "avala/nauta-panal-client"
 	maxPanalConfigBytes = 32 * 1024
 	maxPanalProducers   = 64
 	maxPanalRecipients  = 10
@@ -39,15 +41,28 @@ var panalEnrollmentTargets = map[string]Target{
 		ExternalSecret: "karafiel-nauta-panal-client", // pragma: allowlist secret -- Kubernetes object name
 		Keys:           []string{"nauta_panal_client_id", "nauta_panal_client_secret"},
 	},
+	// Avala and Dhanam keep one ExternalSecret per app for both halves: the
+	// pilot and the pair are separate writes into the same Vault path (intake
+	// merges properties), and the consumer reads all three properties at once.
 	dhanamPanalPilot: {
 		VaultPath: "secret/dhanam", Namespace: "dhanam",
 		ExternalSecret: "dhanam-nauta-panal", // pragma: allowlist secret -- Kubernetes object name
-		Keys:           []string{"nauta_payment_alert_pilot", "nauta_payment_alert_client_id", "nauta_payment_alert_client_secret"},
+		Keys:           []string{"nauta_payment_alert_pilot"},
+	},
+	dhanamPanalClient: {
+		VaultPath: "secret/dhanam", Namespace: "dhanam",
+		ExternalSecret: "dhanam-nauta-panal", // pragma: allowlist secret -- Kubernetes object name
+		Keys:           []string{"nauta_payment_alert_client_id", "nauta_payment_alert_client_secret"},
 	},
 	avalaPanalPilot: {
 		VaultPath: "secret/avala", Namespace: "avala",
 		ExternalSecret: "avala-nauta-panal", // pragma: allowlist secret -- Kubernetes object name
-		Keys:           []string{"nauta_panal_pilot", "nauta_panal_client_id", "nauta_panal_client_secret"},
+		Keys:           []string{"nauta_panal_pilot"},
+	},
+	avalaPanalClient: {
+		VaultPath: "secret/avala", Namespace: "avala",
+		ExternalSecret: "avala-nauta-panal", // pragma: allowlist secret -- Kubernetes object name
+		Keys:           []string{"nauta_panal_client_id", "nauta_panal_client_secret"},
 	},
 }
 
@@ -79,19 +94,29 @@ func ValidatePanalEnrollment(targetID string, values map[string]interface{}) err
 		}
 	case dhanamPanalPilot:
 		raw, _ := values["nauta_payment_alert_pilot"].(string)
-		if len(values) != 3 || !validDhanamPanalPilot(raw) || !validPanalClientPair(values, "nauta_payment_alert_client_id", "nauta_payment_alert_client_secret") {
-			return fmt.Errorf("Dhanam Panal enrollment requires a valid pilot binding and a complete Janua client pair")
+		if len(values) != 1 || !validDhanamPanalPilot(raw) {
+			return fmt.Errorf("invalid Dhanam Panal pilot binding")
+		}
+	case dhanamPanalClient:
+		if len(values) != 2 || !validPanalClientPair(values, "nauta_payment_alert_client_id", "nauta_payment_alert_client_secret") {
+			return fmt.Errorf("Dhanam Panal credentials require one complete Janua client pair")
 		}
 	case avalaPanalPilot:
+		// The pilot and the pair are separate writes, so the pilot's client_id
+		// cannot be compared with the filed pair here, and this validator never
+		// reads Vault. Avala's publisher refuses to run when they differ
+		// (apps/api/src/modules/notification/panal-notification-publisher.ts,
+		// the pilot.client_id !== clientId check).
 		raw, _ := values["nauta_panal_pilot"].(string)
-		clientID, _ := values["nauta_panal_client_id"].(string)
 		var pilot panalSubjectBinding
-		data := []byte(raw)
-		if len(values) != 3 || !validPanalConfig(raw) ||
-			!decodePanalObject(data, &pilot, "janua_organization_id", "client_id", "recipients") ||
-			pilot.ClientID != clientID || !pilot.valid() ||
-			!validPanalClientPair(values, "nauta_panal_client_id", "nauta_panal_client_secret") {
-			return fmt.Errorf("Avala Panal enrollment requires a valid pilot binding and its matching Janua client pair")
+		if len(values) != 1 || !validPanalConfig(raw) ||
+			!decodePanalObject([]byte(raw), &pilot, "janua_organization_id", "client_id", "recipients") ||
+			!pilot.valid() {
+			return fmt.Errorf("invalid Avala Panal pilot binding")
+		}
+	case avalaPanalClient:
+		if len(values) != 2 || !validPanalClientPair(values, "nauta_panal_client_id", "nauta_panal_client_secret") {
+			return fmt.Errorf("Avala Panal credentials require one complete Janua client pair")
 		}
 	}
 	return nil
