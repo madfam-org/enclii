@@ -7,18 +7,18 @@
 #     -f infra/helm/arc/values-runner-set.yaml \
 #     -f infra/helm/arc/values-runner-set-deploy.yaml
 #
-# then the four hand-edits runner-blue/rendered.yaml also carries, which are
-# NOT expressible in the values files as they stand today:
-#   1. ephemeral-storage requests/limits on the runner and dind containers —
-#      without a request the scheduler scores a runner's disk as zero and
-#      kubelet evicts whatever exceeds it once the node crosses its threshold;
-#   2. the dind startupProbe timing (initial delay 5s, timeout 10s, period 10s, failureThreshold 12);
-#   3. the image DIGEST pin, twice (the runner container and the
-#      init-dind-externals initContainer), because Kyverno's
-#      require-image-digest rejects a floating tag;
-#   4. the dind `--mtu` and `--default-network-opt` args, which keep job
-#      containers at or below the pod network's MTU (the chart writes the
-#      dind args from a fixed helper in `containerMode.type: dind`).
+# then ONE kind of hand-edit, which runner-blue/rendered.yaml also carries:
+# the image DIGEST pins (the runner container, the init-dind-externals
+# initContainer and docker:dind), because Kyverno's require-image-digest
+# rejects a floating tag. The values files follow the tags on purpose.
+#
+# Everything else that used to be hand-edited here is in the values since
+# 2026-12, which write the whole pod template with `containerMode` unset: the
+# ephemeral-storage requests/limits, the dind requests, the dind startupProbe
+# timing and the dind `--mtu` / `--default-network-opt` args.
+# tests/scripts/test_arc_runner_requests.py fails when the values and this
+# file's pod template differ in anything but the digests. The comments in
+# this file are hand-kept too: a fresh render drops them, so re-apply them.
 #
 # THE DIGEST PIN IS NOW IN TWO DIRECTORIES. Every base-image bump must repin
 # runner-blue/rendered.yaml AND this file, or the deploy pool quietly keeps
@@ -233,8 +233,8 @@ spec:
           # default bridge (`docker run`, `docker build`); the networks the
           # runner creates for `container:` / `services:` jobs take the
           # default-network-opt. Keep the two values equal, in both pools.
-          # Hand-added: chart 0.14.0 writes these args from a fixed helper
-          # (see infra/helm/arc/values-runner-set.yaml).
+          # infra/helm/arc/values-runner-set.yaml carries the same two args;
+          # tests/scripts/test_arc_runner_requests.py keeps them equal.
           - --mtu=1400
           - --default-network-opt=bridge=com.docker.network.driver.mtu=1400
         env:

@@ -5,7 +5,9 @@ The Helm values under [`../../../helm/arc/`](../../../helm/arc/) are the
 inputs; the `rendered.yaml` files here are what ArgoCD syncs. **Keep both in
 agreement** — the one time they drifted, a `maxRunners` raise lived only in
 the rendered manifest and the next Helm-path deploy would have silently
-halved capacity.
+halved capacity. Since 2026-12 the values write the whole runner pod template
+and differ from the rendered runner manifests only in the image digest pins
+(and the comments); `tests/scripts/test_arc_runner_requests.py` checks it.
 
 ## What is here
 
@@ -104,12 +106,16 @@ network created afterwards, which is what the runner does for `container:` and
 path a little narrower still fits; the cost is about 3.5% more packets on bulk
 transfers. The pinned `docker:dind` is Engine 29.5.2 and the option exists
 since 24.0.0. Chart 0.14.0 cannot set dind args from values in `dind` mode, so
-the two flags are hand-edits in both `rendered.yaml` files, kept equal by
-`tests/scripts/test_arc_runner_requests.py`. To verify after rollout, read
-the same preflight step in the next horai CI run that starts on a new blue
-runner: `eth0_mtu` must be 1400 and `path_mtu` at or above it. Nothing prints
-it on the deploy pool, which gets the same flags. To roll back, revert the
-commit; runner pods are ephemeral, so the next pods start without the flags.
+the Helm values leave `containerMode` unset and write the whole pod template,
+dind included; `tests/scripts/test_arc_runner_requests.py` keeps the values
+and both `rendered.yaml` files equal in everything but the digest pins, so a
+Helm-path deploy and the green standby get the flags too. Verified on
+2026-12-05 after the rollout: the same preflight step, on a blue runner
+created after the sync, printed `eth0_mtu=1400` and `path_mtu=1400`, and the
+checkout passed. Read it there again after any change to these flags or to
+the pod network. Nothing prints it on the deploy pool, which gets the same
+flags. To roll back, revert the commit; runner pods are ephemeral, so the
+next pods start without the flags.
 
 ## Capacity recovery without cancelling jobs
 
