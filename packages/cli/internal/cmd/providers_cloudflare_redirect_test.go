@@ -43,6 +43,8 @@ func TestRedirectApply_IsADryRunThatStatesEveryChoice(t *testing.T) {
 	assert.False(t, hasReplace, "an overwrite is never implied")
 	_, hasPending := body.Args["allow_pending_zone"]
 	assert.False(t, hasPending, "staging in a pending zone is never implied")
+	_, hasLive := body.Args["allow_live_records"]
+	assert.False(t, hasLive, "capturing live records is never implied")
 }
 
 func TestRedirectApply_SendsTheOptionsItWasGiven(t *testing.T) {
@@ -51,13 +53,23 @@ func TestRedirectApply_SendsTheOptionsItWasGiven(t *testing.T) {
 
 	require.NoError(t, runRedirectCLI(t, cfg, "redirect-apply", "alias.example",
 		"--to", "https://canonical.example", "--status", "302", "--include-subdomains",
-		"--preserve-path=false", "--preserve-query=false", "--replace", "--allow-pending-zone"))
+		"--preserve-path=false", "--preserve-query=false", "--replace", "--allow-pending-zone", "--allow-live-records"))
 	assert.Equal(t, "302", body.Args["status"])
 	assert.Equal(t, "true", body.Args["include_subdomains"])
 	assert.Equal(t, "false", body.Args["preserve_path"])
 	assert.Equal(t, "false", body.Args["preserve_query"])
 	assert.Equal(t, "true", body.Args["replace"])
 	assert.Equal(t, "true", body.Args["allow_pending_zone"])
+	assert.Equal(t, "true", body.Args["allow_live_records"])
+}
+
+// --allow-live-records belongs to redirect-apply alone.
+func TestRedirectApply_AllowLiveRecordsIsOnlyOnRedirectApply(t *testing.T) {
+	cloudflare := findSubcommand(NewProvidersCommand(&config.Config{APIEndpoint: "https://api.test.dev"}), "cloudflare")
+	for _, sub := range cloudflare.Commands() {
+		assert.Equal(t, sub.Name() == "redirect-apply", sub.Flags().Lookup("allow-live-records") != nil,
+			"--allow-live-records on cloudflare %s", sub.Name())
+	}
 }
 
 func TestRedirectApply_RequiresADestinationBeforeCallingTheAPI(t *testing.T) {

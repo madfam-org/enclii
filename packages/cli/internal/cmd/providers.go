@@ -159,6 +159,7 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var preservePath bool
 	var preserveQuery bool
 	var includeSubdomains bool
+	var allowLiveRecords bool
 	cmd := &cobra.Command{
 		Use:   action + " [target]",
 		Short: short,
@@ -220,6 +221,9 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 				extra["preserve_path"] = fmt.Sprintf("%t", preservePath)
 				extra["preserve_query"] = fmt.Sprintf("%t", preserveQuery)
 				extra["include_subdomains"] = fmt.Sprintf("%t", includeSubdomains)
+				if allowLiveRecords {
+					extra["allow_live_records"] = "true"
+				}
 			}
 			if provider == "resend" && action == "send-test-apply" {
 				to, err := validateSendTestRecipient(recipient)
@@ -261,7 +265,9 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 		cmd.Flags().BoolVar(&preservePath, "preserve-path", true, "Append the request path to the destination")
 		cmd.Flags().BoolVar(&preserveQuery, "preserve-query", true, "Carry the request query string onto the destination")
 		cmd.Flags().BoolVar(&includeSubdomains, "include-subdomains", false, "Also redirect every name under the host (www and the rest)")
-		cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite the Redirect Rule that already answers for this host")
+		cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite the Redirect Rule this operation wrote for this host (never a rule in another form)")
+		cmd.Flags().BoolVar(&allowLiveRecords, "allow-live-records", false,
+			"Allow a rule that captures DNS records which are not placeholders (names that may serve something today)")
 	}
 	if provider == "cloudflare" && action == "tunnels-apply" {
 		cmd.Long = tunnelsApplyLong
@@ -340,17 +346,27 @@ Examples:
 const redirectApplyLong = `Create or replace the Redirect Rule that answers for one host.
 
 The target is the host that should redirect. The rule answers at the edge, so
-the host must keep a proxied DNS record; no origin is contacted.
+the host must keep a proxied DNS record; no origin is contacted. Needs the
+platform operator rank, for the dry run too.
 
 The dry run (the default) reads the zone once and prints the plan: every
 Redirect Rule already in the zone, where the new rule would land in that
-ordered list, and any Page Rule that already forwards the host. The apply
-executes that same plan.
+ordered list, any Page Rule that already forwards the host, and the DNS
+records the rule would capture. The apply executes that same plan.
 
+  - A hostname an Enclii service declares (the host, or with
+    --include-subdomains any name under it) is refused. No flag overrides it.
+  - A captured A, AAAA or CNAME record that is not a placeholder (an A/AAAA
+    in a documentation range or the discard prefix) is refused unless
+    --allow-live-records is given.
+  - The destination must be https, with a hostname (no port, no IP address)
+    in a zone the platform manages.
   - The same redirect already in place is a noop, whether it is a Redirect Rule
     or a Page Rule: a second rule is never stacked on the first.
   - A different Redirect Rule for the same host is refused unless --replace is
-    given, and the refusal names what would be overwritten.
+    given, and the refusal names what would be overwritten. --replace only
+    overwrites a rule in one of the two forms this operation writes; any other
+    rule that names the host is refused.
   - A Page Rule that forwards the host somewhere else blocks the plan. Redirect
     Rules are evaluated first, so a new one would take the host over.
 

@@ -305,7 +305,8 @@ enclii providers cloudflare redirects example.com --json
 
 `redirect-apply` creates or replaces the Redirect Rule for one host. It is a dry
 run until `--apply --reason` is given, and the apply executes the plan the dry
-run printed.
+run printed. It needs the platform operator rank, for the dry run too; the
+`redirects` read keeps the admin role guard of its neighbours.
 
 ```bash
 enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com
@@ -316,23 +317,41 @@ curl -sSI "https://old.example.com/some/path?x=1" | grep -i '^HTTP/\|^location'
 `--include-subdomains` extends the match to every name under the host, which is
 the form an alias domain needs. `--status` is `301` (default) or `302`.
 `--preserve-path` and `--preserve-query` default to on. `--allow-pending-zone`
-stores the rule in a zone that is not delegated yet.
+stores the rule in a zone that is not delegated yet. `--replace` overwrites the
+rule this operation wrote for the host. `--allow-live-records` permits a rule
+that captures DNS records which are not placeholders.
+
+The plan names what the rule would capture: the hostnames Enclii services
+declare under its match (`declaredHostnames`) and the zone's A, AAAA and CNAME
+records it matches (`capturedRecords`, each marked `placeholder` or not). A
+placeholder is an A or AAAA record in a documentation range (`192.0.2.0/24`,
+`198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`) or the discard prefix
+`100::/64`. The destination must be `https`, name a hostname (no port, no IP
+address), and sit in a zone the provider credential can see.
 
 | Status | Meaning |
 |---|---|
 | `noop` | the same redirect already exists; `served_by` says whether a Redirect Rule or a Page Rule answers |
 | `ready_to_apply` | the plan is a `create` (appended at the listed `position`) or, with `--replace`, an `update` in place |
-| `409 replace_required` | a different Redirect Rule already answers for the host; `--replace` overwrites it |
+| `409 declared_service_hostname` | the host, a declared wildcard over it, or with `--include-subdomains` a name under it, is a hostname an Enclii service declares; no flag overrides this |
+| `409 live_records_captured` | the rule would capture an A, AAAA or CNAME record that is not a placeholder; `--allow-live-records` permits it |
+| `409 destination_not_allowed` | the destination is not `https`, carries a port, is an IP address, or is in no zone the credential can see |
+| `409 replace_required` | a different Redirect Rule in one of the two forms this operation writes already answers for the host; `--replace` overwrites it |
+| `409 rule_not_managed_by_enclii` | one other rule names the host but is not in a form this operation writes (several hosts, a path condition, a hand-written subdomain match); `--replace` does not apply, change it by hand |
 | `409 ambiguous_existing_rules` | several rules name the host; reduce them to one by hand |
 | `409 shadowed_by_existing_rule` | an earlier rule for a parent domain's subdomains already matches the host, so an appended rule would never answer |
-| `409 blocked_by_page_rule` | a Page Rule forwards the host somewhere else, and a Redirect Rule would take it over |
+| `409 blocked_by_page_rule` | a Page Rule forwards the host somewhere else, or carries the query string when `--preserve-query=false` was asked, and a Redirect Rule would take it over |
+| `409 redirect_ruleset_exists` | the zone was read as having no Redirect Rules, but the provider refused to create the ruleset because one exists now; nothing was written, read again |
 | `400 invalid_request` | an argument was refused: not a hostname, a destination with a query string, a redirect that would loop |
 | `424 blocked_by_dns_authority` | the zone is not active or not visible to the token |
-| `424` / `502 provider_read_failed` | the zone's rules could not be read, so nothing was planned |
+| `424` / `502 provider_read_failed` | the zone's rules, Page Rules or DNS records, or the destination's zone, could not be read, so nothing was planned |
+| `503 declared_hostnames_unreadable` | the hostnames Enclii services declare could not be read, so nothing was planned |
 
 The operation writes Redirect Rules only; Page Rules are read and never changed.
-The host must keep a proxied DNS record, since a rule only answers a request
-that reaches the edge. Procedure and preconditions:
+A zone's first Redirect Rule is written by creating the zone's redirect ruleset,
+which the provider refuses when one exists; the list is never replaced. The host
+must keep a proxied DNS record, since a rule only answers a request that reaches
+the edge. Procedure and preconditions:
 [Domain and email DNS onboarding](/runbooks/DOMAIN_AND_EMAIL_DNS_ONBOARDING).
 
 ## Cloudflare credential readiness
