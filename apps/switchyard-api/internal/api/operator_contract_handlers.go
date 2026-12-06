@@ -148,6 +148,11 @@ func (h *Handler) handleOperatorOperation(c *gin.Context, prefix, domain, action
 		h.writeOperatorResult(c, status, resp)
 		return
 	}
+	if prefix == "ops" && domain == "secrets" && action == "provision-cloudflare-analytics" {
+		resp, status := h.handleOpsSecretsProvisionCloudflareAnalytics(c.Request.Context(), req, opsActorFromContext(c))
+		h.writeOperatorResult(c, status, resp)
+		return
+	}
 	if prefix == "ops" && domain == "addons" && action == "hibernate" {
 		resp, status := h.handleOpsAddonsHibernate(c.Request.Context(), req, opsActorFromContext(c))
 		h.writeOperatorResult(c, status, resp)

@@ -313,6 +313,34 @@ targets:
     generate:
       disabled: true
 
+  # Read-only Cloudflare analytics token (RFC 0049 D5, accepted 2026-11-04;
+  # built 2026-12-05). The one credential that lets Enclii read R2 operations
+  # by call type: `enclii providers cloudflare r2 <bucket>` answered
+  # adapter_unconfigured until it existed.
+  #
+  # NO HUMAN HOLDS IT. `enclii ops secrets provision-cloudflare-analytics`
+  # mints an account-owned token that holds only "Account Analytics Read" on
+  # the platform account, proves it can read, and merges the two properties
+  # into this path; dry run, plan hash, audit, idempotent
+  # (apps/switchyard-api/internal/api/operator_secrets_cloudflare_analytics.go).
+  # The token can change nothing at Cloudflare. This entry is the routing
+  # contract (path and key names) that the operation and the reader share. A
+  # hand submit is break-glass only and needs a token minted outside Enclii.
+  # No ExternalSecret: Switchyard reads the token from Vault at request time,
+  # the way it reads a tenant's Porkbun pair, so nothing is projected into a
+  # namespace and no restart is needed. Same Vault path as the other enclii
+  # targets (the write is a merge), so the writer policy needs no new path.
+  enclii/cloudflare-analytics-read:
+    label: Cloudflare analytics (read-only token for R2 usage reads)
+    description: Token id and value of an account-owned Cloudflare API token that holds only Account Analytics Read on the platform account. Provisioned server-side by `enclii ops secrets provision-cloudflare-analytics` (minted, probed and stored by Switchyard, never generated here and never seen by a human); do not submit by hand except as break-glass. Read by `enclii providers cloudflare r2` from Vault at request time; projected nowhere.
+    vault_path: secret/enclii
+    namespace: enclii
+    keys:
+      - cloudflare_analytics_read_token_id
+      - cloudflare_analytics_read_token
+    generate:
+      disabled: true
+
   enclii/internal-api-key:
     label: Enclii internal API key
     description: Switchyard ↔ Roundhouse internal auth

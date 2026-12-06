@@ -27,7 +27,8 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 // During the additive inventory rollout, existing operator routes retain
 // their original admin role guard. Inventory is new and requires platform rank
 // immediately, as do jobs suspend, apps bind-target/tracking, pods restart
-// and addons hibernate/backup-credential/cpu-request: a tenant admin must not reach another tenant's workloads, and the
+// and addons hibernate/backup-credential/cpu-request, and secrets
+// provision-cloudflare-analytics (it mints a provider credential): a tenant admin must not reach another tenant's workloads, and the
 // admin role guard cannot tell a tenant admin from a platform operator. Both
 // this guard and adapter dispatch use the same domain param; an operation name
 // in the body cannot select or authorize another adapter.
@@ -44,6 +45,7 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 				c.Param("action") == "sync" || c.Param("action") == "sync-sweep" || c.Param("action") == "retire" || c.Param("action") == "rollback")) ||
 			(c.Param("domain") == "pods" && c.Param("action") == "restart") ||
 			(c.Param("domain") == "addons" && (c.Param("action") == "hibernate" || c.Param("action") == "backup-credential" || c.Param("action") == "cpu-request")) ||
+			(c.Param("domain") == "secrets" && c.Param("action") == "provision-cloudflare-analytics") ||
 			(c.Param("domain") == "storage" && c.Param("action") == "prune-detached") {
 			platformOperator(c)
 			return
@@ -51,7 +53,16 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 		legacyAdmin(c)
 	}, h.HandleOpsOperation)
 
-	providers := protected.Group("/providers", legacyAdmin)
-	providers.GET("/capabilities", h.GetProviderCapabilities)
-	providers.POST("/:provider/:action", h.HandleProviderOperation)
+	// Provider routes keep the admin role guard, except the R2 usage read: it
+	// answers for the platform's whole Cloudflare account, any bucket, so it
+	// requires platform rank like the operations above.
+	providers := protected.Group("/providers")
+	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)
+	providers.POST("/:provider/:action", func(c *gin.Context) {
+		if c.Param("provider") == "cloudflare" && c.Param("action") == "r2" {
+			platformOperator(c)
+			return
+		}
+		legacyAdmin(c)
+	}, h.HandleProviderOperation)
 }

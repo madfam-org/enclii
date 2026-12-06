@@ -33,10 +33,12 @@ encouraging direct `kubectl`.
 | `enclii ops pods restart` | Audited rollout restart of a Deployment, StatefulSet or DaemonSet, or recreation of one controller-owned pod; in project namespaces, of one CloudNativePG instance pod ([below](#ops-pods-restart)) |
 | `enclii ops jobs list|trigger|suspend` | CronJob inspection, audited triggers and durable service-job holds; independent verified-target Jobs use the [closed API request](../../runbooks/ENCLII_VERIFIED_TARGET_JOBS.md) |
 | `enclii ops storage volumes|pvc|longhorn|repair-plan|settings-apply|prune-detached|storageclass-apply|r2-audit` | PVC/PV/Longhorn inspection, repair planning, CPU settings (O-5), orphan prune (O-4), StorageClass reconcile, R2 credential audit (incomplete, shared, or mismatched buckets) |
+| `enclii ops storage backup-target` | Read-only: Longhorn's backup settings (the poll interval among them), the backup volumes held in the off-site store with their backup counts, and the recurring jobs ([below](#ops-storage-backup-target)) |
 | `enclii ops secrets external|vault|refresh|sync|sync-sweep|rotate|vault-backfill` | ExternalSecrets and Vault readiness workflows |
 | `enclii ops addons backup-credential` | Server-side provisioning of the addon backup bucket and its bucket-scoped R2 credential into Vault; no human holds it ([below](#ops-addons-backup-credential)) |
 | `enclii ops addons cpu-request` | Lower one existing managed-Postgres addon's CPU request to the 100m default, keeping its plan CPU as the limit; CNPG restarts the instance ([below](#ops-addons-cpu-request)) |
 | `enclii ops secrets provision-kalya-feed` | Server-side kalya standing-feed credential provisioning ([below](#ops-secrets-provision-kalya-feed)) |
+| `enclii ops secrets provision-cloudflare-analytics` | Server-side mint of the read-only Cloudflare analytics token that `providers cloudflare r2` reads with; no human holds it ([below](#ops-secrets-provision-cloudflare-analytics)) |
 | `enclii ops domains reconcile` | Declared-vs-live hostname reconcile for a service ([below](#ops-domains-reconcile)) |
 | `enclii secrets intake` | Chat-safe operator credential handoff into Vault ([secrets.md](./secrets.md#enclii-secrets-intake)) |
 | `enclii ops policy violations|exceptions|waiver-plan|cosign-enable` | Kyverno policy visibility, waivers, cosign namespace enforce (O-11) |
@@ -52,6 +54,7 @@ enclii ops secrets external example-externalsecret -n example --json
 enclii ops apps retire legacy-app -n argocd --apply --reason "retire reviewed legacy Argo application"
 enclii ops jobs list -n forgesight --json
 enclii ops jobs trigger forgesight-mexico-wave-seed -n forgesight --apply --reason "populate verified market data"
+enclii ops storage backup-target --json
 enclii ops storage settings-apply
 enclii ops storage settings-apply --apply --reason "GA O-5 Longhorn CPU"
 enclii ops storage prune-detached
@@ -621,6 +624,79 @@ to replace a live token.
 It also takes the shared contract flags listed under [Required Mutation Flags](#required-mutation-flags).
 
 `enclii secrets provision kalya-feed` is an alias for the same operation.
+
+## `ops secrets provision-cloudflare-analytics`
+
+Mints the read-only Cloudflare analytics token that
+[`enclii providers cloudflare r2`](providers.md#cloudflare-r2-usage) reads R2
+usage with, entirely server-side. Platform rank.
+
+```bash
+enclii ops secrets provision-cloudflare-analytics
+enclii ops secrets provision-cloudflare-analytics --apply --expect-plan <plan_hash> \
+  --idempotency-key <key> --reason "read R2 operations by call type"
+```
+
+The dry run prints the plan (mint, rotate or keep; the Vault path and keys) and
+a `plan_hash`, and writes nothing. The apply, bound to that hash:
+
+1. writes an audit row (it refuses to continue without one);
+2. mints an account-owned Cloudflare token that holds only `Account Analytics
+   Read` on the platform account. It can change nothing at Cloudflare;
+3. proves the new token can read the R2 analytics dataset. A token that cannot
+   is revoked and nothing is stored;
+4. merges the token id and value into the Vault path of the intake target
+   `enclii/cloudflare-analytics-read`. If the write fails the token is revoked;
+5. on `--rotate`, revokes the previous token once the new one is stored.
+
+Once it has started, the apply no longer follows the request: a caller that
+times out or disconnects after the mint does not leave a token that is neither
+stored nor revoked. Just before the Vault write it looks at the stored
+credential again, so when two applies of the same plan run on different
+replicas, the second revokes its own token and answers `409`.
+
+The token is never returned, logged or printed; the token id (its revocation
+handle) is. When Vault already holds the credential the plan is `keep` and an
+apply writes nothing. No ExternalSecret is involved: Switchyard reads the token
+from Vault on each read, so nothing is projected into a namespace and nothing
+restarts.
+
+If Cloudflare refuses the mint, the answer is `blocked` and names what the
+switchyard-api token lacks: `API Tokens Write` and `Account Analytics Read` (a
+token cannot grant a permission it does not itself hold).
+
+| Flag | Description |
+|------|-------------|
+| `--expect-plan` | `plan_hash` of the reviewed dry run; required with `--apply` |
+| `--rotate` | Mint a new token even though Vault holds one (pass it to the dry run and the apply) |
+
+## `ops storage backup-target`
+
+Read-only. Returns what Longhorn does against its off-site backup store:
+
+```bash
+enclii ops storage backup-target --json
+```
+
+| Field | What it holds |
+|-------|---------------|
+| `settings`, `poll_interval` | The backup settings as they are live, `backupstore-poll-interval` among them (seconds; Longhorn's default is 300; 0 disables polling). `backup-target-credential-secret` is the name of a Secret, never its content |
+| `backup_targets` | The `BackupTarget` resource: URL, poll interval, whether it is available, when it last synced |
+| `backup_volumes` | Every backup volume in the store: its number of backups, the data it stores (and the same in 2 MiB blocks), its last backup, and whether its volume is `attached`, `detached` or `absent` from the cluster |
+| `recurring_jobs` | Each job's task, cron, retention and groups, and how many attached volumes it selects today |
+| `estimate` | Listings per poll and per day computed from the above, and, per backup job, the listings one run's retention deletes make. Estimates from Longhorn v1.7.2's source, not readings: compare them with `providers cloudflare r2` |
+
+Why the estimate exists: an object store bills listings, and Longhorn lists in
+two places. Every poll it makes about `6 + L1 + L2 + 3N` listings for `N`
+backup volumes (attached or not) spread over `L1` and `L2` hashed directories.
+And every time `retain` deletes a backup, it lists the volume's whole block
+tree, one listing per directory, so a volume with tens of gigabytes stored
+costs tens of thousands of listings per deletion.
+
+The read lists custom resources in `longhorn-system` and changes nothing, in
+the cluster or in the store. If a resource cannot be read the status is
+`partial` and `data.unreadable` names it. Changing the poll interval is a
+GitOps change to the Longhorn Helm values, not an operation of this command.
 
 ## `ops secrets sync` and `refresh`
 

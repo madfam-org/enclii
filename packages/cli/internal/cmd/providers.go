@@ -40,7 +40,7 @@ once the server-side provider adapter supports the operation.`,
 		{name: "tunnels", short: "Inspect tunnel route inventory", readOnly: true},
 		{name: "tunnels-apply", short: "Reconcile junction tunnel routes to correct K8s backends", readOnly: false},
 		{name: "access", short: "Inspect or plan Access policy changes", readOnly: true},
-		{name: "r2", short: "Inspect or plan R2 bucket changes", readOnly: true},
+		{name: "r2", short: "Read R2 usage: operations by call type and class, hourly shape, storage", readOnly: true},
 		{name: "hostnames", short: "Inspect custom hostname verification", readOnly: true},
 		{name: "credentials", short: "Inspect Cloudflare provider credential readiness", readOnly: true},
 	}))
@@ -105,6 +105,10 @@ func newProviderCommand(cfg *config.Config, provider, short string, actions []pr
 		Short: short,
 	}
 	for _, action := range actions {
+		if provider == "cloudflare" && action.name == "r2" {
+			cmd.AddCommand(newProviderCloudflareR2Command(cfg))
+			continue
+		}
 		if action.readOnly {
 			cmd.AddCommand(newProviderReadCommand(cfg, provider, action.name, action.short))
 		} else {
