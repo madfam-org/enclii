@@ -28,8 +28,8 @@ func scopeHolderItem(id, clientID, name, audience string, scopes ...string) map[
 
 // runScopeHolders runs `secrets provision oidc scope-holders` against a fake
 // Janua admin API with the internal API key set in the environment, and
-// returns stdout, the command error and every request the fake received.
-func runScopeHolders(t *testing.T, clients []map[string]interface{}, args ...string) (string, error, []string) {
+// returns stdout, every request the fake received and the command error.
+func runScopeHolders(t *testing.T, clients []map[string]interface{}, args ...string) (string, []string, error) {
 	t.Helper()
 	var mu sync.Mutex
 	var requests []string
@@ -74,7 +74,7 @@ func runScopeHolders(t *testing.T, clients []map[string]interface{}, args ...str
 	err := root.Execute()
 	mu.Lock()
 	defer mu.Unlock()
-	return out.String(), err, append([]string(nil), requests...)
+	return out.String(), append([]string(nil), requests...), err
 }
 
 func requireAdminGETsOnly(t *testing.T, requests []string) {
@@ -90,7 +90,7 @@ func requireAdminGETsOnly(t *testing.T, requests []string) {
 
 func TestScopeHoldersCommandCleanAuditExitsZero(t *testing.T) {
 	other := scopeHolderItem("00000000-0000-4000-8000-000000000001", "jnc_other_client", "Other client", "other-api", "other:read")
-	out, err, requests := runScopeHolders(t, []map[string]interface{}{other}, "--scope", "nauta-plinth-alerts:publish", "--json")
+	out, requests, err := runScopeHolders(t, []map[string]interface{}{other}, "--scope", "nauta-plinth-alerts:publish", "--json")
 	require.NoError(t, err)
 	require.Equal(t, exitcodes.Success, exitcodes.FromError(err))
 	var report map[string]interface{}
@@ -109,7 +109,7 @@ func TestScopeHoldersCommandCleanAuditExitsZero(t *testing.T) {
 
 func TestScopeHoldersCommandDeclaredHolderExitsZero(t *testing.T) {
 	declared := scopeHolderItem("00000000-0000-4000-8000-000000000002", "jnc_karafiel_panal", "Karafiel → Nauta Panal (publisher)", "nauta-api", "nauta-plinth-alerts:publish")
-	out, err, requests := runScopeHolders(t, []map[string]interface{}{declared}, "--scope", "nauta-plinth-alerts:publish")
+	out, requests, err := runScopeHolders(t, []map[string]interface{}{declared}, "--scope", "nauta-plinth-alerts:publish")
 	require.NoError(t, err)
 	require.Contains(t, out, "holder declared=true platform=karafiel-nauta-panal")
 	require.Contains(t, out, "scope=nauta-plinth-alerts:publish listed=1 holders=1 declared=1 undeclared=0\n")
@@ -118,7 +118,7 @@ func TestScopeHoldersCommandDeclaredHolderExitsZero(t *testing.T) {
 
 func TestScopeHoldersCommandUndeclaredHolderExitsTwo(t *testing.T) {
 	stray := scopeHolderItem("00000000-0000-4000-8000-000000000003", "jnc_stray_publisher", "Stray publisher", "nauta-api", "nauta-plinth-alerts:publish")
-	out, err, requests := runScopeHolders(t, []map[string]interface{}{stray}, "--scope", "nauta-plinth-alerts:publish")
+	out, requests, err := runScopeHolders(t, []map[string]interface{}{stray}, "--scope", "nauta-plinth-alerts:publish")
 	require.Error(t, err)
 	require.Equal(t, exitcodes.ReviewRequired, exitcodes.FromError(err))
 	require.Contains(t, out, `holder declared=false platform=- id=00000000-0000-4000-8000-000000000003 client_id=jnc_stray_publisher name="Stray publisher" audience=nauta-api organization_id=`+scopeHoldersOrg)
@@ -128,7 +128,7 @@ func TestScopeHoldersCommandUndeclaredHolderExitsTwo(t *testing.T) {
 }
 
 func TestScopeHoldersCommandErrorsExitOneWithNoOutput(t *testing.T) {
-	out, err, _ := runScopeHolders(t, nil, "--scope", "nauta-plinth-alerts:publish")
+	out, _, err := runScopeHolders(t, nil, "--scope", "nauta-plinth-alerts:publish")
 	require.ErrorContains(t, err, "listed=0")
 	require.Equal(t, 1, exitcodes.FromError(err))
 	require.Empty(t, out)
@@ -152,7 +152,7 @@ func TestScopeHoldersCommandRefusesBadScopeAndMutatingFlagsLocally(t *testing.T)
 		{"--scope", "nauta-plinth-alerts:publish", "--keychain"},
 		{"--scope", "nauta-plinth-alerts:publish", "--grace-hours", "0"},
 	} {
-		out, err, requests := runScopeHolders(t, nil, args...)
+		out, requests, err := runScopeHolders(t, nil, args...)
 		require.Error(t, err, "%v accepted", args)
 		require.Equal(t, 1, exitcodes.FromError(err))
 		require.Empty(t, out)
