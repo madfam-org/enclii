@@ -130,7 +130,7 @@ func TestRedirectDesiredRuleShapes(t *testing.T) {
 
 func TestPlanRedirectCreatesOnAnEmptyZone(t *testing.T) {
 	intent := mustRedirectIntent(t, map[string]string{"target": "old.example.com", "to": "https://new.example.com"})
-	plan := planCloudflareRedirect(intent, nil, nil)
+	plan := planCloudflareRedirectRules(intent, nil, nil)
 	if plan.Mutation != "create" || plan.Position != 1 || len(plan.Warnings) != 0 {
 		t.Fatalf("plan = %+v, want a create at position 1 with nothing to warn about", plan)
 	}
@@ -144,7 +144,7 @@ func TestPlanRedirectIsIdempotent(t *testing.T) {
 	live := liveRule(t, "r1", 1, args)
 	live.Expression = "(http.host  eq \"old.example.com\")\n"
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{live}, nil)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{live}, nil)
 	if plan.Mutation != "noop" || plan.ServedBy != "redirect_rule" || plan.Match == nil || plan.Match.ID != "r1" {
 		t.Fatalf("plan = %+v, want a noop served by rule r1", plan)
 	}
@@ -157,7 +157,7 @@ func TestPlanRedirectNeverOverwritesWithoutReplace(t *testing.T) {
 	live := liveRule(t, "r1", 3, map[string]string{"target": "old.example.com", "to": "https://first.example.com"})
 	args := map[string]string{"target": "old.example.com", "to": "https://second.example.com"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{live}, nil)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{live}, nil)
 	if plan.Mutation != "refuse" || plan.Refusal != "replace_required" {
 		t.Fatalf("plan = %+v, want a replace_required refusal", plan)
 	}
@@ -166,7 +166,7 @@ func TestPlanRedirectNeverOverwritesWithoutReplace(t *testing.T) {
 	}
 
 	args["replace"] = "true"
-	plan = planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{live}, nil)
+	plan = planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{live}, nil)
 	if plan.Mutation != "update" || plan.Desired.ID != "r1" || plan.Position != 3 {
 		t.Fatalf("plan = %+v, want an in-place update of r1 at its own position 3", plan)
 	}
@@ -175,22 +175,23 @@ func TestPlanRedirectNeverOverwritesWithoutReplace(t *testing.T) {
 	}
 }
 
-// TestPlanRedirectTreatsAHandMadeRuleAsAClaimant: a rule made in the dashboard
-// for the apex only does not have this operation's whole-zone expression, but
-// it does answer for the host. Adding a second rule beside it would leave two
-// rules for one host, so the plan refuses, and with replace widens that rule.
+// TestPlanRedirectTreatsAHandMadeRuleAsAClaimant: a rule for the apex only
+// does not have this operation's whole-zone expression, but it does answer for
+// the host. Adding a second rule beside it would leave two rules for one host,
+// so the plan refuses. Its expression is the other form this operation writes,
+// so with replace it is widened in place.
 func TestPlanRedirectTreatsAHandMadeRuleAsAClaimant(t *testing.T) {
 	handMade := liveRule(t, "hand", 1, map[string]string{"target": "alias.example", "to": "https://canonical.example"})
 	handMade.Description = "made by hand"
 	args := map[string]string{"target": "alias.example", "to": "https://canonical.example", "include_subdomains": "true"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{handMade}, nil)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{handMade}, nil)
 	if plan.Mutation != "refuse" || plan.Refusal != "replace_required" || plan.Match == nil || plan.Match.ID != "hand" {
 		t.Fatalf("plan = %+v, want a refusal that points at the hand-made rule", plan)
 	}
 
 	args["replace"] = "true"
-	plan = planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{handMade}, nil)
+	plan = planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{handMade}, nil)
 	if plan.Mutation != "update" || plan.Desired.ID != "hand" || !strings.Contains(plan.Desired.Expression, "ends_with") {
 		t.Fatalf("plan = %+v, want the hand-made rule widened in place", plan)
 	}
@@ -202,7 +203,7 @@ func TestPlanRedirectWillNotChooseBetweenSeveralClaimants(t *testing.T) {
 	second.Expression = `(ends_with(http.host, ".alias.example"))`
 	args := map[string]string{"target": "alias.example", "to": "https://canonical.example", "include_subdomains": "true", "replace": "true"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{first, second}, nil)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{first, second}, nil)
 	if plan.Mutation != "refuse" || plan.Refusal != "ambiguous_existing_rules" || len(plan.Claimants) != 2 {
 		t.Fatalf("plan = %+v, want an ambiguous_existing_rules refusal naming both, even with replace", plan)
 	}
@@ -212,7 +213,7 @@ func TestPlanRedirectAppendsBehindUnrelatedRules(t *testing.T) {
 	other := liveRule(t, "x", 1, map[string]string{"target": "unrelated.example.com", "to": "https://elsewhere.example"})
 	args := map[string]string{"target": "old.example.com", "to": "https://new.example.com"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{other}, nil)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{other}, nil)
 	if plan.Mutation != "create" || plan.Position != 2 {
 		t.Fatalf("plan = %+v, want a create at position 2", plan)
 	}
@@ -230,14 +231,14 @@ func TestPlanRedirectRefusesARuleThatCouldNeverAnswer(t *testing.T) {
 	})
 	args := map[string]string{"target": "docs.old.example.com", "to": "https://docs.example.net"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{wholeZone}, nil)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{wholeZone}, nil)
 	if plan.Mutation != "refuse" || plan.Refusal != "shadowed_by_existing_rule" || plan.Match == nil || plan.Match.ID != "zone" {
 		t.Fatalf("plan = %+v, want a shadowed_by_existing_rule refusal pointing at the whole-zone rule", plan)
 	}
 
 	// A disabled rule answers nothing, so it shadows nothing.
 	wholeZone.Enabled = false
-	if plan = planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{wholeZone}, nil); plan.Mutation != "create" {
+	if plan = planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{wholeZone}, nil); plan.Mutation != "create" {
 		t.Fatalf("plan = %+v, want a create behind a disabled rule", plan)
 	}
 
@@ -245,7 +246,7 @@ func TestPlanRedirectRefusesARuleThatCouldNeverAnswer(t *testing.T) {
 	sibling := liveRule(t, "sib", 1, map[string]string{
 		"target": "other.com", "to": "https://canonical.example", "include_subdomains": "true",
 	})
-	if plan = planCloudflareRedirect(mustRedirectIntent(t, args), []cloudflare.RedirectRule{sibling}, nil); plan.Mutation != "create" {
+	if plan = planCloudflareRedirectRules(mustRedirectIntent(t, args), []cloudflare.RedirectRule{sibling}, nil); plan.Mutation != "create" {
 		t.Fatalf("plan = %+v, want a create next to an unrelated zone's rule", plan)
 	}
 }
@@ -262,7 +263,7 @@ func TestPlanRedirectDoesNotDuplicateAPageRule(t *testing.T) {
 	pageRules := []cloudflare.PageRuleForward{aliasPageRule("*alias.example/*", "https://canonical.example/$2", 301)}
 	args := map[string]string{"target": "alias.example", "to": "https://canonical.example", "include_subdomains": "true"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), nil, pageRules)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), nil, pageRules)
 	if plan.Mutation != "noop" || plan.ServedBy != "page_rule" || plan.PageRule == nil || plan.PageRule.ID != "pr1" {
 		t.Fatalf("plan = %+v, want a noop served by the Page Rule", plan)
 	}
@@ -270,7 +271,7 @@ func TestPlanRedirectDoesNotDuplicateAPageRule(t *testing.T) {
 	// A destination with a path prefix is the same job too.
 	pageRules = []cloudflare.PageRuleForward{aliasPageRule("*alias.example/*", "https://code.example/org/$2", 301)}
 	args["to"] = "https://code.example/org"
-	if plan = planCloudflareRedirect(mustRedirectIntent(t, args), nil, pageRules); plan.Mutation != "noop" {
+	if plan = planCloudflareRedirectRules(mustRedirectIntent(t, args), nil, pageRules); plan.Mutation != "noop" {
 		t.Fatalf("plan = %+v, want a noop for a Page Rule with a path prefix", plan)
 	}
 }
@@ -286,7 +287,7 @@ func TestPlanRedirectIsBlockedByAPageRuleThatGoesElsewhere(t *testing.T) {
 		"other status":      aliasPageRule("*alias.example/*", "https://canonical.example/$2", 302),
 		"drops the path":    aliasPageRule("alias.example/*", "https://canonical.example/", 301),
 	} {
-		plan := planCloudflareRedirect(mustRedirectIntent(t, args), nil, []cloudflare.PageRuleForward{pageRule})
+		plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), nil, []cloudflare.PageRuleForward{pageRule})
 		if plan.Mutation != "refuse" || plan.Refusal != "blocked_by_page_rule" || plan.PageRule == nil {
 			t.Errorf("%s: plan = %+v, want a blocked_by_page_rule refusal", name, plan)
 		}
@@ -302,7 +303,7 @@ func TestPlanRedirectIgnoresPageRulesThatDoNotServeTheHost(t *testing.T) {
 		"another host":   aliasPageRule("other.example/*", "https://somewhere-else.example/$2", 301),
 		"subdomain only": aliasPageRule("www.alias.example/*", "https://somewhere-else.example/$2", 301),
 	} {
-		plan := planCloudflareRedirect(mustRedirectIntent(t, args), nil, []cloudflare.PageRuleForward{pageRule})
+		plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), nil, []cloudflare.PageRuleForward{pageRule})
 		if plan.Mutation != "create" {
 			t.Errorf("%s: plan = %+v, want a create", name, plan)
 		}
@@ -316,7 +317,7 @@ func TestPlanRedirectFillsTheGapAPageRuleLeaves(t *testing.T) {
 	pageRules := []cloudflare.PageRuleForward{aliasPageRule("alias.example/*", "https://canonical.example/$1", 301)}
 	args := map[string]string{"target": "alias.example", "to": "https://canonical.example", "include_subdomains": "true"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), nil, pageRules)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), nil, pageRules)
 	if plan.Mutation != "create" || plan.PageRule == nil {
 		t.Fatalf("plan = %+v, want a create that still reports the Page Rule", plan)
 	}
@@ -332,7 +333,7 @@ func TestPlanRedirectSeesAPageRuleForOneNamedSubdomain(t *testing.T) {
 	pageRules := []cloudflare.PageRuleForward{aliasPageRule("www.alias.example/*", "https://somewhere-else.example/$1", 301)}
 	args := map[string]string{"target": "alias.example", "to": "https://canonical.example", "include_subdomains": "true"}
 
-	plan := planCloudflareRedirect(mustRedirectIntent(t, args), nil, pageRules)
+	plan := planCloudflareRedirectRules(mustRedirectIntent(t, args), nil, pageRules)
 	if plan.Mutation != "refuse" || plan.Refusal != "blocked_by_page_rule" {
 		t.Fatalf("plan = %+v, want a blocked_by_page_rule refusal", plan)
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -37,6 +38,8 @@ type cloudflareRedirectState struct {
 	steps   []operatorOperationStep
 	// pendingWarnings are set when the zone is not active yet.
 	pendingWarnings []string
+	// destinationWarnings are set when the destination's zone is not active.
+	destinationWarnings []string
 }
 
 // cloudflareRedirectLoad parses the request, reads the zone once and plans.
@@ -45,6 +48,10 @@ type cloudflareRedirectState struct {
 // different reading of the zone than the plan it is executing. When it cannot
 // produce a plan it returns the response to send instead, with its HTTP
 // status for the apply path.
+//
+// Every read the plan depends on fails closed: the service registry, the
+// destination's zone, the Redirect Rules, the Page Rules and the DNS records.
+// A list that could not be read is never planned from as if it were empty.
 func (h *Handler) cloudflareRedirectLoad(ctx context.Context, operation string, req operatorOperationRequest, dryRun bool) (*cloudflareRedirectState, *operatorOperationResponse, int) {
 	intent := cloudflareRedirectIntentFromRequest(req)
 	allowPending := cloudflareDNSApplyAllowPending(req)
@@ -56,18 +63,21 @@ func (h *Handler) cloudflareRedirectLoad(ctx context.Context, operation string, 
 		"preserve_path":      intent.PreservePath,
 		"preserve_query":     intent.PreserveQuery,
 		"replace":            intent.Replace,
+		"allow_live_records": intent.AllowLiveRecords,
 		"allow_pending_zone": allowPending,
 		"can_apply":          false,
 	}
-	authorize := operatorOperationStep{Name: "authorize", Status: "planned", Detail: "verify admin RBAC and audit reason on apply"}
+	authorize := operatorOperationStep{Name: "authorize", Status: "planned", Detail: "platform operator rank and an audit reason are required on apply"}
 	if !dryRun {
-		authorize = operatorOperationStep{Name: "authorize", Status: "completed", Detail: "reason supplied and caller passed endpoint authorization"}
+		authorize = operatorOperationStep{Name: "authorize", Status: "completed", Detail: "reason supplied and caller passed the platform operator guard"}
 	}
+	// There is no audit step: this operation writes no audit record of its
+	// own. The API's audit middleware records the request, its reason and its
+	// outcome after the response, as it does for every operator request.
 	steps := []operatorOperationStep{
 		authorize,
-		{Name: "load-state", Status: "planned", Detail: "resolve the zone and read its Redirect Rules and forwarding Page Rules"},
+		{Name: "load-state", Status: "planned", Detail: "resolve both zones, read the Redirect Rules, forwarding Page Rules and DNS records, and the hostnames Enclii services declare"},
 		{Name: "diff", Status: "planned", Detail: "decide noop, create, update or refuse from that one read"},
-		{Name: "audit", Status: "planned", Detail: "record operation_id and reason before mutation"},
 	}
 	fail := func(status, summary string, code int, warnings, next []string) (*cloudflareRedirectState, *operatorOperationResponse, int) {
 		return nil, &operatorOperationResponse{
@@ -91,11 +101,24 @@ func (h *Handler) cloudflareRedirectLoad(ctx context.Context, operation string, 
 		return fail("invalid_request", fmt.Sprintf("cloudflare.redirect-apply rejected the request: %s", intent.ParseError),
 			http.StatusBadRequest, []string{intent.ParseError}, []string{"correct the argument and re-run the dry-run"})
 	}
+	if intent.DestinationProblem != "" {
+		data["refusal"] = cloudflareRedirectRefusalDestination
+		return fail(cloudflareRedirectRefusalDestination, fmt.Sprintf("cloudflare.redirect-apply will not redirect to %s; nothing was changed", intent.To),
+			http.StatusConflict, []string{intent.DestinationProblem}, []string{
+				"redirect to an https URL whose hostname is in a zone this platform manages",
+			})
+	}
 
 	client := h.cloudflareDNSApplyClient()
 	if client == nil {
 		return fail("adapter_unconfigured", "cloudflare.redirect-apply cannot run until Cloudflare credentials are configured",
 			http.StatusServiceUnavailable, []string{"Cloudflare domain sync client is not configured"}, nil)
+	}
+
+	declared, err := h.cloudflareRedirectDeclaredHostnames(ctx, intent.Host, intent.IncludeSubdomains)
+	if err != nil {
+		return fail("declared_hostnames_unreadable", fmt.Sprintf("could not establish whether Enclii services declare %s or names under it, so nothing was planned", intent.Host),
+			http.StatusServiceUnavailable, []string{err.Error()}, []string{"retry when the API's database is reachable"})
 	}
 
 	zone, err := cloudflareDNSApplyFindZone(ctx, client, intent.Host, allowPending)
@@ -109,6 +132,27 @@ func (h *Handler) cloudflareRedirectLoad(ctx context.Context, operation string, 
 	data["zone_id"] = zone.ID
 	data["zone"] = zone.Name
 	data["zone_status"] = zone.Status
+
+	// The destination must be in a zone the credential can see: the platform
+	// only redirects to names it manages. Pending zones count, since an alias
+	// and its canonical domain may be staged together.
+	toHost := cloudflareRedirectDestinationHost(intent.To)
+	toZone, err := client.FindZoneForDomainIncludingPending(ctx, toHost)
+	if err != nil {
+		if errors.Is(err, cloudflare.ErrZoneNotFound) {
+			data["refusal"] = cloudflareRedirectRefusalDestination
+			return fail(cloudflareRedirectRefusalDestination, fmt.Sprintf("cloudflare.redirect-apply will not redirect to %s: no zone the platform manages holds %s; nothing was changed", intent.To, toHost),
+				http.StatusConflict, []string{err.Error()}, []string{
+					"redirect to a hostname in a zone this platform manages",
+				})
+		}
+		return fail("provider_read_failed", fmt.Sprintf("failed to resolve the zone of the destination %s, so nothing was planned", toHost),
+			cloudflareDNSApplyStatusForError(err), []string{err.Error()}, []string{
+				"check that the Cloudflare API token can list the account's zones",
+			})
+	}
+	data["destination_zone"] = toZone.Name
+	data["destination_zone_status"] = toZone.Status
 
 	ruleset, err := client.GetRedirectRuleset(ctx, zone.ID)
 	if err != nil {
@@ -127,19 +171,35 @@ func (h *Handler) cloudflareRedirectLoad(ctx context.Context, operation string, 
 				"check that the Cloudflare API token can read the zone's Page Rules",
 			})
 	}
+	// Likewise the DNS records: a plan that could not see them could redirect
+	// a name that serves something today.
+	records, err := client.ListDNSRecordsForZone(ctx, zone.ID)
+	if err != nil {
+		return fail("provider_read_failed", fmt.Sprintf("failed to read the DNS records of %s, so what the rule would capture is unknown", zone.Name),
+			cloudflareDNSApplyStatusForError(err), []string{err.Error()}, []string{
+				"check that the Cloudflare API token can read the zone's DNS records",
+			})
+	}
 	steps[1].Status = "completed"
 
 	var rules []cloudflare.RedirectRule
 	if ruleset != nil {
 		rules = ruleset.Rules
 	}
-	plan := planCloudflareRedirect(intent, rules, pageRules)
+	capture := cloudflareRedirectCapture{
+		DeclaredHostnames: declared,
+		Records:           cloudflareRedirectCapturedRecords(intent, records),
+	}
+	plan := planCloudflareRedirect(intent, rules, pageRules, capture)
 
 	data["mutation"] = plan.Mutation
 	data["rule"] = plan.Desired
 	data["existingRedirectRules"] = rules
 	data["existingRedirectRuleCount"] = len(rules)
 	data["forwardingPageRules"] = pageRules
+	data["declaredHostnames"] = capture.DeclaredHostnames
+	data["capturedRecords"] = capture.Records
+	data["liveRecordCount"] = len(capture.LiveRecords())
 	if plan.Position > 0 {
 		data["position"] = plan.Position
 	}
@@ -160,14 +220,22 @@ func (h *Handler) cloudflareRedirectLoad(ctx context.Context, operation string, 
 	}
 	data["can_apply"] = plan.Mutation == "create" || plan.Mutation == "update"
 
+	var destinationWarnings []string
+	if !strings.EqualFold(toZone.Status, "active") {
+		destinationWarnings = append(destinationWarnings, fmt.Sprintf(
+			"the destination's zone %s is %q, not active: the redirect points at a name that does not answer yet",
+			toZone.Name, toZone.Status))
+	}
+
 	return &cloudflareRedirectState{
-		intent:          intent,
-		zone:            zone,
-		ruleset:         ruleset,
-		plan:            plan,
-		data:            data,
-		steps:           steps,
-		pendingWarnings: cloudflareRedirectPendingWarnings(zone),
+		intent:              intent,
+		zone:                zone,
+		ruleset:             ruleset,
+		plan:                plan,
+		data:                data,
+		steps:               steps,
+		pendingWarnings:     cloudflareRedirectPendingWarnings(zone),
+		destinationWarnings: destinationWarnings,
 	}, nil, http.StatusOK
 }
 
@@ -182,6 +250,14 @@ func cloudflareRedirectPendingWarnings(zone *cloudflare.Zone) []string {
 		"zone %s is %q, not active: this rule is INERT until the registrar delegates to the zone's nameservers",
 		zone.Name, zone.Status,
 	)}
+}
+
+// warnings are the state's warnings in the order an operator should read them:
+// the zones first, then the plan.
+func (state *cloudflareRedirectState) warnings() []string {
+	warnings := append([]string{}, state.pendingWarnings...)
+	warnings = append(warnings, state.destinationWarnings...)
+	return append(warnings, state.plan.Warnings...)
 }
 
 func cloudflareRedirectVerifyNext(intent cloudflareRedirectIntent) []string {
@@ -202,6 +278,14 @@ func cloudflareRedirectNoopSummary(state *cloudflareRedirectState) string {
 
 func cloudflareRedirectRefusalSummary(state *cloudflareRedirectState) string {
 	switch state.plan.Refusal {
+	case cloudflareRedirectRefusalDeclaredHostname:
+		return fmt.Sprintf("the redirect would capture hostnames Enclii services declare (%s); nothing was changed",
+			strings.Join(state.plan.Capture.DeclaredHostnames, ", "))
+	case cloudflareRedirectRefusalLiveRecords:
+		return fmt.Sprintf("the redirect would capture %d DNS record(s) that are not placeholders; nothing was changed (allow_live_records permits it)",
+			len(state.plan.Capture.LiveRecords()))
+	case "rule_not_managed_by_enclii":
+		return fmt.Sprintf("a Redirect Rule this operation did not write names %s; nothing was changed", state.intent.Host)
 	case "replace_required":
 		return fmt.Sprintf("a different Redirect Rule already answers for %s; nothing was changed", state.intent.Host)
 	case "ambiguous_existing_rules":
@@ -219,7 +303,7 @@ func (h *Handler) handleProviderCloudflareRedirectApplyDryRun(ctx context.Contex
 		return *failure
 	}
 
-	warnings := append(append([]string{}, state.pendingWarnings...), state.plan.Warnings...)
+	warnings := state.warnings()
 	resp := operatorOperationResponse{
 		OperationID: newOperationID(),
 		Operation:   operation,
@@ -252,7 +336,7 @@ func (h *Handler) handleProviderCloudflareRedirectApply(ctx context.Context, ope
 		return *failure, code
 	}
 
-	warnings := append(append([]string{}, state.pendingWarnings...), state.plan.Warnings...)
+	warnings := state.warnings()
 	resp := operatorOperationResponse{
 		OperationID: newOperationID(),
 		Operation:   operation,
@@ -266,7 +350,6 @@ func (h *Handler) handleProviderCloudflareRedirectApply(ctx context.Context, ope
 	case "noop":
 		state.steps[2].Status = "completed"
 		state.steps[2].Detail = "the redirect already exists"
-		state.steps[3].Status = "completed"
 		resp.Status = "noop"
 		resp.Summary = cloudflareRedirectNoopSummary(state)
 		resp.Next = cloudflareRedirectVerifyNext(state.intent)
@@ -287,6 +370,15 @@ func (h *Handler) handleProviderCloudflareRedirectApply(ctx context.Context, ope
 		stored, err = client.UpdateRedirectRule(ctx, state.zone.ID, state.ruleset.ID, state.plan.Desired)
 	} else {
 		stored, err = client.CreateRedirectRule(ctx, state.zone.ID, state.ruleset, state.plan.Desired)
+	}
+	if errors.Is(err, cloudflare.ErrRedirectRulesetExists) {
+		resp.Status = "redirect_ruleset_exists"
+		resp.Summary = fmt.Sprintf("the zone %s was read as having no Redirect Rules, but the provider refused to create its redirect ruleset; nothing was changed", state.zone.Name)
+		resp.Warnings = append(resp.Warnings, err.Error())
+		resp.Next = []string{
+			fmt.Sprintf("read the zone's current rules with providers.cloudflare.redirects %s, then re-run the dry-run", state.intent.Host),
+		}
+		return resp, http.StatusConflict
 	}
 	if err != nil {
 		resp.Status = "provider_apply_failed"
@@ -310,7 +402,6 @@ func (h *Handler) handleProviderCloudflareRedirectApply(ctx context.Context, ope
 	}
 	state.steps[2].Status = "completed"
 	state.steps[2].Detail = fmt.Sprintf("%s Redirect Rule at position %d", state.plan.Mutation, stored.Position)
-	state.steps[3].Status = "completed"
 
 	resp.Status = "succeeded"
 	resp.Summary = fmt.Sprintf("%sd the Redirect Rule for %s through Enclii: %d to %s",

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,8 +17,11 @@ import (
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/services"
 )
 
-// fakeRedirectZone is a Cloudflare API for one zone: enough of it to resolve
-// the zone, read its Redirect Rules and Page Rules, and record every write.
+// fakeRedirectZone is a Cloudflare API for one source zone (alias.example)
+// and one destination zone (canonical.example): enough of it to resolve both,
+// read the source zone's Redirect Rules, Page Rules and DNS records, and record
+// every write. It also stands in for the registry of hostnames services
+// declare.
 type fakeRedirectZone struct {
 	t          *testing.T
 	zoneStatus string
@@ -25,8 +29,40 @@ type fakeRedirectZone struct {
 	ruleset        *cloudflare.RedirectRuleset
 	pageRulesJSON  string
 	pageRulesError bool
-	writes         []string
-	lastWriteBody  map[string]json.RawMessage
+	// records are the source zone's DNS records.
+	records  []cloudflare.DNSRecord
+	dnsError bool
+	// zoneListsBeforeFailure, when positive, is how many zone listings succeed
+	// before every later one fails.
+	zoneListsBeforeFailure int
+	zoneLists              int
+	// rulesetExists makes the phase ruleset create fail as the provider does
+	// when one already exists.
+	rulesetExists bool
+	// declared are the hostnames services declare; declaredError makes that
+	// registry unreadable.
+	declared      []string
+	declaredError bool
+	writes        []string
+	lastWriteBody map[string]json.RawMessage
+}
+
+// declaredUnder applies the registry's matching rule to f.declared: the host
+// itself, a wildcard over it, and with includeSubdomains every name under it.
+func (f *fakeRedirectZone) declaredUnder(_ context.Context, host string, includeSubdomains bool) ([]string, error) {
+	if f.declaredError {
+		return nil, errors.New("database unavailable")
+	}
+	names := []string{}
+	for _, name := range f.declared {
+		switch {
+		case name == host,
+			strings.HasPrefix(name, "*.") && strings.HasSuffix(host, name[1:]),
+			includeSubdomains && strings.HasSuffix(name, "."+host):
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 func (f *fakeRedirectZone) serve(w http.ResponseWriter, r *http.Request) {
@@ -41,9 +77,22 @@ func (f *fakeRedirectZone) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/zones":
-		zones := []cloudflare.Zone{{ID: "z1", Name: "alias.example", Status: f.zoneStatus}}
-		if r.URL.Query().Get("status") == "active" && f.zoneStatus != "active" {
-			zones = []cloudflare.Zone{}
+		f.zoneLists++
+		if f.zoneListsBeforeFailure > 0 && f.zoneLists > f.zoneListsBeforeFailure {
+			write(http.StatusInternalServerError, cloudflare.APIResponse[any]{
+				Errors: []cloudflare.APIError{{Code: 1000, Message: "internal error"}},
+			})
+			return
+		}
+		zones := []cloudflare.Zone{}
+		for _, zone := range []cloudflare.Zone{
+			{ID: "z1", Name: "alias.example", Status: f.zoneStatus},
+			{ID: "z2", Name: "canonical.example", Status: "active"},
+		} {
+			if r.URL.Query().Get("status") == "active" && zone.Status != "active" {
+				continue
+			}
+			zones = append(zones, zone)
 		}
 		write(http.StatusOK, cloudflare.APIResponse[[]cloudflare.Zone]{
 			Success: true, Result: zones,
@@ -69,14 +118,38 @@ func (f *fakeRedirectZone) serve(w http.ResponseWriter, r *http.Request) {
 			body = "[]"
 		}
 		_, _ = io.WriteString(w, `{"success":true,"errors":[],"messages":[],"result":`+body+`}`)
-	case r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodPatch:
+	case r.Method == http.MethodGet && r.URL.Path == "/zones/z1/dns_records":
+		if f.dnsError {
+			write(http.StatusForbidden, cloudflare.APIResponse[any]{
+				Errors: []cloudflare.APIError{{Code: 10000, Message: "Authentication error"}},
+			})
+			return
+		}
+		records := f.records
+		if records == nil {
+			records = []cloudflare.DNSRecord{}
+		}
+		write(http.StatusOK, cloudflare.APIResponse[[]cloudflare.DNSRecord]{
+			Success: true, Result: records,
+			ResultInfo: &cloudflare.ResultInfo{Page: 1, PerPage: 100, TotalPages: 1, Count: len(records), TotalCount: len(records)},
+		})
+	case r.Method == http.MethodPut:
+		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
+		f.t.Errorf("a PUT replaces a whole list and must never be sent: %s", r.URL.Path)
+		write(http.StatusNotImplemented, cloudflare.APIResponse[any]{})
+	case r.Method == http.MethodPost && r.URL.Path == "/zones/z1/rulesets" && f.rulesetExists:
+		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
+		write(http.StatusBadRequest, cloudflare.APIResponse[any]{
+			Errors: []cloudflare.APIError{{Code: 20217, Message: "a ruleset of this kind and phase already exists"}},
+		})
+	case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
 		raw, _ := io.ReadAll(r.Body)
 		f.lastWriteBody = map[string]json.RawMessage{}
 		_ = json.Unmarshal(raw, &f.lastWriteBody)
 
 		var rule cloudflare.RedirectRule
-		if r.Method == http.MethodPut {
+		if r.URL.Path == "/zones/z1/rulesets" {
 			var body struct {
 				Rules []cloudflare.RedirectRule `json:"rules"`
 			}
@@ -123,7 +196,10 @@ func newRedirectTestHandler(t *testing.T, fake *fakeRedirectZone) *Handler {
 	}
 	logger := logrus.New()
 	logger.SetOutput(io.Discard)
-	return &Handler{domainSyncService: services.NewDomainSyncService(client, nil, logger)}
+	return &Handler{
+		domainSyncService:             services.NewDomainSyncService(client, nil, logger),
+		redirectDeclaredHostnamesRead: fake.declaredUnder,
+	}
 }
 
 const redirectOp = "providers.cloudflare.redirect-apply"
@@ -156,10 +232,14 @@ func TestRedirectApplyExecutesThePlanTheDryRunShowed(t *testing.T) {
 	if resp.Status != "succeeded" || code != http.StatusAccepted {
 		t.Fatalf("apply = %s (%d): %s %v", resp.Status, code, resp.Summary, resp.Warnings)
 	}
-	// The zone had no entrypoint, so the one write creates it.
-	want := "PUT /zones/z1/rulesets/phases/http_request_dynamic_redirect/entrypoint"
+	// The zone had no redirect ruleset, so the one write creates it, by a
+	// create the provider refuses when one exists, never a PUT.
+	want := "POST /zones/z1/rulesets"
 	if len(fake.writes) != 1 || fake.writes[0] != want {
 		t.Fatalf("writes = %v, want exactly [%s]", fake.writes, want)
+	}
+	if string(fake.lastWriteBody["phase"]) != `"http_request_dynamic_redirect"` || string(fake.lastWriteBody["kind"]) != `"zone"` {
+		t.Fatalf("the create must name the zone's redirect phase, got %v", fake.lastWriteBody)
 	}
 	stored := resp.Data.(gin.H)["rule"].(*cloudflare.RedirectRule)
 	if stored.ID != "created" || !strings.Contains(stored.Expression, `ends_with(http.host, ".alias.example")`) {

@@ -27,7 +27,8 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 // During the additive inventory rollout, existing operator routes retain
 // their original admin role guard. Inventory is new and requires platform rank
 // immediately, as do jobs suspend, apps bind-target/tracking, pods restart
-// and addons hibernate/backup-credential/cpu-request: a tenant admin must not reach another tenant's workloads, and the
+// and addons hibernate/backup-credential/cpu-request, and providers
+// cloudflare redirect-apply: a tenant admin must not reach another tenant's workloads, and the
 // admin role guard cannot tell a tenant admin from a platform operator. Both
 // this guard and adapter dispatch use the same domain param; an operation name
 // in the body cannot select or authorize another adapter.
@@ -51,7 +52,16 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 		legacyAdmin(c)
 	}, h.HandleOpsOperation)
 
-	providers := protected.Group("/providers", legacyAdmin)
-	providers.GET("/capabilities", h.GetProviderCapabilities)
-	providers.POST("/:provider/:action", h.HandleProviderOperation)
+	// Provider operations keep the admin role guard, except an edge redirect:
+	// a rule that answers for any hostname in a shared zone reaches every
+	// tenant's traffic there, so it needs the platform rank, dry run included.
+	providers := protected.Group("/providers")
+	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)
+	providers.POST("/:provider/:action", func(c *gin.Context) {
+		if c.Param("provider") == "cloudflare" && c.Param("action") == "redirect-apply" {
+			platformOperator(c)
+			return
+		}
+		legacyAdmin(c)
+	}, h.HandleProviderOperation)
 }

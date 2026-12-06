@@ -41,11 +41,20 @@ type cloudflareRedirectIntent struct {
 	StatusCode    int
 	PreservePath  bool
 	PreserveQuery bool
-	// Replace permits overwriting an existing Redirect Rule for this host.
+	// Replace permits overwriting an existing Redirect Rule for this host,
+	// when that rule is in one of the two forms this operation writes.
 	Replace bool
+	// AllowLiveRecords permits a rule that captures DNS records which are not
+	// placeholders, that is, names that serve something today.
+	AllowLiveRecords bool
 	// ParseError is set when an argument was refused. The intent is then not
 	// safe to plan from.
 	ParseError string
+	// DestinationProblem is set when the destination is a well-formed URL
+	// that this operation still will not redirect to: not https, a port, or
+	// an IP literal. It is refused with a fixed reason code, not as a parse
+	// error.
+	DestinationProblem string
 }
 
 var cloudflareRedirectHostPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -76,6 +85,7 @@ func cloudflareRedirectIntentFromRequest(req operatorOperationRequest) cloudflar
 		{"preserve_path", &intent.PreservePath},
 		{"preserve_query", &intent.PreserveQuery},
 		{"replace", &intent.Replace},
+		{"allow_live_records", &intent.AllowLiveRecords},
 	} {
 		raw := strings.TrimSpace(req.Args[flag.name])
 		if raw == "" {
@@ -109,6 +119,7 @@ func cloudflareRedirectIntentFromRequest(req operatorOperationRequest) cloudflar
 		return intent
 	}
 	intent.To = to
+	intent.DestinationProblem = cloudflareRedirectDestinationProblem(to)
 
 	if intent.Host != "" {
 		toHost := cloudflareRedirectDestinationHost(to)
@@ -154,12 +165,27 @@ func cloudflareRedirectDestinationHost(to string) string {
 	return strings.ToLower(parsed.Hostname())
 }
 
+// cloudflareRedirectExpression is the match expression this operation writes
+// for host: the host alone, or the host and every name under it. These two
+// forms are the only expressions it ever stores, and so the only ones replace
+// may overwrite.
+func cloudflareRedirectExpression(host string, includeSubdomains bool) string {
+	if includeSubdomains {
+		return fmt.Sprintf(`(http.host eq "%s" or ends_with(http.host, ".%s"))`, host, host)
+	}
+	return fmt.Sprintf(`(http.host eq "%s")`, host)
+}
+
+// cloudflareRedirectIsManagedExpression reports whether expression is exactly
+// one of the two forms cloudflareRedirectExpression writes for host.
+func cloudflareRedirectIsManagedExpression(expression, host string) bool {
+	return cloudflareRedirectSameExpression(expression, cloudflareRedirectExpression(host, false)) ||
+		cloudflareRedirectSameExpression(expression, cloudflareRedirectExpression(host, true))
+}
+
 // cloudflareRedirectDesiredRule renders the intent as the rule to store.
 func cloudflareRedirectDesiredRule(intent cloudflareRedirectIntent) cloudflare.RedirectRule {
-	expression := fmt.Sprintf(`(http.host eq "%s")`, intent.Host)
-	if intent.IncludeSubdomains {
-		expression = fmt.Sprintf(`(http.host eq "%s" or ends_with(http.host, ".%s"))`, intent.Host, intent.Host)
-	}
+	expression := cloudflareRedirectExpression(intent.Host, intent.IncludeSubdomains)
 
 	target := cloudflare.RedirectTargetURL{Value: intent.To + "/"}
 	if intent.PreservePath {
@@ -188,7 +214,10 @@ type cloudflareRedirectPlan struct {
 	// Mutation is "noop", "create", "update" or "refuse".
 	Mutation string
 	// Refusal names why a "refuse" plan will not be applied:
-	// "replace_required", "ambiguous_existing_rules" or "blocked_by_page_rule".
+	// "declared_service_hostname", "replace_required",
+	// "rule_not_managed_by_enclii", "ambiguous_existing_rules",
+	// "shadowed_by_existing_rule", "blocked_by_page_rule" or
+	// "live_records_captured".
 	Refusal string
 	// ServedBy says what already answers on a noop: "redirect_rule" or
 	// "page_rule".
@@ -207,19 +236,29 @@ type cloudflareRedirectPlan struct {
 	PageRule *cloudflare.PageRuleForward
 	// Position is where the rule sits or would land, counted from 1.
 	Position int
+	// Capture is what the rule's match would take over: hostnames services
+	// declare and the zone's address records.
+	Capture  cloudflareRedirectCapture
 	Warnings []string
 }
 
-// planCloudflareRedirect decides what redirect-apply does, from the intent
-// and one read of the zone's Redirect Rules and forwarding Page Rules.
+// planCloudflareRedirect decides what redirect-apply does, from the intent,
+// one read of the zone's Redirect Rules and forwarding Page Rules, and what
+// the rule would capture.
 //
 // Rules, in order:
+//  0. A hostname an Enclii service declares under the match is refused
+//     outright (declared_service_hostname). No flag overrides it.
 //  1. A Redirect Rule with the same match expression is this redirect. Same
 //     behaviour is a noop. Different behaviour is an update only with replace;
 //     without it the plan is refused and names what would be overwritten.
 //  2. Any other Redirect Rule that names the host is a claimant. The plan
-//     refuses rather than add a second rule for one host; with replace and
-//     exactly one claimant it overwrites that rule in place.
+//     refuses rather than add a second rule for one host. With replace and
+//     exactly one claimant, it overwrites that rule in place only when the
+//     claimant's expression is the other form this operation writes for the
+//     host; any other claimant (several hosts, a path condition, a
+//     hand-written subdomain match) is refused as rule_not_managed_by_enclii,
+//     which replace does not override.
 //     A rule that matches the host through a parent domain's subdomain
 //     suffix shadows anything appended after it, so the plan refuses instead
 //     of storing a rule that could never answer.
@@ -228,7 +267,57 @@ type cloudflareRedirectPlan struct {
 //     something else blocks the plan, because the new rule would win over it.
 //  4. Otherwise the rule is appended. Appending never changes what an existing
 //     rule answers for, since earlier rules are evaluated first.
-func planCloudflareRedirect(intent cloudflareRedirectIntent, rules []cloudflare.RedirectRule, pageRules []cloudflare.PageRuleForward) cloudflareRedirectPlan {
+//  5. A create or update that captures an address record which is not a
+//     placeholder is refused (live_records_captured) unless the intent allows
+//     live records.
+func planCloudflareRedirect(intent cloudflareRedirectIntent, rules []cloudflare.RedirectRule, pageRules []cloudflare.PageRuleForward, capture cloudflareRedirectCapture) cloudflareRedirectPlan {
+	if len(capture.DeclaredHostnames) > 0 {
+		plan := cloudflareRedirectPlan{
+			Desired:  cloudflareRedirectDesiredRule(intent),
+			Mutation: "refuse",
+			Refusal:  cloudflareRedirectRefusalDeclaredHostname,
+			Capture:  capture,
+		}
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf(
+			"the rule would capture %s, which Enclii services declare. A redirect at the edge would take them off the air; move a service host by changing the service's domains, not with this operation. No flag overrides this refusal.",
+			strings.Join(capture.DeclaredHostnames, ", ")))
+		return plan
+	}
+
+	plan := planCloudflareRedirectRules(intent, rules, pageRules)
+	plan.Capture = capture
+
+	live := capture.LiveRecords()
+	if len(live) == 0 {
+		return plan
+	}
+	described := make([]string, 0, len(live))
+	for _, record := range live {
+		described = append(described, fmt.Sprintf("%s %s", record.Name, record.Type))
+	}
+	writes := plan.Mutation == "create" || plan.Mutation == "update"
+	switch {
+	case !writes && plan.Mutation != "noop":
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf(
+			"the rule would also capture %d DNS record(s) that are not placeholders (%s); an apply would need allow_live_records=\"true\"",
+			len(live), strings.Join(described, ", ")))
+	case writes && !intent.AllowLiveRecords:
+		plan.Mutation = "refuse"
+		plan.Refusal = cloudflareRedirectRefusalLiveRecords
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf(
+			"the rule would capture %d DNS record(s) that are not placeholders and may serve something today: %s. Every request for them would be redirected. Pass allow_live_records=\"true\" if that is intended.",
+			len(live), strings.Join(described, ", ")))
+	case writes:
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf(
+			"allow_live_records=true: the rule captures %d DNS record(s) that are not placeholders (%s); every request for them will be redirected",
+			len(live), strings.Join(described, ", ")))
+	}
+	return plan
+}
+
+// planCloudflareRedirectRules is steps 1 to 4 of planCloudflareRedirect: the
+// decision made from the zone's existing rules alone.
+func planCloudflareRedirectRules(intent cloudflareRedirectIntent, rules []cloudflare.RedirectRule, pageRules []cloudflare.PageRuleForward) cloudflareRedirectPlan {
 	desired := cloudflareRedirectDesiredRule(intent)
 	plan := cloudflareRedirectPlan{Desired: desired, Position: len(rules) + 1}
 
@@ -240,6 +329,14 @@ func planCloudflareRedirect(intent cloudflareRedirectIntent, rules []cloudflare.
 		match := rules[i]
 		plan.Match = &match
 		plan.Position = match.Position
+		for j, other := range rules {
+			if j != i && cloudflareRedirectRuleNamesHost(other, intent.Host) {
+				plan.Claimants = append(plan.Claimants, other)
+				plan.Warnings = append(plan.Warnings, fmt.Sprintf(
+					"the Redirect Rule at position %d also names %s: %s. Whichever matches first answers.",
+					other.Position, intent.Host, cloudflareRedirectDescribeRule(other)))
+			}
+		}
 		if cloudflareRedirectSameBehaviour(match, desired) {
 			plan.Mutation = "noop"
 			plan.ServedBy = "redirect_rule"
@@ -266,6 +363,14 @@ func planCloudflareRedirect(intent cloudflareRedirectIntent, rules []cloudflare.
 		match := plan.Claimants[0]
 		plan.Match = &match
 		plan.Position = match.Position
+		if !cloudflareRedirectIsManagedExpression(match.Expression, intent.Host) {
+			plan.Mutation = "refuse"
+			plan.Refusal = "rule_not_managed_by_enclii"
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf(
+				"the Redirect Rule at position %d names %s but is not a rule this operation writes for it: %s. Overwriting it would drop whatever else it matches (other hosts, other names, a path condition), so replace does not apply to it. Change it by hand, then re-run.",
+				match.Position, intent.Host, cloudflareRedirectDescribeRule(match)))
+			return plan
+		}
 		return cloudflareRedirectReplaceOrRefuse(plan, intent, match)
 	}
 
@@ -300,7 +405,7 @@ func planCloudflareRedirect(intent cloudflareRedirectIntent, rules []cloudflare.
 			plan.Refusal = "blocked_by_page_rule"
 			plan.PageRule = &pageRule
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf(
-				"Page Rule %q already forwards this host to %s (%d). A Redirect Rule is evaluated first and would take the host over. Change or remove the Page Rule by hand, then re-run.",
+				"Page Rule %q already forwards this host to %s (%d, query string carried). A Redirect Rule is evaluated first and would take the host over. Change or remove the Page Rule by hand, then re-run.",
 				pageRule.Pattern, pageRule.ForwardTo, pageRule.StatusCode))
 			return plan
 		}
@@ -333,6 +438,9 @@ func planCloudflareRedirect(intent cloudflareRedirectIntent, rules []cloudflare.
 	return plan
 }
 
+// cloudflareRedirectReplaceOrRefuse decides an existing rule in one of the
+// two forms this operation writes for the host: refused without replace,
+// updated in place with it.
 func cloudflareRedirectReplaceOrRefuse(plan cloudflareRedirectPlan, intent cloudflareRedirectIntent, match cloudflare.RedirectRule) cloudflareRedirectPlan {
 	current := cloudflareRedirectDescribeRule(match)
 	if !intent.Replace {
@@ -348,6 +456,13 @@ func cloudflareRedirectReplaceOrRefuse(plan cloudflareRedirectPlan, intent cloud
 	plan.Warnings = append(plan.Warnings, fmt.Sprintf(
 		"replace=true: the Redirect Rule at position %d (%s) will be OVERWRITTEN and its previous definition is not recoverable through Enclii",
 		match.Position, current))
+	if !cloudflareRedirectSameExpression(match.Expression, plan.Desired.Expression) {
+		change := "it will also match every name under " + intent.Host
+		if !intent.IncludeSubdomains {
+			change = "it will no longer match the names under " + intent.Host
+		}
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("replace=true changes what the rule matches: %s", change))
+	}
 	return plan
 }
 
@@ -457,9 +572,17 @@ var cloudflareRedirectPageRuleCapture = regexp.MustCompile(`\$[0-9]`)
 
 // cloudflareRedirectPageRuleSameJob reports whether a forwarding Page Rule
 // sends visitors where the intent would: same destination origin and path
-// prefix, same status, and the same choice about carrying the path over.
+// prefix, same status, and the same choices about carrying the path and the
+// query string over.
+//
+// A forwarding Page Rule carries the request's query string onto the
+// destination, so it does the same job only for an intent that preserves the
+// query too.
 func cloudflareRedirectPageRuleSameJob(pageRule cloudflare.PageRuleForward, intent cloudflareRedirectIntent) bool {
 	if pageRule.StatusCode != intent.StatusCode {
+		return false
+	}
+	if !intent.PreserveQuery {
 		return false
 	}
 	carriesPath := cloudflareRedirectPageRuleCapture.MatchString(pageRule.ForwardTo)
