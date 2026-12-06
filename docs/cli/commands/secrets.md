@@ -564,8 +564,13 @@ admin inventory (the same 20-page cap as the provisioner's discovery; running
 past it is an error, never a partial list), detail-reads every client whose
 `allowed_scopes` contains the scope exactly, and marks a holder `declared` only
 when an embedded registry platform declares the scope and matches the client by
-its pinned `client_id`, or (unpinned) by exact name with the same audience,
-organization, confidentiality and grant types.
+its pinned `client_id`, or (unpinned) by exact name, with the same audience,
+organization, confidentiality, grant types, exact scope set and redirect URIs.
+A platform declares one client: when more than one live client matches the same
+platform, none of them is declared and each carries a `reason`. The read must be
+provably complete: every inventory page must report the same `total` and the
+walk must visit exactly that many clients, or the command fails and says to run
+it again.
 
 ```text
 holder declared=true platform=karafiel-nauta-panal id=… client_id=jnc_… name="Karafiel → Nauta Panal (publisher)" audience=nauta-api organization_id=… grant_types=client_credentials confidential=true active=true
@@ -574,8 +579,9 @@ scope=nauta-plinth-alerts:publish listed=… holders=1 declared=1 undeclared=0
 
 `--json` prints `{"scope", "listed", "holders", "declared", "undeclared",
 "clients": [{"id", "client_id", "name", "audience", "organization_id",
-"grant_types", "is_confidential", "is_active", "declared", "platform"}]}`
-(`platform` only when declared). `listed` is the read proof: `listed=0` is an
+"grant_types", "is_confidential", "is_active", "declared", "platform",
+"reason"}]}` (`platform` only when declared, `reason` only when a duplicate
+match made a holder undeclared). `listed` is the read proof: `listed=0` is an
 error, because an empty inventory can never be a clean audit. Exit `0` when no
 holder is undeclared, `2` when any holder is undeclared, `1` on any error (an
 unreadable page, a non-200 status, malformed JSON, a credential-bearing

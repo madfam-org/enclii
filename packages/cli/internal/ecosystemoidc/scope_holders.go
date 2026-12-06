@@ -21,6 +21,7 @@ type ScopeHolder struct {
 	IsActive       bool     `json:"is_active"`
 	Declared       bool     `json:"declared"`
 	Platform       string   `json:"platform,omitempty"`
+	Reason         string   `json:"reason,omitempty"`
 }
 
 // ScopeHoldersReport answers "which Janua clients carry this scope, and does
@@ -75,7 +76,7 @@ func (c *JanuaClient) ScopeHolders(ctx context.Context, reg *Registry, scope str
 
 	listed := 0
 	var holding []remoteOAuthClient
-	err := reader.eachInventoryClient(ctx, func(item remoteOAuthClient) error {
+	walk, err := reader.eachInventoryClient(ctx, func(item remoteOAuthClient) error {
 		listed++
 		if slices.Contains(item.AllowedScopes, scope) {
 			holding = append(holding, item)
@@ -90,6 +91,12 @@ func (c *JanuaClient) ScopeHolders(ctx context.Context, reg *Registry, scope str
 	}
 	if listed == 0 {
 		return ScopeHoldersReport{}, fmt.Errorf("scope audit refused: Janua inventory listed=0; an empty inventory is never a clean audit")
+	}
+	// Prove the read was complete: every page reported the same total and the
+	// walk visited exactly that many clients. Janua pages by offset, so a
+	// client created or deleted between pages can shift a row past the walk.
+	if !walk.TotalPresent || walk.TotalChanged || listed != walk.Total {
+		return ScopeHoldersReport{}, fmt.Errorf("scope audit refused: Janua inventory read incomplete or changed during the read (listed=%d, reported total=%d); no partial result, run it again", listed, walk.Total)
 	}
 
 	report := ScopeHoldersReport{Scope: scope, Listed: listed, Clients: []ScopeHolder{}}
@@ -107,13 +114,27 @@ func (c *JanuaClient) ScopeHolders(ctx context.Context, reg *Registry, scope str
 			IsConfidential: actual.IsConfidential, IsActive: actual.IsActive,
 		}
 		holder.Platform = declaringPlatform(reg, scope, *actual)
-		holder.Declared = holder.Platform != ""
-		if holder.Declared {
+		report.Clients = append(report.Clients, holder)
+	}
+	// A registry platform declares ONE client. When more than one live client
+	// matches the same platform, none of them is counted as declared.
+	matches := map[string]int{}
+	for _, h := range report.Clients {
+		if h.Platform != "" {
+			matches[h.Platform]++
+		}
+	}
+	for i := range report.Clients {
+		if p := report.Clients[i].Platform; p != "" && matches[p] > 1 {
+			report.Clients[i].Platform = ""
+			report.Clients[i].Reason = fmt.Sprintf("more than one live client matches platform %s", p)
+		}
+		report.Clients[i].Declared = report.Clients[i].Platform != ""
+		if report.Clients[i].Declared {
 			report.Declared++
 		} else {
 			report.Undeclared++
 		}
-		report.Clients = append(report.Clients, holder)
 	}
 	report.Holders = len(report.Clients)
 	return report, nil
@@ -122,8 +143,9 @@ func (c *JanuaClient) ScopeHolders(ctx context.Context, reg *Registry, scope str
 // declaringPlatform returns the registry platform that declares scope and
 // describes this live client, or "". A pinned platform matches only by its
 // pinned client_id; an unpinned one only by exact name. Either way the
-// audience, organization, confidentiality and grant types must match too, so
-// a lookalike row is never counted as declared.
+// audience, organization, confidentiality, grant types, exact scope set and
+// redirect URIs must match too, so a lookalike row, or the right row holding
+// more than it declares, is never counted as declared.
 func declaringPlatform(reg *Registry, scope string, actual remoteOAuthClient) string {
 	for _, id := range reg.PlatformIDs() {
 		spec := reg.Platforms[id].JanuaClient
@@ -144,7 +166,8 @@ func declaringPlatform(reg *Registry, scope string, actual remoteOAuthClient) st
 			(actual.OrganizationID != nil && *actual.OrganizationID != spec.OrganizationID) {
 			continue
 		}
-		if actual.IsConfidential != spec.confidential() || !sameStrings(actual.GrantTypes, spec.GrantTypes) {
+		if actual.IsConfidential != spec.confidential() || !sameStrings(actual.GrantTypes, spec.GrantTypes) ||
+			!sameStrings(actual.AllowedScopes, spec.AllowedScopes) || !sameStrings(actual.RedirectURIs, spec.RedirectURIs) {
 			continue
 		}
 		return id
@@ -163,6 +186,9 @@ func FormatScopeHoldersHuman(r ScopeHoldersReport) string {
 		fmt.Fprintf(&b, "holder declared=%t platform=%s id=%s client_id=%s name=%q audience=%s organization_id=%s grant_types=%s confidential=%t active=%t\n",
 			h.Declared, platform, h.ID, h.ClientID, h.Name, optional(h.Audience), optional(h.OrganizationID),
 			strings.Join(h.GrantTypes, ","), h.IsConfidential, h.IsActive)
+		if h.Reason != "" {
+			fmt.Fprintf(&b, "  reason=%q\n", h.Reason)
+		}
 	}
 	fmt.Fprintf(&b, "scope=%s listed=%d holders=%d declared=%d undeclared=%d\n", r.Scope, r.Listed, r.Holders, r.Declared, r.Undeclared)
 	return b.String()

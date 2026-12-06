@@ -28,6 +28,8 @@ type scopeInventory struct {
 	clients  []remoteOAuthClient
 	total    int                                            // reported total; len(clients) when zero
 	endless  bool                                           // every page is full and the total never ends
+	noTotal  bool                                           // pages carry no total field
+	totalOn  map[int]int                                    // page number -> reported total, overriding total
 	status   map[int]int                                    // page number -> HTTP status
 	mutate   func(path string, wire map[string]interface{}) // edit an item or detail on the wire
 	mu       sync.Mutex
@@ -78,7 +80,14 @@ func (f *scopeInventory) serve() *JanuaClient {
 					items = append(items, wire(f.clients[i], r.URL.Path))
 				}
 			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"clients": items, "total": total})
+			if t, ok := f.totalOn[page]; ok {
+				total = t
+			}
+			body := map[string]interface{}{"clients": items, "total": total}
+			if f.noTotal {
+				delete(body, "total")
+			}
+			_ = json.NewEncoder(w).Encode(body)
 			return
 		}
 		for _, c := range f.clients {
@@ -332,3 +341,69 @@ func TestScopeHoldersNeedsManagedSessionAndValidScope(t *testing.T) {
 }
 
 func truePtr() *bool { v := true; return &v }
+
+// The right name holding more than the platform declares, or two live clients
+// matching one platform, is never counted as declared.
+func TestScopeHoldersDeclaredNeedsExactScopesAndOneMatch(t *testing.T) {
+	reg := auditRegistry(t)
+	name := reg.Platforms["karafiel-nauta-panal"].JanuaClient.Name
+
+	broader := panalHolder(0, name)
+	broader.AllowedScopes = []string{panalScope, "nauta-engagements:read"}
+	f := &scopeInventory{t: t, clients: []remoteOAuthClient{broader}}
+	report, err := f.serve().ScopeHolders(context.Background(), reg, panalScope)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Undeclared)
+	require.False(t, report.Clients[0].Declared)
+
+	withCallback := panalHolder(0, name)
+	withCallback.RedirectURIs = []string{"https://app.example.test/callback"}
+	f = &scopeInventory{t: t, clients: []remoteOAuthClient{withCallback}}
+	report, err = f.serve().ScopeHolders(context.Background(), reg, panalScope)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Undeclared)
+
+	twin := panalHolder(1, name)
+	f = &scopeInventory{t: t, clients: []remoteOAuthClient{panalHolder(0, name), twin}}
+	report, err = f.serve().ScopeHolders(context.Background(), reg, panalScope)
+	require.NoError(t, err)
+	require.Equal(t, 2, report.Holders)
+	require.Equal(t, 0, report.Declared)
+	require.Equal(t, 2, report.Undeclared)
+	for _, h := range report.Clients {
+		require.Empty(t, h.Platform)
+		require.Contains(t, h.Reason, "more than one live client matches platform karafiel-nauta-panal")
+	}
+	require.Contains(t, FormatScopeHoldersHuman(report), "reason=")
+	f.assertReadOnly()
+}
+
+// A read that cannot be proven complete is refused, never reported clean.
+func TestScopeHoldersRefusesAnUnprovenCompleteRead(t *testing.T) {
+	reg := auditRegistry(t)
+	many := func(n int) []remoteOAuthClient {
+		out := make([]remoteOAuthClient, 0, n)
+		for i := 0; i < n; i++ {
+			out = append(out, numberedClient(i))
+		}
+		return out
+	}
+	cases := map[string]*scopeInventory{
+		// No total: the walk stops after page 1 and cannot know it is partial.
+		"no total field": {t: t, clients: many(150), noTotal: true},
+		// The total moved between pages: a row may have shifted past the walk.
+		"total changed between pages": {t: t, clients: many(150), totalOn: map[int]int{2: 151}},
+		// The pages ended before the reported total was reached.
+		"fewer clients than the total": {t: t, clients: many(150), total: 160},
+	}
+	for name, f := range cases {
+		t.Run(name, func(t *testing.T) {
+			f.t = t
+			report, err := f.serve().ScopeHolders(context.Background(), reg, panalScope)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "no partial result")
+			require.Empty(t, report.Clients)
+			require.Zero(t, report.Listed)
+		})
+	}
+}
