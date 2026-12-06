@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 170)
+	assert.Len(t, reg, 171)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 170)
+	require.Len(t, list, 171)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -97,6 +97,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"digifab-quoting/web-oidc",
 		"digifab-quoting/web-session",
 		"enclii/addon-db-backups",
+		"enclii/cloudflare-analytics-read",
 		"enclii/internal-api-key",
 		"enclii/waybill-internal-api-key",
 		"family-history/api-access",
@@ -926,6 +927,23 @@ func TestEncliiAddonDBBackupsTarget(t *testing.T) {
 	assert.Contains(t, tgt.Description, "never generated")
 	assert.Contains(t, tgt.Description, "bucket only")
 	assert.Contains(t, tgt.Description, "enclii ops addons backup-credential", "the provisioned path, not a human, supplies it")
+}
+
+// Read-only Cloudflare analytics token (RFC 0049 D5, built 2026-12-05). The
+// mint operation and the R2 reader share this path and these two key names,
+// in this order: the id first (the non-secret revocation handle), the value
+// second. Nothing projects it, so there is no ExternalSecret to force-sync.
+func TestEncliiCloudflareAnalyticsReadTarget(t *testing.T) {
+	tgt, err := GetTarget("enclii/cloudflare-analytics-read")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/enclii", tgt.VaultPath, "an existing writer-policy path; the merge keeps the other enclii properties")
+	assert.Equal(t, "enclii", tgt.Namespace)
+	assert.Empty(t, tgt.ExternalSecret, "Switchyard reads it from Vault at request time; nothing is projected")
+	assert.Equal(t, []string{"cloudflare_analytics_read_token_id", "cloudflare_analytics_read_token"}, tgt.Keys)
+	require.NotNil(t, tgt.Generate)
+	assert.True(t, tgt.Generate.Disabled, "a Cloudflare token is minted by Cloudflare, never generated")
+	assert.Contains(t, tgt.Description, "only Account Analytics Read")
+	assert.Contains(t, tgt.Description, "enclii ops secrets provision-cloudflare-analytics", "the provisioned path, not a human, supplies it")
 }
 
 // Waybill service key (2026-11-03). Waybill verifies it and every caller reads

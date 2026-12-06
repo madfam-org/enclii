@@ -40,15 +40,15 @@ var opsCapabilities = []operatorCapability{
 	{
 		Name:        "storage",
 		Status:      "partial",
-		Description: "PVC/PV/Longhorn reads, object-storage credential drift audit, plus attach-state and repair planning contracts",
-		Actions:     []string{"volumes", "pvc", "longhorn", "r2-audit", "repair-plan", "settings-apply", "prune-detached", "storageclass-apply"},
+		Description: "PVC/PV/Longhorn reads, the Longhorn backup-target read (backup settings with the poll interval, backup volumes in the off-site store with their backup counts, recurring jobs; read-only), object-storage credential drift audit, plus attach-state and repair planning contracts",
+		Actions:     []string{"volumes", "pvc", "longhorn", "backup-target", "r2-audit", "repair-plan", "settings-apply", "prune-detached", "storageclass-apply"},
 		Scopes:      []string{"namespace", "target"},
 	},
 	{
 		Name:        "secrets",
 		Status:      "partial",
-		Description: "ExternalSecrets and Vault readiness reads plus audited sync, rotation cutover, Vault backfill, and server-side ecosystem credential provisioning (kalya feed tokens)",
-		Actions:     []string{"external", "vault", "refresh", "sync", "sync-sweep", "rotate", "vault-backfill", "provision-kalya-feed"},
+		Description: "ExternalSecrets and Vault readiness reads plus audited sync, rotation cutover, Vault backfill, and server-side ecosystem credential provisioning (kalya feed tokens). provision-cloudflare-analytics mints the read-only Cloudflare analytics token the R2 usage read needs, proves it can read and merges it into Vault, never returned; plan-hash guarded, audited, idempotent (platform rank)",
+		Actions:     []string{"external", "vault", "refresh", "sync", "sync-sweep", "rotate", "vault-backfill", "provision-kalya-feed", "provision-cloudflare-analytics"},
 		Scopes:      []string{"namespace", "project", "service", "target", "tenant"},
 	},
 	{
@@ -99,7 +99,7 @@ var providerCapabilities = []operatorCapability{
 	{
 		Name:        "cloudflare",
 		Status:      "partial",
-		Description: "Tunnel/domain sync exists; DNS, Access, R2, SaaS hostname, and credential-readiness ops are contract-first; redirects lists a zone's Redirect Rules and forwarding Page Rules, and redirect-apply plans and applies one Redirect Rule for one host",
+		Description: "Tunnel/domain sync exists; r2 reads R2 usage for a bucket or the account (operations by call type and billing class, hourly shape, status codes, storage) with a read-only analytics token; redirects lists a zone's Redirect Rules and forwarding Page Rules, and redirect-apply plans and applies one Redirect Rule for one host; DNS, Access, SaaS hostname, and credential-readiness ops are contract-first",
 		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnels-apply", "access", "r2", "hostnames", "credentials"},
 		Scopes:      []string{"project", "service", "target"},
 	},

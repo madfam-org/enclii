@@ -28,9 +28,10 @@ Cloudflare DNS apply for zones Enclii controls, tunnel route inventory, Porkbun
 domain inventory, Porkbun DNS reads, Porkbun DNS create fallback, Porkbun
 renewal reads, Porkbun credential/ping checks, Porkbun auto-renew apply, and
 Porkbun nameserver apply (against MADFAM's registrar account or, with
-`--tenant`/`--project`, a client's own). Hetzner, Cloudflare Access, and R2
-remain contract surfaces until their adapters are wired; missing coverage
-returns `adapter_unconfigured`.
+`--tenant`/`--project`, a client's own), and R2 usage reads (operations by
+call type, hourly shape, storage; see [Cloudflare R2 usage](#cloudflare-r2-usage)).
+Hetzner and Cloudflare Access remain contract surfaces until their adapters
+are wired; missing coverage returns `adapter_unconfigured`.
 
 ## Commands
 
@@ -55,6 +56,8 @@ enclii providers cloudflare zone-settings-apply kalya.app --apply --reason "appl
 enclii providers cloudflare dns cotiza.studio
 enclii providers cloudflare dns-apply app.example.com --project example --service web --apply --reason "point app host at Enclii tunnel"
 enclii providers cloudflare tunnels --json
+enclii providers cloudflare r2 my-bucket --json
+enclii providers cloudflare r2 my-bucket --days 30 --prefixes backupstore/,pgbackrest/ --json
 enclii providers cloudflare tunnels-apply --project example
 enclii providers cloudflare tunnels-apply app.example.com --project example
 enclii providers porkbun dns-apply crm.phynd.app --domain phynd.app --type CNAME --content c9fac286-497b-4aac-9288-f784a1ea561c.cfargotunnel.com --apply --reason "restore PhyndCRM app host through Enclii"
@@ -353,6 +356,62 @@ which the provider refuses when one exists; the list is never replaced. The host
 must keep a proxied DNS record, since a rule only answers a request that reaches
 the edge. Procedure and preconditions:
 [Domain and email DNS onboarding](/runbooks/DOMAIN_AND_EMAIL_DNS_ONBOARDING).
+
+## Cloudflare R2 usage
+
+`enclii providers cloudflare r2 [bucket]` reads R2 usage from Cloudflare's
+GraphQL Analytics API, for one bucket or (with no argument) the whole account.
+Read-only. Platform rank: it answers for the platform's whole Cloudflare
+account, any bucket.
+
+```bash
+enclii providers cloudflare r2 my-bucket --json
+enclii providers cloudflare r2 my-bucket --days 30 --json
+enclii providers cloudflare r2 my-bucket --since 2026-11-28T00:00:00Z --until 2026-12-05T00:00:00Z --json
+```
+
+| Section of `data.usage` | What it holds |
+|-------------------------|---------------|
+| `totals` | Requests in the period; Class A split into `class_a_list` and `class_a_write`; Class B, free and `unknown_class`; `list_share_of_class_a`; Class A scaled to thirty days (an extrapolation) |
+| `by_action` | Every call type (`ListObjects`, `PutObject`, `HeadObject`, …) with its billing class, kind and outcome |
+| `by_status_code` | Response status codes per call type (where the 404s are) |
+| `hourly` | One row per UTC hour (Class A, its listings and writes, Class B, 404s), the distribution of hourly Class A, and the average per hour of the day |
+| `by_storage_class` | Tried, and reported as unavailable with Cloudflare's own answer when the dataset has no such field |
+| `by_prefix` | Only with `--prefixes`: operations whose object name starts with each literal prefix |
+| `storage` | The bucket's latest object count, pending multipart uploads and stored bytes |
+
+What Cloudflare offers, as its documentation stood on 2026-12-05
+([R2 metrics and analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/),
+[R2 pricing](https://developers.cloudflare.com/r2/pricing/)):
+
+- The operations dataset documents the call type, the outcome, the response
+  status code, the bucket, the object name and the time. Classes follow the
+  pricing page; a call type it does not list is counted as `unknown_class`.
+- **No breakdown by key prefix is offered.** There is no prefix dimension.
+  `--prefixes` filters on the object name instead, and a listing may carry no
+  object name, so `class_a_not_under_any_prefix` is reported next to the rows.
+- **No storage-class and no hourly dimension are documented.** The read asks
+  for both. If the hourly one is refused it reads each hour with its own time
+  filter (`hourly.method` says which), for periods of up to 7 days; if the
+  storage-class one is refused the section says so. A rate limit or a server
+  fault is reported as such and is never retried that way.
+- Cloudflare answers at most 31 days per read.
+- The sections after `by_action` are read at once, within 24 seconds in all. A
+  section that does not answer in time says so in its `detail`; the others are
+  returned.
+- Counts include failed requests. Cloudflare bills some failures and not
+  others, so an invoice can be lower than `class_a`.
+
+| Flag | Description |
+|------|-------------|
+| `--days` | Days to read, ending at the last whole UTC hour (default 7, at most 31) |
+| `--since`, `--until` | The period as RFC 3339 instants, instead of `--days` |
+| `--prefixes` | Literal key prefixes, comma-separated, at most 12; `%`, `_` and `\` are refused, and so are prefixes that overlap (they would count the same operations twice) |
+
+The read authenticates with a read-only token that Switchyard mints and keeps
+in Vault itself, never with the token it provisions with. Until that token
+exists the answer is `adapter_unconfigured`; provision it once with
+[`enclii ops secrets provision-cloudflare-analytics`](ops.md#ops-secrets-provision-cloudflare-analytics).
 
 ## Cloudflare credential readiness
 
