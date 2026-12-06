@@ -389,7 +389,7 @@ manifest: a zone, two placeholder records and one redirect at the edge.
 `<alias-domain>` and `<canonical-host>` below are placeholders. The sequence was
 run end to end on **2026-12-05**.
 
-### The order is forced
+### The order of the steps
 
 1. **The registrar's per-domain API access must be on.** With it off, Enclii
    lists the domain but `providers porkbun nameservers` and `nameservers-apply`
@@ -409,9 +409,10 @@ run end to end on **2026-12-05**.
 
 3. **Move the nameservers** to that pair with `providers porkbun nameservers-apply`.
 
-4. **Wait until the zone is `active`.** `dns`, `dns-apply` and
+4. **Wait until the zone is `active`.** By default `dns`, `dns-apply` and
    `zone-settings-apply` refuse a zone that is still `pending` (`zone ... is not
-   active`), so records and settings cannot be staged ahead of the move.
+   active`). The server accepts `allow_pending_zone="true"` on `dns-apply` to
+   stage records ahead of the move; `zone-settings-apply` has no such opt-in.
 
    ```bash
    enclii providers cloudflare zones <alias-domain> --json
@@ -431,10 +432,8 @@ run end to end on **2026-12-05**.
    well: `MX 0 .`, `v=spf1 -all`, and a `_dmarc` record with `p=reject`. A
    nameserver move ends any mail forwarding the registrar was doing.
 
-6. **The redirect itself** is the same break-glass as
-   [host redirects](#host-redirects-no-enclii-op-yet-dashboard-break-glass):
-   Enclii has no adapter for it
-   ([#538](https://github.com/madfam-org/enclii/issues/538)).
+6. **The redirect itself** is made the way the host-redirect section above
+   describes ([#538](https://github.com/madfam-org/enclii/issues/538)).
 
 ### One rule for the whole zone
 
