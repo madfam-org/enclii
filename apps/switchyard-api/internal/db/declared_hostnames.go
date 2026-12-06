@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/lib/pq"
@@ -70,6 +71,8 @@ func queryDeclaredHostnames(ctx context.Context, conn DBTX, table, host string, 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read %s at or under %s: %w", table, host, err)
 	}
+	// Byte order, whatever the database's collation.
+	sort.Strings(names)
 	return names, nil
 }
 
