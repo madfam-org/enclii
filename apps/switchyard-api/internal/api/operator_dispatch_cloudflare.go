@@ -24,6 +24,8 @@ func (h *Handler) cloudflareDryRunDispatch(ctx context.Context, action, operatio
 		return h.handleProviderCloudflareZoneAddApplyDryRun(ctx, operation, req), true
 	case "zone-settings-apply":
 		return h.handleProviderCloudflareZoneSettingsApplyDryRun(ctx, operation, req), true
+	case "redirect-apply":
+		return h.handleProviderCloudflareRedirectApplyDryRun(ctx, operation, req), true
 	case "tunnels-apply":
 		return h.handleProviderCloudflareTunnelsApplyDryRun(ctx, operation, req), true
 	}
@@ -40,6 +42,9 @@ func (h *Handler) cloudflareApplyDispatch(ctx context.Context, action, operation
 		return resp, statusCode, true
 	case "zone-settings-apply":
 		resp, statusCode := h.handleProviderCloudflareZoneSettingsApply(ctx, operation, req)
+		return resp, statusCode, true
+	case "redirect-apply":
+		resp, statusCode := h.handleProviderCloudflareRedirectApply(ctx, operation, req)
 		return resp, statusCode, true
 	case "tunnels-apply":
 		// Preserves the original guard: the tunnels apply path is only wired

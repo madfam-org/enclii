@@ -30,6 +30,12 @@ type APIResponse[T any] struct {
 type APIError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	// HTTPStatus is the status of the HTTP response the error came in. It is
+	// not part of the API's error object, so it is never decoded or encoded;
+	// handleResponse sets it. It exists because a few endpoints say something
+	// with the status alone: the redirect ruleset entrypoint answers 404 for a
+	// zone that has no Redirect Rules yet, which is "none", not a failure.
+	HTTPStatus int `json:"-"`
 }
 
 // Error implements error so callers can errors.As() a failed request back to

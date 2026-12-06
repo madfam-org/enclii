@@ -37,6 +37,8 @@ once the server-side provider adapter supports the operation.`,
 		{name: "zone-settings-apply", short: "Apply Enclii's HTTPS posture to a zone", readOnly: false},
 		{name: "dns", short: "Inspect or plan DNS record changes", readOnly: true},
 		{name: "dns-apply", short: "Apply DNS record changes", readOnly: false},
+		{name: "redirects", short: "Inspect a zone's Redirect Rules and forwarding Page Rules", readOnly: true},
+		{name: "redirect-apply", short: "Create or replace the Redirect Rule for one host", readOnly: false},
 		{name: "tunnels", short: "Inspect tunnel route inventory", readOnly: true},
 		{name: "tunnels-apply", short: "Reconcile junction tunnel routes to correct K8s backends", readOnly: false},
 		{name: "access", short: "Inspect or plan Access policy changes", readOnly: true},
@@ -155,6 +157,13 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var recipient string
 	var allowRepoint []string
 	var expectPlan string
+	var allowPendingZone bool
+	var redirectTo string
+	var redirectStatus string
+	var preservePath bool
+	var preserveQuery bool
+	var includeSubdomains bool
+	var allowLiveRecords bool
 	cmd := &cobra.Command{
 		Use:   action + " [target]",
 		Short: short,
@@ -200,6 +209,26 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 			if strings.TrimSpace(expectPlan) != "" {
 				extra["expect_plan"] = strings.TrimSpace(expectPlan)
 			}
+			if allowPendingZone {
+				extra["allow_pending_zone"] = "true"
+			}
+			if provider == "cloudflare" && action == "redirect-apply" {
+				if strings.TrimSpace(redirectTo) == "" {
+					return &exitcodes.ValidationError{Err: fmt.Errorf("--to is required: redirect-apply needs the URL the host redirects to, e.g. https://new.example.com")}
+				}
+				extra["to"] = strings.TrimSpace(redirectTo)
+				if redirectStatus != "" {
+					extra["status"] = redirectStatus
+				}
+				// Always sent, so the server never has to guess what an
+				// absent value meant for a rule that changes where visitors go.
+				extra["preserve_path"] = fmt.Sprintf("%t", preservePath)
+				extra["preserve_query"] = fmt.Sprintf("%t", preserveQuery)
+				extra["include_subdomains"] = fmt.Sprintf("%t", includeSubdomains)
+				if allowLiveRecords {
+					extra["allow_live_records"] = "true"
+				}
+			}
 			if provider == "resend" && action == "send-test-apply" {
 				to, err := validateSendTestRecipient(recipient)
 				if err != nil {
@@ -225,6 +254,24 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 		// that would collide ADDS a record by default. --replace is the
 		// explicit, auditable way to overwrite one instead.
 		cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite an existing record of this type at this name instead of adding another (TXT/MX/NS/SRV)")
+	}
+	if provider == "cloudflare" && (action == "dns-apply" || action == "redirect-apply") {
+		// The server has always accepted allow_pending_zone; without a flag
+		// the only way to send it was a hand-written API request. Staging
+		// ahead of a nameserver move is the case that needs it.
+		cmd.Flags().BoolVar(&allowPendingZone, "allow-pending-zone", false,
+			"Stage the change in a zone the registrar has not delegated yet; it stays inert until the nameservers move")
+	}
+	if provider == "cloudflare" && action == "redirect-apply" {
+		cmd.Long = redirectApplyLong
+		cmd.Flags().StringVar(&redirectTo, "to", "", "URL the host redirects to, e.g. https://new.example.com (required)")
+		cmd.Flags().StringVar(&redirectStatus, "status", "", "Redirect status: 301 (default) or 302")
+		cmd.Flags().BoolVar(&preservePath, "preserve-path", true, "Append the request path to the destination")
+		cmd.Flags().BoolVar(&preserveQuery, "preserve-query", true, "Carry the request query string onto the destination")
+		cmd.Flags().BoolVar(&includeSubdomains, "include-subdomains", false, "Also redirect every name under the host (www and the rest)")
+		cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite the Redirect Rule this operation wrote for this host (never a rule in another form)")
+		cmd.Flags().BoolVar(&allowLiveRecords, "allow-live-records", false,
+			"Allow a rule that captures DNS records which are not placeholders (names that may serve something today)")
 	}
 	if provider == "cloudflare" && action == "tunnels-apply" {
 		cmd.Long = tunnelsApplyLong
@@ -299,6 +346,40 @@ Examples:
 
   # Plan for one hostname (dry run)
   enclii providers cloudflare tunnels-apply app.example.com --project my-project`
+
+const redirectApplyLong = `Create or replace the Redirect Rule that answers for one host.
+
+The target is the host that should redirect. The rule answers at the edge, so
+the host must keep a proxied DNS record; no origin is contacted. Needs the
+platform operator rank, for the dry run too.
+
+The dry run (the default) reads the zone once and prints the plan: every
+Redirect Rule already in the zone, where the new rule would land in that
+ordered list, any Page Rule that already forwards the host, and the DNS
+records the rule would capture. The apply executes that same plan.
+
+  - A hostname an Enclii service declares (the host, or with
+    --include-subdomains any name under it) is refused. No flag overrides it.
+  - A captured A, AAAA or CNAME record that is not a placeholder (an A/AAAA
+    in a documentation range or the discard prefix) is refused unless
+    --allow-live-records is given.
+  - The destination must be https, with a hostname (no port, no IP address)
+    in a zone the platform manages.
+  - The same redirect already in place is a noop, whether it is a Redirect Rule
+    or a Page Rule: a second rule is never stacked on the first.
+  - A different Redirect Rule for the same host is refused unless --replace is
+    given, and the refusal names what would be overwritten. --replace only
+    overwrites a rule in one of the two forms this operation writes; any other
+    rule that names the host is refused.
+  - A Page Rule that forwards the host somewhere else blocks the plan. Redirect
+    Rules are evaluated first, so a new one would take the host over.
+
+Examples:
+  # Plan a redirect for one host (dry run)
+  enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com
+
+  # Plan a redirect for a whole alias domain: the apex and every subdomain
+  enclii providers cloudflare redirect-apply alias.example --to https://canonical.example --include-subdomains`
 
 func providerPath(provider, action string) string {
 	return fmt.Sprintf("/v1/providers/%s/%s", provider, strings.ReplaceAll(action, "_", "-"))

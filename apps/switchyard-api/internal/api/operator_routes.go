@@ -28,7 +28,8 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 // their original admin role guard. Inventory is new and requires platform rank
 // immediately, as do jobs suspend, apps bind-target/tracking, pods restart
 // and addons hibernate/backup-credential/cpu-request, and secrets
-// provision-cloudflare-analytics (it mints a provider credential): a tenant admin must not reach another tenant's workloads, and the
+// provision-cloudflare-analytics (it mints a provider credential), and providers
+// cloudflare r2 and redirect-apply: a tenant admin must not reach another tenant's workloads, and the
 // admin role guard cannot tell a tenant admin from a platform operator. Both
 // this guard and adapter dispatch use the same domain param; an operation name
 // in the body cannot select or authorize another adapter.
@@ -53,13 +54,15 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 		legacyAdmin(c)
 	}, h.HandleOpsOperation)
 
-	// Provider routes keep the admin role guard, except the R2 usage read: it
-	// answers for the platform's whole Cloudflare account, any bucket, so it
-	// requires platform rank like the operations above.
+	// Provider routes keep the admin role guard, except two cloudflare
+	// actions that require platform rank like the operations above: the R2
+	// usage read answers for the platform's whole Cloudflare account, any
+	// bucket; an edge redirect answers for any hostname in a shared zone and
+	// so reaches every tenant's traffic there (dry run included).
 	providers := protected.Group("/providers")
 	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)
 	providers.POST("/:provider/:action", func(c *gin.Context) {
-		if c.Param("provider") == "cloudflare" && c.Param("action") == "r2" {
+		if c.Param("provider") == "cloudflare" && (c.Param("action") == "r2" || c.Param("action") == "redirect-apply") {
 			platformOperator(c)
 			return
 		}

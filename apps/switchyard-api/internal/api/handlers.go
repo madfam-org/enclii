@@ -40,6 +40,10 @@ type Handler struct {
 	karafielReleaseAuth         karafielReleaseAuthorizer
 	karafielReleaseRefRead      func(context.Context) (string, error)
 	karafielReleaseAdoptionRead func(context.Context) (*karafielStageAdoptionObservation, error)
+	// redirectDeclaredHostnamesRead replaces the repository read of the
+	// hostnames services declare, for providers.cloudflare.redirect-apply.
+	// nil uses the repositories.
+	redirectDeclaredHostnamesRead func(ctx context.Context, host string, includeSubdomains bool) ([]string, error)
 	// Repositories (legacy - prefer using services)
 	repos *db.Repositories
 

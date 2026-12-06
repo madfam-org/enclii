@@ -37,6 +37,10 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		{http.MethodPost, "/v1/ops/inventory/network-policies"},
 		{http.MethodPost, "/v1/ops/%69nventory/topology"},
 		{http.MethodPost, "/v1/ops/inventory%2Ftopology"},
+		// An edge redirect answers for hostnames in a shared zone, so it needs
+		// the rank too, dry run included.
+		{http.MethodPost, "/v1/providers/cloudflare/redirect-apply"},
+		{http.MethodPost, "/v1/providers/cloudflare/%72edirect-apply"},
 	}
 	for _, enforce := range []string{"true", "false"} {
 		t.Run("tenant_enforce="+enforce, func(t *testing.T) {
@@ -127,6 +131,8 @@ func TestLegacyOperatorRoutesRetainAdminRoleDuringInventoryRollout(t *testing.T)
 		{http.MethodPost, "/v1/ops/pods/diagnose"},
 		{http.MethodGet, "/v1/providers/capabilities"},
 		{http.MethodPost, "/v1/providers/cloudflare/dns-apply"},
+		// The redirect read stays with its neighbours.
+		{http.MethodPost, "/v1/providers/cloudflare/redirects"},
 	}
 	for _, route := range routes {
 		for _, role := range []string{"admin", "superadmin", "developer", "viewer", "platform_admin", "tenant_admin", ""} {

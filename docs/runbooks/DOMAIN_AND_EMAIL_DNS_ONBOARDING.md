@@ -317,27 +317,125 @@ become live on merge. Either run the sequence above, or use
 `enclii domains reconcile <service>` to provision the declared hostname
 server-side.
 
-## Host redirects: no Enclii op yet (dashboard break-glass)
+## Host redirects
 
 When a brand migrates, the old hosts must keep answering with a 301 to the new
-ones. **Enclii has no adapter for this.** Cloudflare **Redirect Rules** are a
-ruleset (`http_request_dynamic_redirect` phase), not DNS records and not tunnel
-ingress, and `dns-apply` cannot express one: a redirect needs the edge to answer
-with a `Location:` header instead of routing to a backend.
+ones. That answer is a Cloudflare **Redirect Rule** (the
+`http_request_dynamic_redirect` ruleset phase), not a DNS record and not tunnel
+ingress: the edge answers with a `Location:` header instead of routing to a
+backend. `dns-apply` cannot express one; `redirect-apply` does
+([#538](https://github.com/madfam-org/enclii/issues/538)).
 
-Tracked as [#538](https://github.com/madfam-org/enclii/issues/538), which
-proposes:
+Read what the zone already redirects first. `redirects` takes any hostname in
+the zone and lists both mechanisms a zone may hold: its Redirect Rules, in
+order, and any Page Rule with a Forwarding URL action.
 
 ```bash
-enclii providers cloudflare redirect-apply <old-host>.madfam.io \
-  --to https://portal.<client-domain> --status 301 --preserve-query \
-  --apply --reason "brand migration: MADFAM host to the client's own apex"
+enclii providers cloudflare redirects old.example.com --json
 ```
 
-Until that ships, this is **documented break-glass** — record actor, reason,
-target, what you did and the result, per the Enclii-first contract.
+Then plan and apply, with the same contract as every other `*-apply` verb. The
+verb needs the platform operator rank, for the dry run too.
 
-### Break-glass procedure
+```bash
+# Dry run: prints the plan and writes nothing
+enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com
+
+# Apply exactly that plan
+enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com \
+  --apply --reason "host moved to new.example.com"
+```
+
+| Flag | Meaning |
+|---|---|
+| `--to <url>` | where the host redirects to (required): an `https` URL whose hostname is in a zone the provider credential can see; no port, no IP address, no query string or fragment |
+| `--status` | `301` (default) or `302`. Use `302` while you are still verifying: a permanent redirect is cached by browsers and is expensive to walk back |
+| `--preserve-path` | append the request path to the destination (default on) |
+| `--preserve-query` | carry the query string over (default on) |
+| `--include-subdomains` | also match every name under the host. This is the whole-zone form an alias domain needs |
+| `--replace` | overwrite the Redirect Rule this operation wrote for this host. Only a rule in one of its two forms (the host alone, or the host and every name under it) can be overwritten |
+| `--allow-live-records` | allow a rule that captures DNS records which are not placeholders |
+| `--allow-pending-zone` | store the rule in a zone the registrar has not delegated yet; it answers nothing until the nameservers move |
+
+What the rule would capture is part of every plan, dry run and apply alike:
+
+- **`declaredHostnames`**: hostnames Enclii services declare (custom domains and
+  junctions) that the match covers: the host, a declared wildcard over it, and
+  with `--include-subdomains` any name under it. Any entry refuses the plan.
+- **`capturedRecords`**: the zone's A, AAAA and CNAME records the match covers,
+  each marked `placeholder` or not. A placeholder is an A or AAAA record in a
+  documentation range (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`,
+  `2001:db8::/32`) or the discard prefix `100::/64`: a record that exists only
+  so the name reaches the edge. Other record types (MX, TXT, ...) are not HTTP
+  requests and are not captured.
+
+What the plan decides, from one read of the zone that the apply then reuses:
+
+- **`noop`**: the same redirect already exists, as a Redirect Rule or as a Page
+  Rule. A second rule is never added on top of the first; `served_by` says which
+  one answers.
+- **`create`**: the rule is appended to the zone's ordered list. The plan lists
+  every existing rule and the position the new one lands at. Appending never
+  changes what an existing rule answers for.
+- **`declared_service_hostname`** (`409`): the rule would capture a hostname an
+  Enclii service declares. No flag overrides this: move a service host by
+  changing the service's domains, not with an edge redirect.
+- **`live_records_captured`** (`409`): the rule would capture a record that is
+  not a placeholder, so a name that may serve something today would start
+  redirecting. The dry run lists those records; `--allow-live-records` permits
+  the apply.
+- **`destination_not_allowed`** (`409`): the destination is not `https`, carries
+  a port, is an IP address, or is in no zone the provider credential can see.
+- **`replace_required`** (`409`): a different Redirect Rule, in one of the two
+  forms this operation writes for the host, already answers for it. The refusal
+  names what `--replace` would overwrite. With `--replace`, that one rule is
+  updated in place and keeps its position.
+- **`rule_not_managed_by_enclii`** (`409`): one other rule names the host but is
+  not in a form this operation writes: it matches several hosts, a path, or the
+  host's subdomains in a hand-written way. Overwriting it would drop the rest of
+  what it matches, so `--replace` does not apply; change it by hand.
+- **`ambiguous_existing_rules`** (`409`): several rules name the host. The
+  operation will not choose between them, with or without `--replace`.
+- **`shadowed_by_existing_rule`** (`409`): an earlier rule for a parent domain's
+  subdomains already matches the host. The operation only appends, so a new
+  rule would never answer.
+- **`blocked_by_page_rule`** (`409`): a Page Rule forwards the host somewhere
+  else, or carries the query string while `--preserve-query=false` was asked.
+  Redirect Rules are evaluated first, so a new one would take the host over;
+  change or remove the Page Rule by hand first.
+- **`redirect_ruleset_exists`** (`409`, apply only): the zone was read as having
+  no Redirect Rules, the provider refused to create the zone's redirect ruleset,
+  and reading the zone again shows one exists now. Nothing was written; run
+  `redirects` and the dry run again. When the second read still finds no
+  ruleset, the refusal was about the request itself and is reported as
+  `provider_apply_failed` with the provider's message.
+
+Every read the plan depends on fails closed: unreadable Redirect Rules, Page
+Rules, DNS records or zone listing stop the plan with `provider_read_failed`,
+and an unreadable service registry with `declared_hostnames_unreadable`
+(`503`). Unknown is never planned from as if it were empty.
+
+Two preconditions the operation cannot enforce for you:
+
+1. **The source host must keep a proxied DNS record.** A rule only answers a
+   request that reaches the edge. Do not delete the old host's record at
+   cutover.
+2. **The API token needs to read and edit the zone's Redirect Rules and to read
+   its Page Rules and DNS records.** Without them the plan stops with
+   `provider_read_failed` instead of planning blind.
+
+The operation writes Redirect Rules only. A zone's first rule is written by
+creating the zone's redirect ruleset, which the provider refuses when one
+exists, so the list is never replaced. It reads Page Rules so it can see a
+redirect that already exists, and never creates, changes or deletes one.
+
+### Dashboard fallback
+
+For anything the operation refuses, a destination outside the zones the
+provider credential can see (for example a client's own apex in another
+account), or a zone whose token scope is not in place yet, the dashboard
+remains the **documented break-glass**: record actor, reason, target, what you
+did and the result, per the Enclii-first contract.
 
 1. **The source host must still resolve, and must be proxied.** A redirect rule
    only fires on a request Cloudflare actually receives. Leave the existing
@@ -387,7 +485,8 @@ canonical one. It has no Service, no tunnel route and no `domains:` entry in any
 manifest: a zone, two placeholder records and one redirect at the edge.
 
 `<alias-domain>` and `<canonical-host>` below are placeholders. The sequence was
-run end to end on **2026-12-05**.
+run end to end on **2026-12-05**, with the redirect made as the dashboard Page
+Rule in the fallback below; `redirect-apply` was not part of that run.
 
 ### The order of the steps
 
@@ -411,8 +510,9 @@ run end to end on **2026-12-05**.
 
 4. **Wait until the zone is `active`.** By default `dns`, `dns-apply` and
    `zone-settings-apply` refuse a zone that is still `pending` (`zone ... is not
-   active`). The server accepts `allow_pending_zone="true"` on `dns-apply` to
-   stage records ahead of the move; `zone-settings-apply` has no such opt-in.
+   active`). `dns-apply --allow-pending-zone` stages records ahead of the move
+   (it sends `allow_pending_zone="true"`); `zone-settings-apply` has no such
+   opt-in.
 
    ```bash
    enclii providers cloudflare zones <alias-domain> --json
@@ -432,12 +532,34 @@ run end to end on **2026-12-05**.
    well: `MX 0 .`, `v=spf1 -all`, and a `_dmarc` record with `p=reject`. A
    nameserver move ends any mail forwarding the registrar was doing.
 
-6. **The redirect itself** is made the way the host-redirect section above
-   describes ([#538](https://github.com/madfam-org/enclii/issues/538)).
+6. **The redirect itself** is one `redirect-apply --include-subdomains`, as the
+   host-redirect section above describes
+   ([#538](https://github.com/madfam-org/enclii/issues/538)): dry run first,
+   then the apply. See the next section.
 
 ### One rule for the whole zone
 
-For a zone that only redirects, a single **Page Rule** covers the apex and every
+For a zone that only redirects, one Redirect Rule with `--include-subdomains`
+covers the apex and every subdomain. Read the dry run before applying it:
+
+```bash
+# Dry run: prints the plan, including the records the rule would capture
+enclii providers cloudflare redirect-apply <alias-domain> --to https://<canonical-host> --include-subdomains
+
+# Apply exactly that plan
+enclii providers cloudflare redirect-apply <alias-domain> --to https://<canonical-host> --include-subdomains \
+  --apply --reason "alias domain redirects to <canonical-host>"
+```
+
+The two placeholder records from step 5 are placeholders, so this needs no
+`--allow-live-records`. A zone with a real record under the alias (an address
+outside the documentation ranges, or a CNAME) is refused with
+`live_records_captured` until you pass `--allow-live-records`, because every
+request for that name would start redirecting. If a Page Rule below already does
+the same job, the plan is a `noop` with `served_by: page_rule`.
+
+**Fallback, when the operation cannot be used** (for example a token without
+the Redirect Rules scope): a single **Page Rule** covers the apex and every
 subdomain: zone → **Rules → Page Rules → Create Page Rule**.
 
 | Field | Value |

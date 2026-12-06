@@ -99,8 +99,8 @@ var providerCapabilities = []operatorCapability{
 	{
 		Name:        "cloudflare",
 		Status:      "partial",
-		Description: "Tunnel/domain sync exists; r2 reads R2 usage for a bucket or the account (operations by call type and billing class, hourly shape, status codes, storage) with a read-only analytics token; DNS, Access, SaaS hostname, and credential-readiness ops are contract-first",
-		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "tunnels", "tunnels-apply", "access", "r2", "hostnames", "credentials"},
+		Description: "Tunnel/domain sync exists; r2 reads R2 usage for a bucket or the account (operations by call type and billing class, hourly shape, status codes, storage) with a read-only analytics token; redirects lists a zone's Redirect Rules and forwarding Page Rules, and redirect-apply plans and applies one Redirect Rule for one host; DNS, Access, SaaS hostname, and credential-readiness ops are contract-first",
+		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnels-apply", "access", "r2", "hostnames", "credentials"},
 		Scopes:      []string{"project", "service", "target"},
 	},
 	{
