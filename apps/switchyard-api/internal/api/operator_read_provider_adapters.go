@@ -180,6 +180,8 @@ func (h *Handler) handleCloudflareReadOperation(ctx context.Context, provider, a
 			return operatorReadFailed(operation, provider, action, err)
 		}
 		return operatorReadSuccess(operation, provider, action, gin.H{"zones": zones, "count": len(zones)})
+	case "redirects":
+		return h.handleCloudflareRedirectsRead(ctx, provider, action, operation, req)
 	case "dns", "hostnames":
 		if h.domainSyncService == nil || h.domainSyncService.GetCloudflareClient() == nil {
 			return operatorReadUnavailable(operation, provider, action, "cloudflare domain sync service is not configured")

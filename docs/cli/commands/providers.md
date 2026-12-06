@@ -38,7 +38,7 @@ returns `adapter_unconfigured`.
 |---------|---------|
 | `enclii providers capabilities` | List server-supported provider capabilities |
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
-| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, tunnels, Access, R2, custom hostnames |
+| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
 | `enclii providers hetzner nodes|lb|vswitch|storage|firewall` | Robot/Cloud nodes, DR LB, vSwitch, storage boxes, firewall |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
@@ -292,6 +292,48 @@ curl -sSI http://example.com/ | head -1   # expect: HTTP/1.1 301 Moved Permanent
 `zone_absent` in the dry-run means the zone was never created — run
 `zone-add-apply` first. A setting reported `not-editable` is a zone-plan
 limitation, not a failure.
+
+## Cloudflare redirects
+
+`redirects` lists what a zone already redirects: its Redirect Rules, in order,
+and any Page Rule with a Forwarding URL action. The target is any hostname in
+the zone.
+
+```bash
+enclii providers cloudflare redirects example.com --json
+```
+
+`redirect-apply` creates or replaces the Redirect Rule for one host. It is a dry
+run until `--apply --reason` is given, and the apply executes the plan the dry
+run printed.
+
+```bash
+enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com
+enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com --apply --reason "host moved to new.example.com"
+curl -sSI "https://old.example.com/some/path?x=1" | grep -i '^HTTP/\|^location'
+```
+
+`--include-subdomains` extends the match to every name under the host, which is
+the form an alias domain needs. `--status` is `301` (default) or `302`.
+`--preserve-path` and `--preserve-query` default to on. `--allow-pending-zone`
+stores the rule in a zone that is not delegated yet.
+
+| Status | Meaning |
+|---|---|
+| `noop` | the same redirect already exists; `served_by` says whether a Redirect Rule or a Page Rule answers |
+| `ready_to_apply` | the plan is a `create` (appended at the listed `position`) or, with `--replace`, an `update` in place |
+| `409 replace_required` | a different Redirect Rule already answers for the host; `--replace` overwrites it |
+| `409 ambiguous_existing_rules` | several rules name the host; reduce them to one by hand |
+| `409 shadowed_by_existing_rule` | an earlier rule for a parent domain's subdomains already matches the host, so an appended rule would never answer |
+| `409 blocked_by_page_rule` | a Page Rule forwards the host somewhere else, and a Redirect Rule would take it over |
+| `400 invalid_request` | an argument was refused: not a hostname, a destination with a query string, a redirect that would loop |
+| `424 blocked_by_dns_authority` | the zone is not active or not visible to the token |
+| `424` / `502 provider_read_failed` | the zone's rules could not be read, so nothing was planned |
+
+The operation writes Redirect Rules only; Page Rules are read and never changed.
+The host must keep a proxied DNS record, since a rule only answers a request
+that reaches the edge. Procedure and preconditions:
+[Domain and email DNS onboarding](/runbooks/DOMAIN_AND_EMAIL_DNS_ONBOARDING).
 
 ## Cloudflare credential readiness
 

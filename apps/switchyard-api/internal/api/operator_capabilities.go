@@ -99,8 +99,8 @@ var providerCapabilities = []operatorCapability{
 	{
 		Name:        "cloudflare",
 		Status:      "partial",
-		Description: "Tunnel/domain sync exists; DNS, Access, R2, SaaS hostname, and credential-readiness ops are contract-first",
-		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "tunnels", "tunnels-apply", "access", "r2", "hostnames", "credentials"},
+		Description: "Tunnel/domain sync exists; DNS, Access, R2, SaaS hostname, and credential-readiness ops are contract-first; redirects lists a zone's Redirect Rules and forwarding Page Rules, and redirect-apply plans and applies one Redirect Rule for one host",
+		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnels-apply", "access", "r2", "hostnames", "credentials"},
 		Scopes:      []string{"project", "service", "target"},
 	},
 	{
