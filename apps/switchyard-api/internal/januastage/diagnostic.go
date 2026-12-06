@@ -32,13 +32,33 @@ type inertRecordedObject struct {
 	Digest string `json:"digest"`
 }
 
-// InspectOperation requires the exact original operation, actor and Janua
+// InertOperation is the retained prepare/completion snapshot of one original
+// operation. It carries no authority to adopt, retry, clean up or activate.
+type InertOperation struct {
+	Plan         Plan
+	JournalState string
+	retained     map[string]inertRecordedObject
+	history      map[string]string
+}
+
+// ReceiptRecorded reports whether a confirmed operation retained this object.
+func (o InertOperation) ReceiptRecorded(object Object) bool {
+	_, recorded := o.retained[objectKey(object)]
+	return recorded
+}
+
+// Observe classifies one named read against the planned projection and any
+// retained receipt, in the closed diagnostic vocabulary.
+func (o InertOperation) Observe(object Object, actual *unstructured.Unstructured, err error) string {
+	return inertObjectObservation(object, o.retained[objectKey(object)], actual, err)
+}
+
+// LoadOperation requires the exact original operation, actor and Janua
 // project. The one SQL statement sees a consistent prepare/completion snapshot
-// without taking write locks or creating an effect session. Native GETs are
-// restricted to the validated six retained coordinates.
-func (s Store) InspectOperation(ctx context.Context, id, actor, project uuid.UUID, get func(context.Context, Object) (*unstructured.Unstructured, error)) (InertOperationDiagnostic, error) {
+// without taking write locks or creating an effect session.
+func (s Store) LoadOperation(ctx context.Context, id, actor, project uuid.UUID) (InertOperation, error) {
 	if s.DB == nil || id == uuid.Nil || actor == uuid.Nil || project == uuid.Nil {
-		return InertOperationDiagnostic{}, ErrRefused
+		return InertOperation{}, ErrRefused
 	}
 	var rawPlan, rawObjects, rawHistory []byte
 	var completion bool
@@ -52,10 +72,10 @@ func (s Store) InspectOperation(ctx context.Context, id, actor, project uuid.UUI
 			WHERE a.operation_id=o.id),'{}'::jsonb)
 		FROM janua_staging_inert_operations o WHERE o.id=$1 AND o.actor_id=$2 AND o.project_id=$3`, id, actor, project).Scan(&rawPlan, &completion, &rawObjects, &rawHistory)
 	if errors.Is(err, sql.ErrNoRows) {
-		return InertOperationDiagnostic{}, sql.ErrNoRows
+		return InertOperation{}, sql.ErrNoRows
 	}
 	if err != nil {
-		return InertOperationDiagnostic{}, ErrRefused
+		return InertOperation{}, ErrRefused
 	}
 	plan, err := DecodePlan(rawPlan)
 	var objects map[string]inertRecordedObject
@@ -63,27 +83,37 @@ func (s Store) InspectOperation(ctx context.Context, id, actor, project uuid.UUI
 	if err != nil || plan.ID != id || plan.ProjectID != project || len(rawObjects) > 8192 || json.Unmarshal(rawObjects, &objects) != nil || objects == nil ||
 		(completion && len(objects) != len(plan.Objects)) || (!completion && len(objects) != 0) ||
 		len(rawHistory) > 1024 || json.Unmarshal(rawHistory, &history) != nil || history == nil {
-		return InertOperationDiagnostic{}, ErrRefused
+		return InertOperation{}, ErrRefused
 	}
 	for _, object := range plan.Objects {
 		if completion {
 			retained := objects[object.Kind+":"+object.Namespace+"/"+object.Name]
 			if retained.UID == "" || !hash.MatchString(retained.Digest) {
-				return InertOperationDiagnostic{}, ErrRefused
+				return InertOperation{}, ErrRefused
 			}
 		}
 	}
-	diagnostic := InertOperationDiagnostic{JournalState: "prepared", Objects: make([]InertObjectDiagnostic, 0, len(plan.Objects))}
+	operation := InertOperation{Plan: plan, JournalState: "prepared", retained: objects, history: history}
 	if completion {
-		diagnostic.JournalState = "confirmed"
+		operation.JournalState = "confirmed"
 	}
-	for _, object := range plan.Objects {
+	return operation, nil
+}
+
+// InspectOperation loads the operation through LoadOperation. Native GETs are
+// restricted to the validated six retained coordinates.
+func (s Store) InspectOperation(ctx context.Context, id, actor, project uuid.UUID, get func(context.Context, Object) (*unstructured.Unstructured, error)) (InertOperationDiagnostic, error) {
+	operation, err := s.LoadOperation(ctx, id, actor, project)
+	if err != nil {
+		return InertOperationDiagnostic{}, err
+	}
+	diagnostic := InertOperationDiagnostic{JournalState: operation.JournalState, Objects: make([]InertObjectDiagnostic, 0, len(operation.Plan.Objects))}
+	for _, object := range operation.Plan.Objects {
 		key := objectKey(object)
-		retained, recorded := objects[key]
-		row := InertObjectDiagnostic{Kind: object.Kind, Namespace: object.Namespace, Name: object.Name, ReceiptRecorded: recorded, Observation: "unreadable", CreateHistory: history[key]}
+		row := InertObjectDiagnostic{Kind: object.Kind, Namespace: object.Namespace, Name: object.Name, ReceiptRecorded: operation.ReceiptRecorded(object), Observation: "unreadable", CreateHistory: operation.history[key]}
 		if get != nil {
 			actual, err := get(ctx, object)
-			row.Observation = inertObjectObservation(object, retained, actual, err)
+			row.Observation = operation.Observe(object, actual, err)
 		}
 		diagnostic.Objects = append(diagnostic.Objects, row)
 	}
