@@ -36,21 +36,21 @@ func TestLoadRegistry_nautaPanalPublishers(t *testing.T) {
 	require.NotEmpty(t, intake.Targets)
 
 	cases := []struct {
-		id, name, target, vaultPath string
-		keyMap                      map[string]string
+		id, name, target, vaultPath, clientID string
+		keyMap                                map[string]string
 	}{
 		{
-			id: "karafiel-nauta-panal", name: "Karafiel → Nauta Panal (publisher)",
+			id: "karafiel-nauta-panal", name: "Karafiel → Nauta Panal (publisher)", clientID: "jnc_v6ThX057I0lFf8YqLQEeC3gqpSf82ixY",
 			target: "karafiel/nauta-panal-client", vaultPath: "secret/karafiel",
 			keyMap: map[string]string{"nauta_panal_client_id": "client_id", "nauta_panal_client_secret": "client_secret"},
 		},
 		{
-			id: "avala-nauta-panal", name: "Avala → Nauta Panal (publisher)",
+			id: "avala-nauta-panal", name: "Avala → Nauta Panal (publisher)", clientID: "jnc_AX4SQVlWMpy9kpm0PXElBNbIuRHKYgvH",
 			target: "avala/nauta-panal-client", vaultPath: "secret/avala",
 			keyMap: map[string]string{"nauta_panal_client_id": "client_id", "nauta_panal_client_secret": "client_secret"},
 		},
 		{
-			id: "dhanam-nauta-panal", name: "Dhanam → Nauta Panal (publisher)",
+			id: "dhanam-nauta-panal", name: "Dhanam → Nauta Panal (publisher)", clientID: "jnc_JBtRJK26szy29Nrn_Dbp01f4Qk44Mhgl",
 			target: "dhanam/nauta-panal-client", vaultPath: "secret/dhanam",
 			keyMap: map[string]string{"nauta_payment_alert_client_id": "client_id", "nauta_payment_alert_client_secret": "client_secret"},
 		},
@@ -78,7 +78,7 @@ func TestLoadRegistry_nautaPanalPublishers(t *testing.T) {
 			assert.Empty(t, jc.WebsiteURL)
 			require.NotNil(t, jc.IsConfidential)
 			assert.True(t, *jc.IsConfidential)
-			assert.Empty(t, jc.ClientID, "not pinned until the first provision run creates it")
+			assert.Equal(t, c.clientID, jc.ClientID, "pinned after the first provision run created it (2026-12-06)")
 			assert.Contains(t, jc.Description, "madfam-ecosystem")
 			assert.Contains(t, jc.Description, "nauta-plinth-alerts:publish only")
 			assert.Contains(t, jc.Description, "Never a browser login")

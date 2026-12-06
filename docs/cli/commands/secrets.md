@@ -650,7 +650,7 @@ platform-admin session. Order of operations:
    ```
 
 3. Pin each printed `jnc_…` id as `client_id` in both registry copies, in a
-   follow-up PR.
+   follow-up PR. (Done for all three on 2026-12-06.)
 4. The pilot bindings (`karafiel/nauta-panal-pilot`, `avala/nauta-panal-pilot`,
    `dhanam/nauta-panal-pilot`) and Nauta's `nauta/erp-notification-producers`
    are owner-attested values, submitted through the intake separately. Wire a

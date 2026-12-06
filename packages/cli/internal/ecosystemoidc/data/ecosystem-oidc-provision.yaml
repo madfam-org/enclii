@@ -478,8 +478,9 @@ platforms:
   #   dhanam    the API's scheduled-payments Nauta payment-alert job,
   #             dhanam-nauta-panal ExternalSecret (secret/dhanam).
   #
-  # NOT pinned with a client_id: the first provision run of each CREATES the
-  # client and prints its jnc_… id; pin it here (both copies).
+  # PINNED 2026-12-06: the first provision run of each created the client
+  # (after `scope-holders` reported no other holder of the scope); later runs
+  # reconcile by these ids, and a name or confidentiality mismatch fails closed.
   # ---------------------------------------------------------------------------
   karafiel-nauta-panal:
     intake_target: karafiel/nauta-panal-client
@@ -490,6 +491,7 @@ platforms:
       name: Karafiel → Nauta Panal (publisher)
       client_key: karafiel-nauta-panal  # pragma: allowlist secret
       audience: nauta-api
+      client_id: jnc_v6ThX057I0lFf8YqLQEeC3gqpSf82ixY
       description: Machine identity (client_credentials) of Karafiel's Panal compliance publisher (worker), which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
@@ -507,6 +509,7 @@ platforms:
       name: Avala → Nauta Panal (publisher)
       client_key: avala-nauta-panal  # pragma: allowlist secret
       audience: nauta-api
+      client_id: jnc_AX4SQVlWMpy9kpm0PXElBNbIuRHKYgvH
       description: Machine identity (client_credentials) of Avala's Panal notification publisher, which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
@@ -524,6 +527,7 @@ platforms:
       name: Dhanam → Nauta Panal (publisher)
       client_key: dhanam-nauta-panal  # pragma: allowlist secret
       audience: nauta-api
+      client_id: jnc_JBtRJK26szy29Nrn_Dbp01f4Qk44Mhgl
       description: Machine identity (client_credentials) of Dhanam's scheduled-payments Nauta payment-alert job, which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643

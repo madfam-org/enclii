@@ -152,6 +152,20 @@ func auditRegistry(t *testing.T) *Registry {
 	return reg
 }
 
+// unpinnedAuditRegistry is the embedded registry with the three Panal
+// publishers' pinned client ids cleared, so a test can exercise matching an
+// unpinned platform by exact name (the state before their first provision run).
+func unpinnedAuditRegistry(t *testing.T) *Registry {
+	t.Helper()
+	reg := auditRegistry(t)
+	for _, id := range []string{"karafiel-nauta-panal", "avala-nauta-panal", "dhanam-nauta-panal"} {
+		platform := reg.Platforms[id]
+		platform.JanuaClient.ClientID = ""
+		reg.Platforms[id] = platform
+	}
+	return reg
+}
+
 func TestScopeHoldersZeroHoldersIsClean(t *testing.T) {
 	f := &scopeInventory{t: t, clients: []remoteOAuthClient{numberedClient(0), numberedClient(1)}}
 	report, err := f.serve().ScopeHolders(context.Background(), auditRegistry(t), panalScope)
@@ -182,7 +196,7 @@ func TestScopeHoldersReportsUndeclaredHolderMetadata(t *testing.T) {
 }
 
 func TestScopeHoldersDeclaredByUnpinnedName(t *testing.T) {
-	reg := auditRegistry(t)
+	reg := unpinnedAuditRegistry(t)
 	declared := panalHolder(0, reg.Platforms["karafiel-nauta-panal"].JanuaClient.Name)
 	// Same name but a different organization: a lookalike, never declared.
 	lookalike := panalHolder(1, reg.Platforms["avala-nauta-panal"].JanuaClient.Name)
@@ -345,7 +359,7 @@ func truePtr() *bool { v := true; return &v }
 // The right name holding more than the platform declares, or two live clients
 // matching one platform, is never counted as declared.
 func TestScopeHoldersDeclaredNeedsExactScopesAndOneMatch(t *testing.T) {
-	reg := auditRegistry(t)
+	reg := unpinnedAuditRegistry(t)
 	name := reg.Platforms["karafiel-nauta-panal"].JanuaClient.Name
 
 	broader := panalHolder(0, name)
@@ -406,4 +420,23 @@ func TestScopeHoldersRefusesAnUnprovenCompleteRead(t *testing.T) {
 			require.Zero(t, report.Listed)
 		})
 	}
+}
+
+// Pinned platforms match only by their pinned client id, never by name.
+func TestScopeHoldersPinnedPublishersMatchByID(t *testing.T) {
+	reg := auditRegistry(t)
+	pinned := reg.Platforms["karafiel-nauta-panal"].JanuaClient
+	require.NotEmpty(t, pinned.ClientID)
+	holder := panalHolder(0, pinned.Name)
+	f := &scopeInventory{t: t, clients: []remoteOAuthClient{holder}}
+	report, err := f.serve().ScopeHolders(context.Background(), reg, panalScope)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Undeclared, "the right name with another id is not the pinned client")
+
+	holder.ClientID = pinned.ClientID
+	f = &scopeInventory{t: t, clients: []remoteOAuthClient{holder}}
+	report, err = f.serve().ScopeHolders(context.Background(), reg, panalScope)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Declared)
+	require.Equal(t, "karafiel-nauta-panal", report.Clients[0].Platform)
 }
