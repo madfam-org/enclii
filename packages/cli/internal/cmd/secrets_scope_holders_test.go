@@ -108,7 +108,7 @@ func TestScopeHoldersCommandCleanAuditExitsZero(t *testing.T) {
 }
 
 func TestScopeHoldersCommandDeclaredHolderExitsZero(t *testing.T) {
-	declared := scopeHolderItem("00000000-0000-4000-8000-000000000002", "jnc_karafiel_panal", "Karafiel → Nauta Panal (publisher)", "nauta-api", "nauta-plinth-alerts:publish")
+	declared := scopeHolderItem("00000000-0000-4000-8000-000000000002", "jnc_v6ThX057I0lFf8YqLQEeC3gqpSf82ixY", "Karafiel → Nauta Panal (publisher)", "nauta-api", "nauta-plinth-alerts:publish")
 	out, requests, err := runScopeHolders(t, []map[string]interface{}{declared}, "--scope", "nauta-plinth-alerts:publish")
 	require.NoError(t, err)
 	require.Contains(t, out, "holder declared=true platform=karafiel-nauta-panal")
