@@ -380,6 +380,90 @@ client's two `madfam.io` portal hosts → the same two hosts on the client's own
 apex, both 301. Nothing reconciles them: if someone
 deletes one in the dashboard, no Enclii check notices.
 
+## Alias domains: a whole zone that only redirects
+
+An alias domain is a second domain whose only job is to send every request to a
+canonical one. It has no Service, no tunnel route and no `domains:` entry in any
+manifest: a zone, two placeholder records and one redirect at the edge.
+
+`<alias-domain>` and `<canonical-host>` below are placeholders. The sequence was
+run end to end on **2026-12-05**.
+
+### The order of the steps
+
+1. **The registrar's per-domain API access must be on.** With it off, Enclii
+   lists the domain but `providers porkbun nameservers` and `nameservers-apply`
+   fail with the registrar's `API_ACCESS_DISABLED`. Turning it on is a step in
+   the registrar's own dashboard. Check the `apiAccess` field:
+
+   ```bash
+   enclii providers porkbun domains <alias-domain> --json
+   ```
+
+2. **Create the zone.** This does not depend on step 1. The answer names the
+   zone's nameserver pair.
+
+   ```bash
+   enclii providers cloudflare zone-add-apply <alias-domain> --apply --reason "alias zone for <canonical-host>"
+   ```
+
+3. **Move the nameservers** to that pair with `providers porkbun nameservers-apply`.
+
+4. **Wait until the zone is `active`.** By default `dns`, `dns-apply` and
+   `zone-settings-apply` refuse a zone that is still `pending` (`zone ... is not
+   active`). The server accepts `allow_pending_zone="true"` on `dns-apply` to
+   stage records ahead of the move; `zone-settings-apply` has no such opt-in.
+
+   ```bash
+   enclii providers cloudflare zones <alias-domain> --json
+   ```
+
+5. **Placeholder records and the HTTPS posture.** A proxied record that points
+   at a documentation address makes the name resolve to the edge without naming
+   an origin; the wildcard covers `www` and every other subdomain.
+
+   ```bash
+   enclii providers cloudflare dns-apply <alias-domain> --type=A --content=192.0.2.1 --proxied=true --apply --reason "placeholder apex record"
+   enclii providers cloudflare dns-apply '*.<alias-domain>' --type=A --content=192.0.2.1 --proxied=true --apply --reason "placeholder wildcard record"
+   enclii providers cloudflare zone-settings-apply <alias-domain> --apply --reason "HTTPS posture"
+   ```
+
+   If the domain receives no mail, add the null-mail set through `dns-apply` as
+   well: `MX 0 .`, `v=spf1 -all`, and a `_dmarc` record with `p=reject`. A
+   nameserver move ends any mail forwarding the registrar was doing.
+
+6. **The redirect itself** is made the way the host-redirect section above
+   describes ([#538](https://github.com/madfam-org/enclii/issues/538)).
+
+### One rule for the whole zone
+
+For a zone that only redirects, a single **Page Rule** covers the apex and every
+subdomain: zone → **Rules → Page Rules → Create Page Rule**.
+
+| Field | Value |
+|---|---|
+| URL | `*<alias-domain>/*` |
+| Setting | Forwarding URL |
+| Status code | `301 - Permanent Redirect` |
+| Destination | `https://<canonical-host>/$2` |
+
+`$2` is what the second `*` matched, so the path and the query string carry
+over. A Redirect Rule whose filter is `Hostname equals <alias-domain>` does the
+same for the apex only: `www` and other subdomains fall through to whatever the
+record points at. If you use a Redirect Rule here, match every host you mean.
+
+If the dashboard warns that the name may not be proxied and offers to create a
+DNS record, decline when the placeholders already exist.
+
+Verify the apex, `www` and one made-up subdomain, over both schemes, and read
+the `Location` header:
+
+```bash
+curl -sSI "https://www.<alias-domain>/some/path?x=1" | grep -i '^HTTP/\|^location'
+# HTTP/2 301
+# location: https://<canonical-host>/some/path?x=1
+```
+
 ## Resolver caveat after a nameserver switch
 
 For up to the **old** zone's NS TTL after a registrar delegation change, clients
@@ -403,6 +487,11 @@ dig +short NS <client-domain> @8.8.8.8
 correctly at the authoritative nameservers, until the public resolvers agree.**
 Re-applying a correct record because a stale resolver disagreed is how a working
 zone gets churned.
+
+Some public resolvers let you clear a cached name by hand instead of waiting out
+the TTL. Cloudflare's resolver has a purge form at
+`https://one.one.one.one/purge-cache/` (purge `NS` first, then the record type
+you are checking); it followed a new delegation within a minute on 2026-12-05.
 
 ## CLI gotchas
 
