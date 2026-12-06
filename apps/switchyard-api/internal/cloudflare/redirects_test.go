@@ -94,23 +94,25 @@ func TestGetRedirectRulesetNumbersRulesInListOrder(t *testing.T) {
 	}
 }
 
-// TestCreateRedirectRuleOnAZoneWithoutRulesCreatesTheEntrypoint: with no
-// entrypoint there is no ruleset id to add a rule to, so the first rule is
-// written by creating the entrypoint with that one rule in it.
-func TestCreateRedirectRuleOnAZoneWithoutRulesCreatesTheEntrypoint(t *testing.T) {
-	var gotMethod, gotPath string
+// TestCreateRedirectRuleOnAZoneWithoutRulesCreatesThePhaseRuleset: with no
+// ruleset there is no id to add a rule to, so the first rule is written by
+// creating the phase ruleset with that one rule in it. The create is a POST to
+// the zone's rulesets, which the provider refuses when a ruleset for the phase
+// exists; a PUT of the entrypoint would replace one.
+func TestCreateRedirectRuleOnAZoneWithoutRulesCreatesThePhaseRuleset(t *testing.T) {
+	var requests []string
 	var gotBody map[string]json.RawMessage
 	rule := redirectRuleFixture("", "old.example.com", "https://new.example.com")
 
 	client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath = r.Method, r.URL.Path
+		requests = append(requests, r.Method+" "+r.URL.Path)
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &gotBody)
 		stored := rule
 		stored.ID = "new1"
 		writeJSON(t, w, http.StatusOK, APIResponse[RedirectRuleset]{
 			Success: true,
-			Result:  RedirectRuleset{ID: "rs1", Rules: []RedirectRule{stored}},
+			Result:  RedirectRuleset{ID: "rs1", Phase: RedirectPhase, Rules: []RedirectRule{stored}},
 		})
 	})
 	defer done()
@@ -119,14 +121,75 @@ func TestCreateRedirectRuleOnAZoneWithoutRulesCreatesTheEntrypoint(t *testing.T)
 	if err != nil {
 		t.Fatalf("CreateRedirectRule() error = %v", err)
 	}
-	if gotMethod != http.MethodPut || gotPath != "/zones/zone123/rulesets/phases/http_request_dynamic_redirect/entrypoint" {
-		t.Errorf("request = %s %s, want PUT on the phase entrypoint", gotMethod, gotPath)
+	if len(requests) != 1 || requests[0] != "POST /zones/zone123/rulesets" {
+		t.Fatalf("requests = %v, want exactly one POST /zones/zone123/rulesets", requests)
 	}
-	if _, ok := gotBody["rules"]; !ok {
-		t.Errorf("the entrypoint body must carry a rules list, got keys %v", gotBody)
+	for field, want := range map[string]string{"kind": `"zone"`, "phase": `"http_request_dynamic_redirect"`, "name": `"default"`} {
+		if got := string(gotBody[field]); got != want {
+			t.Errorf("body %s = %s, want %s", field, got, want)
+		}
+	}
+	var rules []map[string]json.RawMessage
+	if err := json.Unmarshal(gotBody["rules"], &rules); err != nil || len(rules) != 1 {
+		t.Fatalf("the create must carry exactly the one new rule, got %s (%v)", gotBody["rules"], err)
+	}
+	if string(rules[0]["expression"]) != `"(http.host eq \"old.example.com\")"` {
+		t.Errorf("rule expression = %s", rules[0]["expression"])
+	}
+	if _, sentPosition := rules[0]["position"]; sentPosition {
+		t.Error("the rule payload must not carry the client-side position")
 	}
 	if created.ID != "new1" || created.Position != 1 {
 		t.Errorf("created = %+v, want the rule Cloudflare stored, at position 1", created)
+	}
+}
+
+// TestCreateRedirectRuleStopsWhenThePhaseRulesetAlreadyExists: the zone was
+// read as having no ruleset, but one exists by the time of the write. The
+// provider refuses the create; the client reports that, and never falls back
+// to a write that would replace the list.
+func TestCreateRedirectRuleStopsWhenThePhaseRulesetAlreadyExists(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusConflict} {
+		var requests []string
+		client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			requests = append(requests, r.Method+" "+r.URL.Path)
+			writeJSON(t, w, status, APIResponse[any]{
+				Success: false,
+				Errors:  []APIError{{Code: 20217, Message: "a ruleset of this kind and phase already exists"}},
+			})
+		})
+		created, err := client.CreateRedirectRule(context.Background(), "zone123",
+			nil, redirectRuleFixture("", "old.example.com", "https://new.example.com"))
+		done()
+		if err == nil || !errors.Is(err, ErrRedirectRulesetExists) {
+			t.Fatalf("HTTP %d: err = %v (created %+v), want ErrRedirectRulesetExists", status, err, created)
+		}
+		if !strings.Contains(err.Error(), "read the zone's redirects again") {
+			t.Errorf("HTTP %d: the error must tell the operator to read again, got %v", status, err)
+		}
+		if len(requests) != 1 || requests[0] != "POST /zones/zone123/rulesets" {
+			t.Fatalf("HTTP %d: requests = %v, want the one refused POST and nothing after it", status, requests)
+		}
+	}
+}
+
+// TestCreateRedirectRuleReportsOtherCreateFailuresAsThemselves: a permission
+// or server error is not dressed up as "the ruleset exists".
+func TestCreateRedirectRuleReportsOtherCreateFailuresAsThemselves(t *testing.T) {
+	client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			t.Errorf("unexpected PUT %s", r.URL.Path)
+		}
+		writeJSON(t, w, http.StatusForbidden, APIResponse[any]{
+			Success: false,
+			Errors:  []APIError{{Code: 10000, Message: "Authentication error"}},
+		})
+	})
+	defer done()
+	_, err := client.CreateRedirectRule(context.Background(), "zone123",
+		nil, redirectRuleFixture("", "old.example.com", "https://new.example.com"))
+	if err == nil || errors.Is(err, ErrRedirectRulesetExists) {
+		t.Fatalf("err = %v, want a plain create failure", err)
 	}
 }
 
@@ -267,5 +330,31 @@ func TestAPIErrorCarriesTheHTTPStatus(t *testing.T) {
 	}
 	if rendered := apiErr.Error(); strings.Contains(rendered, "403") {
 		t.Errorf("the rendered error text must not change, got %q", rendered)
+	}
+}
+
+// TestListDNSRecordsForZoneRefusesAnUndecidableListing: the redirect plan
+// lists the names a rule would capture from this listing, so a full page with
+// no pagination metadata is an error, never a complete zone.
+func TestListDNSRecordsForZoneRefusesAnUndecidableListing(t *testing.T) {
+	page := make([]DNSRecord, 100)
+	for i := range page {
+		page[i] = DNSRecord{ID: "r", Name: "a.example.com", Type: "A", Content: "192.0.2.1"}
+	}
+	client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, http.StatusOK, APIResponse[[]DNSRecord]{Success: true, Result: page})
+	})
+	defer done()
+	if records, err := client.ListDNSRecordsForZone(context.Background(), "zone123"); err == nil {
+		t.Fatalf("a full page with no result_info must be an error, got %d records", len(records))
+	}
+
+	short, doneShort := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, http.StatusOK, APIResponse[[]DNSRecord]{Success: true, Result: page[:3]})
+	})
+	defer doneShort()
+	records, err := short.ListDNSRecordsForZone(context.Background(), "zone123")
+	if err != nil || len(records) != 3 {
+		t.Fatalf("a short page is a complete listing, got %d records, err %v", len(records), err)
 	}
 }

@@ -105,6 +105,15 @@ func numberRedirectRules(ruleset *RedirectRuleset) {
 	}
 }
 
+// redirectRulesetCreateRefused reports whether a failed ruleset create is the
+// provider refusing it (a ruleset for the phase already exists, or the request
+// conflicts with the zone's state) rather than a transport or permission
+// failure. Both cases have written nothing; the distinction only decides which
+// message the operator reads.
+func redirectRulesetCreateRefused(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusConflict
+}
+
 func redirectEntrypointPath(zoneID string) string {
 	return fmt.Sprintf("/zones/%s/rulesets/phases/%s/entrypoint", zoneID, RedirectPhase)
 }
@@ -140,13 +149,33 @@ func (c *Client) GetRedirectRuleset(ctx context.Context, zoneID string) (*Redire
 	return &ruleset, nil
 }
 
+// ErrRedirectRulesetExists is returned when the zone was read as having no
+// redirect ruleset but the provider refused to create one: a ruleset for the
+// phase exists after all, most likely created after the read. Nothing was
+// written. The caller must read the zone again and plan from that reading.
+var ErrRedirectRulesetExists = errors.New("cloudflare: the zone's redirect ruleset could not be created, most likely because one exists now that did not when the zone was read; nothing was written, read the zone's redirects again and re-run the dry run")
+
+// redirectRulesetCreatePayload creates the zone's redirect phase ruleset with
+// its first rule.
+type redirectRulesetCreatePayload struct {
+	Name        string                `json:"name"`
+	Description string                `json:"description,omitempty"`
+	Kind        string                `json:"kind"`
+	Phase       string                `json:"phase"`
+	Rules       []redirectRulePayload `json:"rules"`
+}
+
 // CreateRedirectRule appends rule to the zone's Redirect Rules and returns the
 // rule as Cloudflare stored it.
 //
-// ruleset is what GetRedirectRuleset returned. When it is nil the zone has no
-// entrypoint yet, and the rule is written by creating one. When it is not nil
-// the rule is added to it with the single-rule endpoint, which leaves every
-// existing rule exactly where it is: this function never rewrites the list.
+// ruleset is what GetRedirectRuleset returned. When it is not nil the rule is
+// added to it with the single-rule endpoint, which leaves every existing rule
+// exactly where it is. When it is nil the zone had no redirect ruleset at the
+// time of the read, and the rule is written by CREATING the phase ruleset with
+// a POST to the zone's rulesets. The provider refuses that create when a
+// ruleset for the phase already exists, so a stale or mistaken "none" cannot
+// replace a list: it fails with ErrRedirectRulesetExists instead. The entrypoint
+// is never PUT, because a PUT replaces whatever list is there.
 func (c *Client) CreateRedirectRule(ctx context.Context, zoneID string, ruleset *RedirectRuleset, rule RedirectRule) (*RedirectRule, error) {
 	if zoneID == "" {
 		return nil, fmt.Errorf("cloudflare: zone id is required to create a redirect rule")
@@ -158,13 +187,21 @@ func (c *Client) CreateRedirectRule(ctx context.Context, zoneID string, ruleset 
 		resp APIResponse[RedirectRuleset]
 	)
 	if ruleset == nil {
-		body, err = json.Marshal(struct {
-			Rules []redirectRulePayload `json:"rules"`
-		}{Rules: []redirectRulePayload{newRedirectRulePayload(rule)}})
+		body, err = json.Marshal(redirectRulesetCreatePayload{
+			Name:        "default",
+			Description: "Redirect Rules",
+			Kind:        "zone",
+			Phase:       RedirectPhase,
+			Rules:       []redirectRulePayload{newRedirectRulePayload(rule)},
+		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal redirect ruleset: %w", err)
 		}
-		err = c.put(ctx, redirectEntrypointPath(zoneID), bytes.NewReader(body), &resp)
+		err = c.post(ctx, fmt.Sprintf("/zones/%s/rulesets", zoneID), bytes.NewReader(body), &resp)
+		var apiErr *APIError
+		if err != nil && errors.As(err, &apiErr) && redirectRulesetCreateRefused(apiErr.HTTPStatus) {
+			return nil, fmt.Errorf("%w (provider said: %s)", ErrRedirectRulesetExists, apiErr.Message)
+		}
 	} else {
 		if ruleset.ID == "" {
 			return nil, fmt.Errorf("cloudflare: the redirect ruleset has no id, so a rule cannot be added to it")
