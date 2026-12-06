@@ -486,7 +486,16 @@ enclii ops addons backup-credential --rotate              # plan a rotation
   an audit row before any mutation and a result row after.
 - A Cloudflare refusal is `blocked` (HTTP 424) and names the permission the
   switchyard-api token lacks; nothing is written to Vault.
-- A failed Vault write revokes the newly minted token.
+- A failed Vault write revokes the newly minted token, unless Vault turns out
+  to hold it (a write can commit and still report an error): then it is kept
+  and the answer carries a warning.
+- Once it has started, the apply no longer follows the request. A caller that
+  times out or disconnects after the mint does not leave a token that is
+  neither stored nor revoked.
+- Just before the Vault write the apply reads the stored credential again. If
+  another apply of the same plan got there first (switchyard-api runs more
+  than one replica), this one revokes its own token and answers `409`; run the
+  dry run again.
 - Running instances pick up the new credential within one backup sweep
   (about 10 minutes): the sweep replaces each addon namespace's copy and
   annotates the Cluster `enclii.dev/backup-credential-version`, because CNPG

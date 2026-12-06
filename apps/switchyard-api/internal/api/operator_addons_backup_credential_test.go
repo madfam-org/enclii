@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,6 +44,8 @@ const (
 // counts every mutation, so "nothing was minted" is a number, not a hope.
 type bcCloudflare struct {
 	server       *httptest.Server
+	onMint       func() // runs after a token is minted, before the answer is sent
+	mintNoValue  bool
 	bucketExists bool
 	mintForbid   bool
 	creates      int
@@ -87,6 +90,13 @@ func newBCCloudflare(t *testing.T) *bcCloudflare {
 			if len(body.Policies) != 1 || len(body.Policies[0].Resources) != 1 || body.Policies[0].Resources[want] != "*" {
 				t.Errorf("token is not scoped to the one bucket: %+v", body.Policies)
 			}
+			if cf.onMint != nil {
+				cf.onMint()
+			}
+			if cf.mintNoValue {
+				_, _ = fmt.Fprintf(w, `{"success":true,"errors":[],"result":{"id":"tok-%d","value":""}}`, cf.mints)
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{"success":true,"errors":[],"result":{"id":"tok-%d","value":"raw-token-value-%d"}}`, cf.mints, cf.mints)
 		case r.Method == http.MethodDelete && strings.Contains(path, "/tokens/"):
 			cf.revokes = append(cf.revokes, path[strings.LastIndex(path, "/")+1:])
@@ -102,11 +112,24 @@ func newBCCloudflare(t *testing.T) *bcCloudflare {
 
 type bcFixture struct {
 	router  *gin.Engine
+	handler *Handler
 	cf      *bcCloudflare
 	vault   *fakeVault
 	dyn     *dynamicfake.FakeDynamicClient
 	mock    sqlmock.Sqlmock
 	logFile string
+	// reqCtx, when set, is the context of the next requests: a test cancels it
+	// to play a caller that went away.
+	reqCtx context.Context
+}
+
+// bcCommitThenFailVault stores the write and then reports an error, the way a
+// timeout after the commit does.
+type bcCommitThenFailVault struct{ *fakeVault }
+
+func (v bcCommitThenFailVault) MergeSecretData(ctx context.Context, path string, updates map[string]interface{}) (int, error) {
+	_, _ = v.fakeVault.MergeSecretData(ctx, path, updates)
+	return 0, errors.New("context deadline exceeded")
 }
 
 func newBCFixture(t *testing.T) *bcFixture {
@@ -143,7 +166,7 @@ func newBCFixture(t *testing.T) *bcFixture {
 		c.Next()
 	})
 	router.POST("/v1/ops/:domain/:action", h.HandleOpsOperation)
-	return &bcFixture{router: router, cf: cf, vault: vault, dyn: dyn, mock: mock, logFile: logFile}
+	return &bcFixture{router: router, handler: h, cf: cf, vault: vault, dyn: dyn, mock: mock, logFile: logFile}
 }
 
 func (f *bcFixture) post(t *testing.T, req operatorOperationRequest) (int, map[string]any, string) {
@@ -153,6 +176,9 @@ func (f *bcFixture) post(t *testing.T, req operatorOperationRequest) (int, map[s
 	require.NoError(t, err)
 	httpReq := httptest.NewRequest(http.MethodPost, "/v1/ops/addons/backup-credential", bytes.NewReader(body))
 	httpReq.Header.Set("Content-Type", "application/json")
+	if f.reqCtx != nil {
+		httpReq = httpReq.WithContext(f.reqCtx)
+	}
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, httpReq)
 	var resp map[string]any
@@ -318,6 +344,92 @@ func TestOpsAddonsBackupCredentialRevokesTheTokenWhenVaultRefusesTheWrite(t *tes
 	assert.Equal(t, http.StatusFailedDependency, code, resp, "an upstream failure is sent as 424 so the summary survives Cloudflare")
 	assert.Contains(t, resp["summary"], "the new token was revoked")
 	assert.Equal(t, []string{"tok-1"}, f.cf.revokes, "a token nobody holds is revoked")
+}
+
+// A caller that times out or disconnects after the mint used to leave a live
+// bucket-scoped token neither stored nor revoked: the Vault write failed on
+// the cancelled context, and so did the revoke.
+func TestOpsAddonsBackupCredentialFinishesWhenTheCallerGoesAway(t *testing.T) {
+	f := newBCFixture(t)
+	_, hash := f.dryRun(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.reqCtx = ctx
+	f.cf.onMint = cancel // the caller gives up the moment the token exists
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	code, resp, _ := f.apply(t, hash, nil)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Equal(t, "tok-1", f.vault.str(t, bcVault, bcKeyID), "a token that was minted is stored, not orphaned")
+	assert.Empty(t, f.cf.revokes)
+	assert.NoError(t, f.mock.ExpectationsWereMet(), "both audit rows are written on the detached context")
+	es, err := f.dyn.Resource(externalSecretGVR).Namespace("enclii").Get(t.Context(), "enclii-db-backup-credentials", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.NotEmpty(t, es.GetAnnotations()["force-sync"], "and the ExternalSecret is still refreshed")
+}
+
+// The mutex serialises one process and switchyard-api runs two replicas. Two
+// applies of one reviewed plan used to both mint; the last write won and the
+// other token stayed live.
+func TestOpsAddonsBackupCredentialYieldsToAnotherApplyThatWonTheRace(t *testing.T) {
+	f := newBCFixture(t)
+	_, hash := f.dryRun(t, nil)
+	// The other replica stores its own credential while this one is minting.
+	f.cf.onMint = func() {
+		f.vault.data[bcVault] = map[string]interface{}{bcKeyID: "tok-other", bcKeySec: "other-secret"}
+	}
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	code, resp, _ := f.apply(t, hash, nil)
+	assert.Equal(t, http.StatusConflict, code, resp)
+	assert.Equal(t, []string{"tok-1"}, f.cf.revokes, "the loser revokes its own token")
+	assert.Equal(t, "tok-other", f.vault.str(t, bcVault, bcKeyID), "and does not overwrite the winner")
+	assert.Zero(t, f.vault.writes)
+	assert.NoError(t, f.mock.ExpectationsWereMet(), "the conflict is recorded as a failure row")
+}
+
+// The same race on a rotation: both replicas saw the same outgoing token.
+func TestOpsAddonsBackupCredentialRotationYieldsToAnotherRotation(t *testing.T) {
+	f := newBCFixture(t)
+	f.cf.bucketExists = true
+	f.vault.data[bcVault] = map[string]interface{}{bcKeyID: "tok-old", bcKeySec: "old-secret"}
+	_, hash := f.dryRun(t, map[string]string{"rotate": "true"})
+	f.cf.onMint = func() {
+		f.vault.data[bcVault] = map[string]interface{}{bcKeyID: "tok-other", bcKeySec: "other-secret"}
+	}
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	code, resp, _ := f.apply(t, hash, map[string]string{"rotate": "true"})
+	assert.Equal(t, http.StatusConflict, code, resp)
+	assert.Equal(t, []string{"tok-1"}, f.cf.revokes, "only its own new token; never the outgoing one clusters still archive with")
+	assert.Equal(t, "tok-other", f.vault.str(t, bcVault, bcKeyID))
+}
+
+// A write can commit and still report an error. Revoking the token then would
+// leave every addon cluster archiving with a dead credential.
+func TestOpsAddonsBackupCredentialKeepsACredentialVaultHoldsDespiteAWriteError(t *testing.T) {
+	f := newBCFixture(t)
+	f.handler.vaultClient = bcCommitThenFailVault{f.vault}
+	_, hash := f.dryRun(t, nil)
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	code, resp, _ := f.apply(t, hash, nil)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Empty(t, f.cf.revokes)
+	assert.Equal(t, "tok-1", f.vault.str(t, bcVault, bcKeyID))
+	assert.Contains(t, fmt.Sprint(resp["warnings"]), "holds the new credential")
+}
+
+func TestOpsAddonsBackupCredentialRevokesATokenWhoseValueNeverArrived(t *testing.T) {
+	f := newBCFixture(t)
+	f.cf.mintNoValue = true
+	_, hash := f.dryRun(t, nil)
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	f.mock.ExpectExec(`INSERT INTO audit_logs`).WillReturnResult(sqlmock.NewResult(1, 1))
+	code, resp, _ := f.apply(t, hash, nil)
+	assert.Equal(t, http.StatusFailedDependency, code, resp)
+	assert.Equal(t, []string{"tok-1"}, f.cf.revokes, "a token nobody can use is revoked at once")
+	assert.Contains(t, resp["summary"], "was revoked")
+	assert.Zero(t, f.vault.writes)
 }
 
 func TestOpsAddonsBackupCredentialMintsNothingWithoutAnAuditRow(t *testing.T) {

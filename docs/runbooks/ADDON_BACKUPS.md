@@ -194,7 +194,16 @@ Properties:
   Storage Write" to create or read the bucket. Nothing is written to Vault.
   The dry run cannot prove the mint permission; only the apply exercises it.
 - **A failed Vault write revokes the new token,** so no unrecorded credential
-  is left behind.
+  is left behind. If Vault turns out to hold the new credential (a write can
+  commit and still report an error), it is kept and the answer carries a
+  warning.
+- **A caller that goes away does not orphan a token.** Once the apply has
+  started it finishes on its own clock, whether or not the CLI is still
+  waiting. If the CLI timed out, run the dry run again: a plan of `keep` means
+  the apply completed.
+- **Two applies of one plan do not both win.** Before the Vault write the
+  apply reads the stored credential again; the one that finds it changed
+  revokes its own token and answers `409`.
 - **Endpoint guard.** The plan is refused if `ENCLII_ADDON_BACKUP_ENDPOINT_URL`
   is not the account switchyard-api provisions in.
 
