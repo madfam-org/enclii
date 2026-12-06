@@ -483,7 +483,8 @@ canonical one. It has no Service, no tunnel route and no `domains:` entry in any
 manifest: a zone, two placeholder records and one redirect at the edge.
 
 `<alias-domain>` and `<canonical-host>` below are placeholders. The sequence was
-run end to end on **2026-12-05**.
+run end to end on **2026-12-05**, with the redirect made as the dashboard Page
+Rule in the fallback below; `redirect-apply` was not part of that run.
 
 ### The order of the steps
 
@@ -507,8 +508,9 @@ run end to end on **2026-12-05**.
 
 4. **Wait until the zone is `active`.** By default `dns`, `dns-apply` and
    `zone-settings-apply` refuse a zone that is still `pending` (`zone ... is not
-   active`). The server accepts `allow_pending_zone="true"` on `dns-apply` to
-   stage records ahead of the move; `zone-settings-apply` has no such opt-in.
+   active`). `dns-apply --allow-pending-zone` stages records ahead of the move
+   (it sends `allow_pending_zone="true"`); `zone-settings-apply` has no such
+   opt-in.
 
    ```bash
    enclii providers cloudflare zones <alias-domain> --json
@@ -528,12 +530,34 @@ run end to end on **2026-12-05**.
    well: `MX 0 .`, `v=spf1 -all`, and a `_dmarc` record with `p=reject`. A
    nameserver move ends any mail forwarding the registrar was doing.
 
-6. **The redirect itself** is made the way the host-redirect section above
-   describes ([#538](https://github.com/madfam-org/enclii/issues/538)).
+6. **The redirect itself** is one `redirect-apply --include-subdomains`, as the
+   host-redirect section above describes
+   ([#538](https://github.com/madfam-org/enclii/issues/538)): dry run first,
+   then the apply. See the next section.
 
 ### One rule for the whole zone
 
-For a zone that only redirects, a single **Page Rule** covers the apex and every
+For a zone that only redirects, one Redirect Rule with `--include-subdomains`
+covers the apex and every subdomain. Read the dry run before applying it:
+
+```bash
+# Dry run: prints the plan, including the records the rule would capture
+enclii providers cloudflare redirect-apply <alias-domain> --to https://<canonical-host> --include-subdomains
+
+# Apply exactly that plan
+enclii providers cloudflare redirect-apply <alias-domain> --to https://<canonical-host> --include-subdomains \
+  --apply --reason "alias domain redirects to <canonical-host>"
+```
+
+The two placeholder records from step 5 are placeholders, so this needs no
+`--allow-live-records`. A zone with a real record under the alias (an address
+outside the documentation ranges, or a CNAME) is refused with
+`live_records_captured` until you pass `--allow-live-records`, because every
+request for that name would start redirecting. If a Page Rule below already does
+the same job, the plan is a `noop` with `served_by: page_rule`.
+
+**Fallback, when the operation cannot be used** (for example a token without
+the Redirect Rules scope): a single **Page Rule** covers the apex and every
 subdomain: zone → **Rules → Page Rules → Create Page Rule**.
 
 | Field | Value |
