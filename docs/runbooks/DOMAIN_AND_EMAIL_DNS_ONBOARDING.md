@@ -404,9 +404,11 @@ What the plan decides, from one read of the zone that the apply then reuses:
   Redirect Rules are evaluated first, so a new one would take the host over;
   change or remove the Page Rule by hand first.
 - **`redirect_ruleset_exists`** (`409`, apply only): the zone was read as having
-  no Redirect Rules, but by the time of the write the provider refused to create
-  the zone's redirect ruleset because one exists. Nothing was written; run
-  `redirects` and the dry run again.
+  no Redirect Rules, the provider refused to create the zone's redirect ruleset,
+  and reading the zone again shows one exists now. Nothing was written; run
+  `redirects` and the dry run again. When the second read still finds no
+  ruleset, the refusal was about the request itself and is reported as
+  `provider_apply_failed` with the provider's message.
 
 Every read the plan depends on fails closed: unreadable Redirect Rules, Page
 Rules, DNS records or zone listing stop the plan with `provider_read_failed`,

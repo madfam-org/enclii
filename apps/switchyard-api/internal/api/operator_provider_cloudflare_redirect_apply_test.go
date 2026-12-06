@@ -37,8 +37,11 @@ type fakeRedirectZone struct {
 	zoneListsBeforeFailure int
 	zoneLists              int
 	// rulesetExists makes the phase ruleset create fail as the provider does
-	// when one already exists.
+	// when one already exists: refused, and a ruleset is there on the next
+	// read. createRefused refuses the create for another reason: the next
+	// read still finds no ruleset.
 	rulesetExists bool
+	createRefused bool
 	// declared are the hostnames services declare; declaredError makes that
 	// registry unreadable.
 	declared      []string
@@ -139,8 +142,14 @@ func (f *fakeRedirectZone) serve(w http.ResponseWriter, r *http.Request) {
 		write(http.StatusNotImplemented, cloudflare.APIResponse[any]{})
 	case r.Method == http.MethodPost && r.URL.Path == "/zones/z1/rulesets" && f.rulesetExists:
 		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
+		f.ruleset = &cloudflare.RedirectRuleset{ID: "rs-concurrent"}
 		write(http.StatusBadRequest, cloudflare.APIResponse[any]{
 			Errors: []cloudflare.APIError{{Code: 20217, Message: "a ruleset of this kind and phase already exists"}},
+		})
+	case r.Method == http.MethodPost && r.URL.Path == "/zones/z1/rulesets" && f.createRefused:
+		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
+		write(http.StatusBadRequest, cloudflare.APIResponse[any]{
+			Errors: []cloudflare.APIError{{Code: 20021, Message: "filter parsing error"}},
 		})
 	case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 		f.writes = append(f.writes, r.Method+" "+r.URL.Path)

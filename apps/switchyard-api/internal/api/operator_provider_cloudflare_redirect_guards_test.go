@@ -300,6 +300,23 @@ func TestRedirectApplyReportsARulesetCreatedSinceTheRead(t *testing.T) {
 	}
 }
 
+// A refused create whose cause is not an existing ruleset is an ordinary
+// provider write failure with the provider's message, mapped like any other.
+func TestRedirectApplyReportsOtherCreateRefusalsAsProviderFailures(t *testing.T) {
+	fake := &fakeRedirectZone{createRefused: true}
+	h := newRedirectTestHandler(t, fake)
+	resp, code := applyRedirect(t, h, wholeZoneArgs())
+	if resp.Status != "provider_apply_failed" || code == http.StatusConflict || code < 400 {
+		t.Fatalf("apply = %s (%d), want provider_apply_failed and not a ruleset-exists conflict", resp.Status, code)
+	}
+	if !strings.Contains(resp.Summary, "filter parsing error") {
+		t.Fatalf("the summary must carry the provider's message, got %q", resp.Summary)
+	}
+	if len(fake.writes) != 1 || fake.writes[0] != "POST /zones/z1/rulesets" {
+		t.Fatalf("writes = %v, want only the refused create", fake.writes)
+	}
+}
+
 func TestPlanRedirectPageRuleCarriesTheQueryString(t *testing.T) {
 	pageRules := []cloudflare.PageRuleForward{aliasPageRule("*alias.example/*", "https://canonical.example/$2", 301)}
 	args := wholeZoneArgs()

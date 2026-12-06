@@ -144,32 +144,79 @@ func TestCreateRedirectRuleOnAZoneWithoutRulesCreatesThePhaseRuleset(t *testing.
 	}
 }
 
-// TestCreateRedirectRuleStopsWhenThePhaseRulesetAlreadyExists: the zone was
-// read as having no ruleset, but one exists by the time of the write. The
-// provider refuses the create; the client reports that, and never falls back
-// to a write that would replace the list.
-func TestCreateRedirectRuleStopsWhenThePhaseRulesetAlreadyExists(t *testing.T) {
-	for _, status := range []int{http.StatusBadRequest, http.StatusConflict} {
-		var requests []string
-		client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-			requests = append(requests, r.Method+" "+r.URL.Path)
-			writeJSON(t, w, status, APIResponse[any]{
-				Success: false,
-				Errors:  []APIError{{Code: 20217, Message: "a ruleset of this kind and phase already exists"}},
+// TestCreateRedirectRuleExplainsARefusedCreateByReadingAgain: a refused
+// create can mean a ruleset was made since the read, or something else (an
+// expression the provider does not accept). The status does not say which, so
+// the client reads the entrypoint again and answers from what it finds. It
+// never falls back to a write that would replace the list.
+func TestCreateRedirectRuleExplainsARefusedCreateByReadingAgain(t *testing.T) {
+	const entrypoint = "/zones/zone123/rulesets/phases/http_request_dynamic_redirect/entrypoint"
+	for _, tc := range []struct {
+		name         string
+		createStatus int
+		reread       int // status of the second read of the entrypoint
+		wantExists   bool
+		wantInError  []string
+	}{
+		{"ruleset now present after a 400", http.StatusBadRequest, http.StatusOK, true,
+			[]string{"read the zone's redirects again"}},
+		{"ruleset now present after a 409", http.StatusConflict, http.StatusOK, true,
+			[]string{"read the zone's redirects again"}},
+		{"ruleset still absent", http.StatusBadRequest, http.StatusNotFound, false,
+			[]string{"expression not supported", "still has no redirect ruleset"}},
+		{"second read fails", http.StatusBadRequest, http.StatusInternalServerError, false,
+			[]string{"expression not supported", "reading the zone's redirect ruleset again", "internal error"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []string
+			client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.Method+" "+r.URL.Path)
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/zones/zone123/rulesets":
+					writeJSON(t, w, tc.createStatus, APIResponse[any]{
+						Errors: []APIError{{Code: 20021, Message: "expression not supported"}},
+					})
+				case r.Method == http.MethodGet && r.URL.Path == entrypoint && tc.reread == http.StatusOK:
+					writeJSON(t, w, http.StatusOK, APIResponse[RedirectRuleset]{Success: true, Result: RedirectRuleset{
+						ID: "rs-new", Rules: []RedirectRule{redirectRuleFixture("other", "other.example.com", "https://x.example")},
+					}})
+				case r.Method == http.MethodGet && r.URL.Path == entrypoint && tc.reread == http.StatusNotFound:
+					writeJSON(t, w, http.StatusNotFound, APIResponse[any]{
+						Errors: []APIError{{Code: 10003, Message: "could not find entrypoint ruleset"}},
+					})
+				case r.Method == http.MethodGet && r.URL.Path == entrypoint:
+					writeJSON(t, w, tc.reread, APIResponse[any]{
+						Errors: []APIError{{Code: 1000, Message: "internal error"}},
+					})
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+					writeJSON(t, w, http.StatusNotImplemented, APIResponse[any]{})
+				}
 			})
+			defer done()
+
+			created, err := client.CreateRedirectRule(context.Background(), "zone123",
+				nil, redirectRuleFixture("", "old.example.com", "https://new.example.com"))
+			if err == nil {
+				t.Fatalf("a refused create must be an error, got %+v", created)
+			}
+			if got := errors.Is(err, ErrRedirectRulesetExists); got != tc.wantExists {
+				t.Fatalf("errors.Is(err, ErrRedirectRulesetExists) = %v, want %v: %v", got, tc.wantExists, err)
+			}
+			var apiErr *APIError
+			if !tc.wantExists && (!errors.As(err, &apiErr) || apiErr.HTTPStatus != tc.createStatus) {
+				t.Fatalf("the provider's refusal must stay mappable as an APIError, got %v", err)
+			}
+			for _, want := range tc.wantInError {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not state %q", err.Error(), want)
+				}
+			}
+			want := []string{"POST /zones/zone123/rulesets", "GET " + entrypoint}
+			if strings.Join(requests, ",") != strings.Join(want, ",") {
+				t.Fatalf("requests = %v, want the refused create and one read, nothing else", requests)
+			}
 		})
-		created, err := client.CreateRedirectRule(context.Background(), "zone123",
-			nil, redirectRuleFixture("", "old.example.com", "https://new.example.com"))
-		done()
-		if err == nil || !errors.Is(err, ErrRedirectRulesetExists) {
-			t.Fatalf("HTTP %d: err = %v (created %+v), want ErrRedirectRulesetExists", status, err, created)
-		}
-		if !strings.Contains(err.Error(), "read the zone's redirects again") {
-			t.Errorf("HTTP %d: the error must tell the operator to read again, got %v", status, err)
-		}
-		if len(requests) != 1 || requests[0] != "POST /zones/zone123/rulesets" {
-			t.Fatalf("HTTP %d: requests = %v, want the one refused POST and nothing after it", status, requests)
-		}
 	}
 }
 

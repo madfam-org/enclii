@@ -373,7 +373,7 @@ func (h *Handler) handleProviderCloudflareRedirectApply(ctx context.Context, ope
 	}
 	if errors.Is(err, cloudflare.ErrRedirectRulesetExists) {
 		resp.Status = "redirect_ruleset_exists"
-		resp.Summary = fmt.Sprintf("the zone %s was read as having no Redirect Rules, but the provider refused to create its redirect ruleset; nothing was changed", state.zone.Name)
+		resp.Summary = fmt.Sprintf("the zone %s was read as having no Redirect Rules, but the provider refused to create its redirect ruleset and a second read shows one now exists; nothing was changed", state.zone.Name)
 		resp.Warnings = append(resp.Warnings, err.Error())
 		resp.Next = []string{
 			fmt.Sprintf("read the zone's current rules with providers.cloudflare.redirects %s, then re-run the dry-run", state.intent.Host),

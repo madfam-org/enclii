@@ -344,7 +344,7 @@ address), and sit in a zone the provider credential can see.
 | `409 ambiguous_existing_rules` | several rules name the host; reduce them to one by hand |
 | `409 shadowed_by_existing_rule` | an earlier rule for a parent domain's subdomains already matches the host, so an appended rule would never answer |
 | `409 blocked_by_page_rule` | a Page Rule forwards the host somewhere else, or carries the query string when `--preserve-query=false` was asked, and a Redirect Rule would take it over |
-| `409 redirect_ruleset_exists` | the zone was read as having no Redirect Rules, but the provider refused to create the ruleset because one exists now; nothing was written, read again |
+| `409 redirect_ruleset_exists` | the zone was read as having no Redirect Rules, the provider refused to create the ruleset, and a second read shows one exists now; nothing was written, read again. A refusal for any other reason (the zone still has no ruleset) is `provider_apply_failed` with the provider's message |
 | `400 invalid_request` | an argument was refused: not a hostname, a destination with a query string, a redirect that would loop |
 | `424 blocked_by_dns_authority` | the zone is not active or not visible to the token |
 | `424` / `502 provider_read_failed` | the zone's rules, Page Rules or DNS records, or the destination's zone, could not be read, so nothing was planned |

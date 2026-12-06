@@ -106,12 +106,13 @@ func numberRedirectRules(ruleset *RedirectRuleset) {
 }
 
 // redirectRulesetCreateRefused reports whether a failed ruleset create is the
-// provider refusing it (a ruleset for the phase already exists, or the request
-// conflicts with the zone's state) rather than a transport or permission
-// failure. Both cases have written nothing; the distinction only decides which
-// message the operator reads.
+// provider refusing the request (400, 409 or 422), as opposed to a permission,
+// rate-limit or server failure. A refusal can mean a ruleset for the phase
+// exists already, or something else entirely (an expression the provider does
+// not accept); the status does not say which, so it only decides whether the
+// zone is read again to find out.
 func redirectRulesetCreateRefused(status int) bool {
-	return status == http.StatusBadRequest || status == http.StatusConflict
+	return status == http.StatusBadRequest || status == http.StatusConflict || status == http.StatusUnprocessableEntity
 }
 
 func redirectEntrypointPath(zoneID string) string {
@@ -150,10 +151,11 @@ func (c *Client) GetRedirectRuleset(ctx context.Context, zoneID string) (*Redire
 }
 
 // ErrRedirectRulesetExists is returned when the zone was read as having no
-// redirect ruleset but the provider refused to create one: a ruleset for the
-// phase exists after all, most likely created after the read. Nothing was
-// written. The caller must read the zone again and plan from that reading.
-var ErrRedirectRulesetExists = errors.New("cloudflare: the zone's redirect ruleset could not be created, most likely because one exists now that did not when the zone was read; nothing was written, read the zone's redirects again and re-run the dry run")
+// redirect ruleset, the provider refused to create one, and reading the zone
+// again shows that a ruleset for the phase now exists: it was created after
+// the first read. Nothing was written. The caller must read the zone again and
+// plan from that reading.
+var ErrRedirectRulesetExists = errors.New("cloudflare: the zone's redirect ruleset could not be created because one now exists that did not when the zone was read; nothing was written, read the zone's redirects again and re-run the dry run")
 
 // redirectRulesetCreatePayload creates the zone's redirect phase ruleset with
 // its first rule.
@@ -174,8 +176,11 @@ type redirectRulesetCreatePayload struct {
 // time of the read, and the rule is written by CREATING the phase ruleset with
 // a POST to the zone's rulesets. The provider refuses that create when a
 // ruleset for the phase already exists, so a stale or mistaken "none" cannot
-// replace a list: it fails with ErrRedirectRulesetExists instead. The entrypoint
-// is never PUT, because a PUT replaces whatever list is there.
+// replace a list. When the provider refuses the create, the entrypoint is read
+// again: only if a ruleset is there now is the answer ErrRedirectRulesetExists;
+// otherwise the provider's refusal is returned as it is, since it was about
+// something else. The entrypoint is never PUT, because a PUT replaces whatever
+// list is there.
 func (c *Client) CreateRedirectRule(ctx context.Context, zoneID string, ruleset *RedirectRuleset, rule RedirectRule) (*RedirectRule, error) {
 	if zoneID == "" {
 		return nil, fmt.Errorf("cloudflare: zone id is required to create a redirect rule")
@@ -200,7 +205,7 @@ func (c *Client) CreateRedirectRule(ctx context.Context, zoneID string, ruleset 
 		err = c.post(ctx, fmt.Sprintf("/zones/%s/rulesets", zoneID), bytes.NewReader(body), &resp)
 		var apiErr *APIError
 		if err != nil && errors.As(err, &apiErr) && redirectRulesetCreateRefused(apiErr.HTTPStatus) {
-			return nil, fmt.Errorf("%w (provider said: %s)", ErrRedirectRulesetExists, apiErr.Message)
+			return nil, c.explainRefusedRulesetCreate(ctx, zoneID, apiErr)
 		}
 	} else {
 		if ruleset.ID == "" {
@@ -240,6 +245,23 @@ func (c *Client) CreateRedirectRule(ctx context.Context, zoneID string, ruleset 
 		}
 	}
 	return nil, fmt.Errorf("cloudflare: the redirect rule was accepted but is not in the ruleset the API returned")
+}
+
+// explainRefusedRulesetCreate decides what a refused ruleset create means by
+// reading the zone's redirect entrypoint again, instead of guessing from the
+// provider's status or error code. The refusal stays wrapped (%w) in every
+// answer that is not ErrRedirectRulesetExists, so callers map it like any
+// other provider failure.
+func (c *Client) explainRefusedRulesetCreate(ctx context.Context, zoneID string, refusal *APIError) error {
+	existing, readErr := c.GetRedirectRuleset(ctx, zoneID)
+	switch {
+	case readErr != nil:
+		return fmt.Errorf("failed to create the zone's redirect ruleset: %w; reading the zone's redirect ruleset again, to see whether one now exists, also failed: %v", refusal, readErr)
+	case existing != nil:
+		return fmt.Errorf("%w (provider said: %s)", ErrRedirectRulesetExists, refusal.Message)
+	default:
+		return fmt.Errorf("failed to create the zone's redirect ruleset: %w (the zone still has no redirect ruleset, so the refusal is about the request itself)", refusal)
+	}
 }
 
 // UpdateRedirectRule overwrites one existing rule in place, keeping its
