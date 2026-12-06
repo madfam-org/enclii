@@ -2,12 +2,12 @@
 # Blue and green scale sets inherit from this base configuration
 # Helm chart: oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set
 #
-# CURRENT STATE: Running without DinD to get stable CI working
-# TODO: Add DinD support later once basic runners are stable
-#
-# ROOT CAUSE FOUND: When using containerMode.type=dind with custom containers,
-# ARC's merge behavior doesn't work properly, causing runners to exit immediately.
-# SOLUTION: Don't use custom containers - let ARC handle everything.
+# This file writes the WHOLE runner pod template (init container, dind sidecar,
+# runner, volumes) and leaves `containerMode` unset, so `helm template` gives
+# the same pod spec as the rendered manifests ArgoCD syncs
+# (infra/k8s/production/arc/runner-{blue,deploy}/rendered.yaml). The one
+# intended difference: the rendered manifests pin images by digest, this file
+# follows the tags. tests/scripts/test_arc_runner_requests.py compares the two.
 
 # Controller service account reference (required for helm template validation)
 # Without this, helm template fails because it can't discover the controller in a cluster
@@ -24,32 +24,25 @@ githubConfigSecret: github-app-secret
 # GitHub may use the "Default" group which may have full repo access
 # If issues persist, an org admin needs to grant the Default group access to enclii repo
 
-# DinD enabled. Chart 0.14.0's dind-runner-container helper merges our
-# custom container spec (image, command, resources) with chart-injected
-# DOCKER_HOST env + dind-sock + work volume mounts. Sidecars added:
-#   - init container (copies /home/runner/externals to dind-externals)
-#   - dind sidecar (docker:dind, /var/run shared via emptyDir)
-# Required for workflows using `services:` (Postgres, Redis) or
-# `container:`. Chart's startup probe on dind has timeoutSeconds default
-# (no longer 1s as in the stale 2026-04-09 release).
-#
-# The dind sidecar itself is NOT configurable from this file. In this mode
-# chart 0.14.0 writes it from a fixed helper (`gha-runner-scale-set.dind-container`:
-# image, args, env, probe) and reads nothing from `template.spec` for it; a
-# container named `dind` added here is dropped from `containers`, and one added
-# under `initContainers` renders a second `dind` and an invalid pod. The
-# chart's own route is to leave containerMode empty and write the whole pod
-# template by hand. So everything specific to dind lives in the rendered
-# manifests (infra/k8s/production/arc/runner-{blue,deploy}/rendered.yaml):
-# its digest pin, requests, startup probe, and since 2026-12 the dockerd MTU
-# args (`--mtu` and `--default-network-opt=bridge=com.docker.network.driver.mtu`,
-# both 1400) that keep job containers at or below the pod network's MTU. A
-# Helm-path deploy (install-arc.sh, blue-green-switch.sh) carries none of
-# them. tests/scripts/test_arc_runner_requests.py checks the rendered args.
-containerMode:
-  type: "dind"
+# Docker-in-Docker, written out by hand. `containerMode` is deliberately NOT
+# set. With `containerMode.type: dind`, chart 0.14.0 writes the dind sidecar
+# from a fixed helper (image, args, env, probe) and reads nothing from this
+# file for it: a `dind` entry under `containers` is dropped, and one under
+# `initContainers` renders a second `dind` and an invalid pod. Until 2026-12
+# that left dind's requests, startup probe and MTU args as hand-edits in the
+# rendered manifests only, and a Helm-path deploy (install-arc.sh,
+# blue-green-switch.sh, the green standby) ran without them. The chart's own
+# route for customising dind is this one: no containerMode, the full template
+# here. What the chart used to inject and is now explicit below:
+#   - init-dind-externals (copies /home/runner/externals for job containers)
+#   - the dind sidecar (an init container with restartPolicy Always, which
+#     needs Kubernetes 1.29 or later)
+#   - on the runner: DOCKER_HOST, RUNNER_WAIT_FOR_DOCKER_IN_SECONDS and the
+#     work / dind-sock mounts
+#   - the dind-sock, dind-externals and work volumes
+# Required for workflows using `services:` (Postgres, Redis) or `container:`.
 
-# Runner pod template - minimal customization, let ARC handle injection
+# Runner pod template. Keep it equal to the rendered manifests (see the top).
 template:
   spec:
     serviceAccountName: arc-runner
@@ -66,6 +59,63 @@ template:
         operator: "Equal"
         value: "true"
         effect: "NoSchedule"
+    initContainers:
+      - name: init-dind-externals
+        # Same image as the runner: it only copies the runner's externals.
+        image: ghcr.io/madfam-org/enclii/arc-runner:stable
+        command: ["cp"]
+        args: ["-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
+        volumeMounts:
+          - name: dind-externals
+            mountPath: /home/runner/tmpDir
+      - name: dind
+        image: docker:dind
+        args:
+          - dockerd
+          - --host=unix:///var/run/docker.sock
+          - --group=$(DOCKER_GROUP_GID)
+          # Job containers must not use a larger MTU than the pod network.
+          # --mtu covers only the default bridge (`docker run`, `docker
+          # build`); the networks the runner creates for `container:` /
+          # `services:` jobs take the default-network-opt. Keep the two equal.
+          # infra/k8s/production/arc/README.md, "Job container MTU".
+          - --mtu=1400
+          - --default-network-opt=bridge=com.docker.network.driver.mtu=1400
+        env:
+          - name: DOCKER_GROUP_GID
+            value: "123"
+        resources:
+          # Requests only, no cpu/memory limit: a limit here would OOM-kill a
+          # job's service containers or image build. The rendered manifests
+          # carry the measurements behind these numbers.
+          requests:
+            cpu: 100m
+            memory: 512Mi
+            ephemeral-storage: 2Gi
+          limits:
+            ephemeral-storage: 8Gi
+        securityContext:
+          privileged: true
+        restartPolicy: Always
+        startupProbe:
+          exec:
+            command:
+              - docker
+              - info
+          # 5s before the first check (dockerd has no socket at t=0), then
+          # 12 x 10s with a 10s timeout: `docker info` can take more than 3s
+          # while the builders run hot.
+          initialDelaySeconds: 5
+          failureThreshold: 12
+          periodSeconds: 10
+          timeoutSeconds: 10
+        volumeMounts:
+          - name: work
+            mountPath: /home/runner/_work
+          - name: dind-sock
+            mountPath: /var/run
+          - name: dind-externals
+            mountPath: /home/runner/externals
     containers:
       - name: runner
         # MADFAM hardened runner image: thin overlay on
@@ -102,6 +152,10 @@ template:
             # tests/scripts/test_arc_runner_requests.py checks the three agree.
             cpu: 750m
             memory: 2560Mi  # 2.5Gi
+            # LOAD-BEARING: without a disk request the scheduler scores a
+            # runner's disk as zero and kubelet evicts runners mid-job
+            # (2026-08-07). Evidence in the rendered manifests.
+            ephemeral-storage: 10Gi
           limits:
             # Above the p95 peak (1.37), so a heavy job is not throttled.
             cpu: "2"
@@ -112,6 +166,28 @@ template:
             # held until 2026-11-04, when the measured max reached 6GiB: 7Gi
             # keeps 1GiB above it.
             memory: 7Gi
+            # Caps a runaway job's disk instead of letting it take the node.
+            ephemeral-storage: 16Gi
+        env:
+          - name: DOCKER_HOST
+            value: unix:///var/run/docker.sock
+          - name: RUNNER_WAIT_FOR_DOCKER_IN_SECONDS
+            value: "120"
+        volumeMounts:
+          - name: work
+            mountPath: /home/runner/_work
+          - name: dind-sock
+            mountPath: /var/run
+    volumes:
+      - name: dind-sock
+        emptyDir: {}
+      - name: dind-externals
+        emptyDir: {}
+      - name: work
+        emptyDir:
+          # Below the runner's 16Gi limit, so a runaway checkout fails its own
+          # step with a disk error instead of getting the pod evicted.
+          sizeLimit: 14Gi
 
 # Listener configuration (manages scale set communication with GitHub)
 listenerTemplate:

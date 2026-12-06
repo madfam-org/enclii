@@ -15,10 +15,13 @@ Helm values, both rendered pools, and the blue-green switch script's
 maxRunners) and stop a later edit from quietly cutting a request below the
 approved floor or a limit below the measured peak.
 
-They also keep the dind sidecar's two MTU args (hand-edits in both rendered
-pools; the chart cannot set them) present, equal, and at or below the path
-MTU measured on 2026-12-05.
+They also keep the dind sidecar's two MTU args present, equal, and at or below
+the path MTU measured on 2026-12-05, and keep the Helm values able to
+reproduce the rendered pod template (everything but the digest pins), so a
+Helm-path deploy and the green standby run what the cluster runs.
 """
+
+import copy
 
 import subprocess
 from pathlib import Path
@@ -153,6 +156,46 @@ def test_rendered_dind_keeps_job_containers_within_the_pod_network_mtu():
         assert bridge == network, pool
         assert IPV6_MINIMUM_MTU <= network <= MEASURED_PATH_MTU, pool
     assert per_pool["blue"] == per_pool["deploy"]
+
+
+def helm_merge(base, overlay):
+    # Helm's rule for stacked values files: maps merge key by key, anything
+    # else (lists included) is replaced by the later file.
+    merged = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = helm_merge(merged[key], value)
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
+def without_digests(spec):
+    spec = copy.deepcopy(spec)
+    for item in spec.get("initContainers", []) + spec["containers"]:
+        item["image"] = item["image"].split("@")[0]
+    return spec
+
+
+def test_helm_values_reproduce_the_rendered_pod_template():
+    # `containerMode` stays unset: with it the chart writes the dind sidecar
+    # itself and ignores what the values say about it, which is how dind's
+    # requests, probe and MTU args came to exist only in the rendered files.
+    # With it unset the chart copies `template.spec` through and adds only
+    # `restartPolicy: Never` (checked against chart 0.14.0 with
+    # `helm template`: the two renders match the rendered manifests).
+    base = documents("infra/helm/arc/values-runner-set.yaml")[0]
+    assert "containerMode" not in base
+    for pool in POOLS:
+        overlay = documents(f"infra/helm/arc/values-runner-set-{pool}.yaml")[0]
+        assert "containerMode" not in overlay, pool
+        expected = helm_merge(base, overlay)["template"]["spec"]
+        rendered = pod_spec(pool)
+        assert rendered.pop("restartPolicy") == "Never", pool
+        assert without_digests(rendered) == without_digests(expected), pool
+        # The intended difference: the rendered manifests pin by digest.
+        for item in rendered["initContainers"] + rendered["containers"]:
+            assert "@sha256:" in item["image"], (pool, item["name"])
 
 
 def test_pools_and_helm_values_request_the_same():
