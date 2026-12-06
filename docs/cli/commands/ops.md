@@ -205,6 +205,35 @@ actor/reason and upstream response bodies are not printed. See the
 [held preregistration contract](../../runbooks/JANUA_STAGING_PREREGISTRATION_DESIGN.md)
 for immutable replay, custody and remaining dependency gates.
 
+## Held inert Janua staging operation reads
+
+`ops apps staging-inert` reads one inert materialization operation. It requires
+an existing platform-operator login, the fixed `--project janua` and one canonical
+lowercase operation UUID. The original operator of the operation must run it. All
+three verbs send one `GET` with no query and no body, and they never write:
+
+```bash
+enclii ops apps staging-inert status <operation-uuid> --project janua --json
+enclii ops apps staging-inert diagnostic <operation-uuid> --project janua --json
+enclii ops apps staging-inert retirement-preflight <operation-uuid> --project janua --json
+```
+
+- `status` re-verifies a confirmed operation's six held objects. It returns the
+  retained authority with activation held and `runtime_qualified=false`.
+- `diagnostic` shows the journal state (`prepared` or `confirmed`) and one
+  closed observation for each of the six objects.
+- `retirement-preflight` returns read-only retirement evidence in the fixed
+  retirement order, with counts, closed reason codes, `ready` and one
+  `fingerprint_sha256`. It always reports `retirement_authorized=false` and
+  `delete_capability=false`. It expires ten minutes after `observed_at`.
+
+`--json` prints only the fields of the closed response. A server response
+that claims retirement authority or a delete capability, or that breaks the
+fixed order, is refused. `404`, `409` and `503` map to short fixed errors.
+Server and proxy bodies are not printed. See the
+[inert materialization runbook](../../runbooks/JANUA_INERT_MATERIALIZATION.md) and the
+[retirement preflight runbook](../../runbooks/JANUA_STAGING_RETIREMENT.md).
+
 ## Service-job suspension
 
 `ops jobs suspend` requires the server-resolved platform-admin rank, an exact

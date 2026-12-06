@@ -118,6 +118,7 @@ func newOpsAppsCommand(cfg *config.Config) *cobra.Command {
 	cmd.AddCommand(newOpsActionCommand(cfg, "apps", "rollback", "Rollback an application to a known revision"))
 	cmd.AddCommand(newOpsAppsTrackingCommand(cfg))
 	cmd.AddCommand(newJanuaStagingIntentCommand(cfg))
+	cmd.AddCommand(newJanuaStagingInertCommand(cfg))
 	return cmd
 }
 

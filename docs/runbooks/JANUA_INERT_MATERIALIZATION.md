@@ -1,6 +1,6 @@
 # Inert Janua staging materialization
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 Boundary checkpoint (2026-11-02, platform engineering): public-safe capability and synthetic fixtures only. Reviewer/owner: platform engineering. See the [public repository boundary](../PUBLIC_REPO_BOUNDARY.md). Actors,
 native identities, custody and receipts remain in the
@@ -106,6 +106,12 @@ records the first native response. The original `receipt_recorded` field
 still identifies a verified object in the completed authority transaction.
 Native UIDs, digests, specifications and errors stay server-side.
 A matching unretained object still requires a separately reviewed recovery.
+
+`GET .../inert-materialization/{operation_id}/retirement-preflight` follows the
+same request rules. It returns read-only retirement evidence for the six
+objects in a fixed order, with one fingerprint, and authorizes nothing. The CLI
+reads all three routes with `enclii ops apps staging-inert`. See the
+[retirement preflight runbook](JANUA_STAGING_RETIREMENT.md).
 
 This is an identity observer. Later DB steps independently qualify their exact
 additional network policies, capacity/budget, image admission, owner/runtime/CA,

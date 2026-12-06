@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/januastage"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/januastageretire"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -50,21 +51,30 @@ func (n januaInertNative) proveHeldAppProjectAdmission(ctx context.Context, targ
 // observeHeldAppProjectAdmission reads the exact installed guard. A plan
 // reports this observation. Apply repeats it before preparation and creation.
 func (n januaInertNative) observeHeldAppProjectAdmission(ctx context.Context) error {
+	if observed := n.readHeldAppProjectAdmission(ctx); !observed.PolicyRead || !observed.BindingRead {
+		return januastage.ErrRefused
+	}
+	return nil
+}
+
+// readHeldAppProjectAdmission reports each part of the guard separately. A
+// part is read only when present, not deleting and equal to the reviewed spec.
+func (n januaInertNative) readHeldAppProjectAdmission(ctx context.Context) januastageretire.AdmissionEvidence {
+	var observed januastageretire.AdmissionEvidence
 	admission := n.h.k8sClient.Kube().AdmissionregistrationV1()
 	wantPolicy, wantBinding := januastage.HeldAppProjectAdmission()
 	policy, err := admission.ValidatingAdmissionPolicies().Get(ctx, wantPolicy.Name, metav1.GetOptions{})
-	if err != nil || policy.UID == "" || policy.DeletionTimestamp != nil ||
-		policy.Generation == 0 || policy.Status.ObservedGeneration != policy.Generation ||
-		policy.Status.TypeChecking == nil || len(policy.Status.TypeChecking.ExpressionWarnings) != 0 ||
-		!reflect.DeepEqual(policy.Spec, wantPolicy.Spec) {
-		return januastage.ErrRefused
+	if err == nil && policy.UID != "" && policy.DeletionTimestamp == nil &&
+		policy.Generation != 0 && policy.Status.ObservedGeneration == policy.Generation &&
+		policy.Status.TypeChecking != nil && len(policy.Status.TypeChecking.ExpressionWarnings) == 0 &&
+		reflect.DeepEqual(policy.Spec, wantPolicy.Spec) {
+		observed.PolicyRead, observed.PolicyUID, observed.PolicyGeneration = true, string(policy.UID), policy.Generation
 	}
 	binding, err := admission.ValidatingAdmissionPolicyBindings().Get(ctx, wantBinding.Name, metav1.GetOptions{})
-	if err != nil || binding.UID == "" || binding.DeletionTimestamp != nil || !reflect.DeepEqual(binding.Spec, wantBinding.Spec) {
-		return januastage.ErrRefused
+	if err == nil && binding.UID != "" && binding.DeletionTimestamp == nil && reflect.DeepEqual(binding.Spec, wantBinding.Spec) {
+		observed.BindingRead, observed.BindingUID, observed.BindingGeneration = true, string(binding.UID), binding.Generation
 	}
-
-	return nil
+	return observed
 }
 
 func heldAppProjectAdmissionDenied(err error) bool {

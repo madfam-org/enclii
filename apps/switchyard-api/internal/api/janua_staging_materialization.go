@@ -54,6 +54,7 @@ func registerJanuaInertMaterializationRoutes(platform *gin.RouterGroup, h *Handl
 	platform.POST(base, h.RequirePlatformOperator(), h.JanuaInertMaterialization)
 	platform.GET(base+"/:operation_id", h.RequirePlatformOperator(), h.JanuaInertMaterializationStatus)
 	platform.GET(base+"/:operation_id/diagnostic", h.RequirePlatformOperator(), h.JanuaInertMaterializationDiagnostic)
+	platform.GET(base+"/:operation_id/retirement-preflight", h.RequirePlatformOperator(), h.JanuaInertRetirementPreflight)
 }
 
 func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
