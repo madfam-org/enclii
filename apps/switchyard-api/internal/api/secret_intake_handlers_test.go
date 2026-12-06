@@ -207,6 +207,10 @@ func TestSubmitSecretIntake_PanalEnrollmentValidatedBeforeVault(t *testing.T) {
 		`{"target":"nauta/erp-notification-producers","values":{"published_plinth_producers":"fixture-private-invalid-input"},"reason":"fixture"}`,
 		`{"target":"karafiel/nauta-panal-pilot","values":{"nauta_panal_pilot":"fixture-private-invalid-input"},"reason":"fixture"}`,
 		`{"target":"karafiel/nauta-panal-client","values":{"nauta_panal_client_id":"jnc_fixture_id"},"reason":"fixture"}`,
+		`{"target":"avala/nauta-panal-pilot","values":{"nauta_panal_pilot":"fixture-private-invalid-input"},"reason":"fixture"}`,
+		`{"target":"avala/nauta-panal-client","values":{"nauta_panal_client_id":"jnc_fixture_id"},"reason":"fixture"}`,
+		`{"target":"dhanam/nauta-panal-pilot","values":{"nauta_payment_alert_pilot":"fixture-private-invalid-input"},"reason":"fixture"}`,
+		`{"target":"dhanam/nauta-panal-client","values":{"nauta_payment_alert_client_id":"jnc_fixture_id"},"reason":"fixture"}`,
 		`{"target":"nauta/erp-notification-producers","generate":["published_plinth_producers"],"reason":"fixture"}`,
 	} {
 		w := postIntake(t, h, body)

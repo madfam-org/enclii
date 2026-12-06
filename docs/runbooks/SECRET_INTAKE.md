@@ -109,9 +109,11 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `nauta/phynd-crm-oauth` | `secret/nauta` | `phynd_crm_oauth_client_id`, `phynd_crm_oauth_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-phynd-crm`; same section) |
 | `nauta/erp-notification-producers` | `secret/nauta` | `published_plinth_producers`, supplied-only Panal binding map |
 | `karafiel/nauta-panal-pilot` | `secret/karafiel` | `nauta_panal_pilot`, supplied-only taxpayer and recipient binding |
-| `karafiel/nauta-panal-client` | `secret/karafiel` | `nauta_panal_client_id`, `nauta_panal_client_secret`, supplied as one Janua pair |
-| `dhanam/nauta-panal` | `secret/dhanam` | `nauta_payment_alert_pilot`, `nauta_payment_alert_client_id`, `nauta_payment_alert_client_secret`, supplied together |
-| `avala/nauta-panal` | `secret/avala` | `nauta_panal_pilot`, `nauta_panal_client_id`, `nauta_panal_client_secret`, supplied together |
+| `karafiel/nauta-panal-client` | `secret/karafiel` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`enclii secrets provision oidc --platform karafiel-nauta-panal`; see [Panal enrollment data](#panal-enrollment-data)) |
+| `dhanam/nauta-panal-pilot` | `secret/dhanam` | `nauta_payment_alert_pilot`, supplied-only space, organization and recipient binding |
+| `dhanam/nauta-panal-client` | `secret/dhanam` | `nauta_payment_alert_client_id`, `nauta_payment_alert_client_secret`, one Janua pair (`--platform dhanam-nauta-panal`; same section) |
+| `avala/nauta-panal-pilot` | `secret/avala` | `nauta_panal_pilot`, supplied-only organization, client and recipient binding |
+| `avala/nauta-panal-client` | `secret/avala` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`--platform avala-nauta-panal`; same section) |
 | `phynd-crm/lead-intake` | `secret/phynd-crm` | `lead_intake_secret` (shared group `phynd-crm/lead-intake-hmac`: one generated value for the four rows; see [phynd-crm lead-intake key](#phynd-crm-lead-intake-key-2026-11-15)) |
 | `kalya/phynd-crm-lead-intake` | `secret/kalya` | `phynd_crm_lead_intake_secret` (same group and section) |
 | `madfam-site/phynd-crm-lead-intake` | `secret/madfam-site` | `phynd_crm_lead_intake_secret` (same group and section) |
@@ -1552,15 +1554,30 @@ is an array of `{clientId,moduleSlug,januaOrganizationId}` records. Client IDs
 and organization/module pairs must be unique. The supported modules are
 Karafiel, Dhanam, and Avala. An empty array removes all publisher bindings.
 
+Each app has two targets, a pilot and a client pair, written separately:
+
+| App | Pilot target (one key) | Client target (one complete pair) |
+|-----|------------------------|-----------------------------------|
+| Karafiel | `karafiel/nauta-panal-pilot` | `karafiel/nauta-panal-client` |
+| Avala | `avala/nauta-panal-pilot` | `avala/nauta-panal-client` |
+| Dhanam | `dhanam/nauta-panal-pilot` | `dhanam/nauta-panal-client` |
+
 The Karafiel pilot records `{rfc,janua_organization_id,client_id,recipients}`
-for one reviewed taxpayer and up to ten distinct subjects. Its credential
-target accepts both Janua fields in a single write. Dhanam records an exact
-space, organization and reviewed user/subject pairs. Avala records an exact
-organization, client ID and reviewed subjects. Dhanam and Avala each submit
-their pilot and credential pair together. Intake checks structure. The app
+for one reviewed taxpayer and up to ten distinct subjects. Dhanam records an
+exact space, organization and reviewed user/subject pairs. Avala records an
+exact organization, client ID and reviewed subjects. A pilot target refuses the
+pair and any extra key; a client target refuses a pilot, a half pair, a
+malformed id or secret and any extra key. Intake checks structure. The app
 owners verify that tenant, client and recipients correspond to current grants.
-Each app projects its dedicated ExternalSecret after the matching properties
-are present.
+
+Avala and Dhanam keep one ExternalSecret for both halves (`avala-nauta-panal`,
+`dhanam-nauta-panal`): the two writes land in the same Vault path, because
+intake MERGES properties into the path (`MergeSecretData`), and the consumer
+reads all three properties from it. Because the halves are separate writes,
+intake cannot compare Avala's pilot `client_id` with the filed pair; Avala's
+publisher refuses to run when they differ. Wire or sync a consumer's
+ExternalSecret only after both halves are present: an ExternalSecret whose
+Vault property is missing syncs zero keys and goes Degraded.
 
 The publisher requires a confidential Janua `client_credentials` client with
 audience `nauta-api`, the exact `nauta-plinth-alerts:publish` grant, and the
@@ -1568,6 +1585,23 @@ approved organization in its authorization record. The existing OIDC schema
 supports a reviewed fixed `organization_id`. The `--organization-id` override
 is for ordinary authorization-code profiles. The intake targets do not create
 OAuth clients or establish their organization, audience, or grant.
+
+The client pairs are minted by the provisioner, never typed: the OIDC registry
+declares `karafiel-nauta-panal`, `avala-nauta-panal` and `dhanam-nauta-panal`
+(org-bound to madfam-ecosystem, scope `nauta-plinth-alerts:publish` only). The
+scope is reserved in Janua, so the admin session must be a Janua platform
+admin. Order of operations (full commands in
+[`enclii secrets provision oidc`](../cli/commands/secrets.md#panal-publisher-clients)):
+
+1. `enclii --profile admin secrets provision oidc scope-holders --scope nauta-plinth-alerts:publish --json`
+   must exit `0` (no undeclared holder) before anything is registered.
+2. Per platform, one at a time: `--dry-run`, then the run with
+   `--intake-profile default`, then the audit again (the new client must be
+   counted as `declared`).
+3. Pin each printed `jnc_…` id in both registry copies in a follow-up PR.
+4. Submit the owner-attested pilot bindings and Nauta's
+   `nauta/erp-notification-producers` through the intake separately; wire each
+   consumer ExternalSecret only after both halves are in Vault.
 
 ### After intake: ESO → reloader
 

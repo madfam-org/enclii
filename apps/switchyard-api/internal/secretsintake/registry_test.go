@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 171)
+	assert.Len(t, reg, 173)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 171)
+	require.Len(t, list, 173)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -52,7 +52,8 @@ func TestListTargetsSorted(t *testing.T) {
 		"angelia/courier-database-url",
 		"angelia/courier-producer-keys",
 		"angelia/courier-webhook-signing-keys",
-		"avala/nauta-panal",
+		"avala/nauta-panal-client",
+		"avala/nauta-panal-pilot",
 		"avala/oidc-janua",
 		"ceq/cpu-worker-oauth",
 		"ceq/janua-client-secret",
@@ -87,7 +88,8 @@ func TestListTargetsSorted(t *testing.T) {
 		"dhanam/billing-webhook-secret",
 		"dhanam/convergence",
 		"dhanam/karafiel-callback-secret",
-		"dhanam/nauta-panal",
+		"dhanam/nauta-panal-client",
+		"dhanam/nauta-panal-pilot",
 		"dhanam/oidc-janua",
 		"dhanam/referral-webhook-secret",
 		"dhanam/session-auth",

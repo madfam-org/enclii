@@ -72,7 +72,9 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 	require.NoError(t, err, "switchyard intake registry must be readable from the CLI package")
 
 	var intake struct {
-		Targets map[string]struct{} `yaml:"targets"`
+		Targets map[string]struct {
+			Keys []string `yaml:"keys"`
+		} `yaml:"targets"`
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &intake))
 	require.NotEmpty(t, intake.Targets, "read zero intake targets — the join is not being checked")
@@ -89,6 +91,20 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 			"platform %q points at intake target %q, which switchyard does not define — "+
 				"`enclii secrets provision oidc --platform %s` would fail after login",
 			id, p.IntakeTarget, id)
+		// The pair must land on exactly the target's keys: the intake refuses
+		// an undeclared key, and a declared key the provisioner never writes
+		// leaves the consumer's ExternalSecret without that property.
+		if target, ok := intake.Targets[p.IntakeTarget]; ok {
+			written := []string{"OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_ISSUER"}
+			if len(p.IntakeKeyMap) > 0 {
+				written = mapKeys(p.IntakeKeyMap)
+			}
+			sort.Strings(written)
+			declared := append([]string(nil), target.Keys...)
+			sort.Strings(declared)
+			assert.Equal(t, declared, written,
+				"platform %q intake_key_map must name exactly the keys of intake target %q", id, p.IntakeTarget)
+		}
 		if p.SessionIntakeTarget != "" {
 			assert.Contains(t, intake.Targets, p.SessionIntakeTarget,
 				"platform %q session_intake_target %q is not defined in switchyard", id, p.SessionIntakeTarget)
@@ -1117,7 +1133,7 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 		}
 	}
 	require.Equal(t, 28, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
-	require.Equal(t, 42, machines) // Includes the CEQ CPU worker (RFC 0061). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 45, machines) // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()

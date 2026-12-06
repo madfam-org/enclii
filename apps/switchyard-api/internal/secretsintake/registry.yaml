@@ -100,27 +100,52 @@ targets:
       - STRIPE_SECRET_KEY
       - STRIPE_WEBHOOK_SECRET
 
-  avala/nauta-panal:
-    label: Avala Panal pilot and publisher credential
-    description: Reviewed Avala organization and recipient binding with its matching confidential Janua client pair
+  # Avala and Dhanam Panal enrollment is split like Karafiel's: the pilot
+  # binding (owner-attested recipients, never in this public repo) and the Janua
+  # client pair are separate writes, so `enclii secrets provision oidc` can file
+  # the pair on its own. Both halves land in the same Vault path (intake merges
+  # properties) and the consumer's one ExternalSecret reads all three properties.
+  avala/nauta-panal-pilot:
+    label: Avala Panal pilot enrollment
+    description: Reviewed Avala organization, publisher client id and recipient binding; supplied only. The publisher refuses to run when the pilot client_id differs from the filed pair.
     vault_path: secret/avala
     namespace: avala
     external_secret: avala-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
     keys:
       - nauta_panal_pilot
+    generate:
+      disabled: true
+
+  avala/nauta-panal-client:
+    label: Avala Panal publisher credential
+    description: Confidential Janua client pair (audience nauta-api, scope nauta-plinth-alerts:publish) written by `enclii secrets provision oidc --platform avala-nauta-panal`
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
       - nauta_panal_client_id
       - nauta_panal_client_secret
     generate:
       disabled: true
 
-  dhanam/nauta-panal:
-    label: Dhanam Panal pilot and publisher credential
-    description: Reviewed Dhanam space and recipient binding with its dedicated confidential Janua client pair
+  dhanam/nauta-panal-pilot:
+    label: Dhanam Panal pilot enrollment
+    description: Reviewed Dhanam space, organization and recipient binding; supplied only
     vault_path: secret/dhanam
     namespace: dhanam
     external_secret: dhanam-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
     keys:
       - nauta_payment_alert_pilot
+    generate:
+      disabled: true
+
+  dhanam/nauta-panal-client:
+    label: Dhanam Panal publisher credential
+    description: Confidential Janua client pair (audience nauta-api, scope nauta-plinth-alerts:publish) written by `enclii secrets provision oidc --platform dhanam-nauta-panal`
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
       - nauta_payment_alert_client_id
       - nauta_payment_alert_client_secret
     generate:
@@ -201,7 +226,7 @@ targets:
 
   karafiel/nauta-panal-client:
     label: Karafiel Panal publisher credential
-    description: Confidential Janua client pair for the same approved pilot organization and the Panal publish scope
+    description: Confidential Janua client pair for the same approved pilot organization and the Panal publish scope; written by `enclii secrets provision oidc --platform karafiel-nauta-panal`
     vault_path: secret/karafiel
     namespace: karafiel
     external_secret: karafiel-nauta-panal-client # pragma: allowlist secret -- Kubernetes object name, not a credential
