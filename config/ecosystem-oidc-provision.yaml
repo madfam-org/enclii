@@ -1888,6 +1888,91 @@ platforms:
         - client_credentials
 
   # ---------------------------------------------------------------------------
+  # Nauta → COGS MCP readers for MADFAM's own Lean Canvas (2026-12-07,
+  # RFC 0081 phase C2). Nauta's API (nauta-web) reads MADFAM's own figures from
+  # three native COGS MCPs to fill the revenue and cost boxes of the canvases
+  # on erp.madfam.io (§3.7). Nauta shows these figures ONLY on MADFAM's own
+  # workspace, and there only to the members LC-6 admits (merchantFinanceAccess
+  # read); never on a client's canvas. READ ONLY: one edge per platform, ONE
+  # client per scope, client_credentials only, confidential, no browser leg,
+  # exactly the platform's `<platform>-cogs:read` (ONE colon), the platform's
+  # EXISTING API audience. Never widen one into a writer or into another
+  # platform's scope.
+  #
+  # ORG-BOUND to madfam-ecosystem, like the Selva/ops readers. Each token
+  # alone reads nothing until the serving side admits it:
+  #   - Dhanam: `<client_id>@<organization_id>` in DHANAM_MCP_READ_CLIENTS on
+  #     dhanam-api (and DHANAM_MCP_ENABLED=true).
+  #   - Karafiel: the tenant is never the token's org. Until Karafiel's
+  #     SERVICE_CLIENT_RFC_BINDINGS cutover it is the legacy LEGAL_SERVICE_RFC
+  #     pin (MADFAM's own RFC); after it, this client's reviewed binding to
+  #     MADFAM's RFC, and an unbound client gets 403.
+  #   - converge-dash: no client list; audience converge-dash (the API's
+  #     JANUA_AUDIENCE) plus converge-dash-cogs:read is the whole gate, behind
+  #     DASH_MCP_ENABLED.
+  #
+  # Each pair lands at secret/nauta (LOWERCASE keys, nauta's convention)
+  # through its own intake target, read by its own DEDICATED, planned
+  # ExternalSecret in namespace nauta (nauta-dhanam-cogs, nauta-karafiel-cogs,
+  # nauta-converge-dash-cogs), never nauta-web-secrets: ESO is all-or-nothing
+  # per ExternalSecret, so an unprovisioned pair must not take down the web
+  # pod's other keys.
+  #
+  # NOT pinned yet: each first provision run CREATES the client and prints its
+  # jnc_… id; pin it here (both copies) and use the same id on the serving side.
+  # ---------------------------------------------------------------------------
+  nauta-dhanam-cogs:
+    intake_target: nauta/dhanam-cogs-client
+    intake_key_map:
+      dhanam_cogs_client_id: client_id
+      dhanam_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-dhanam-cogs
+      client_key: nauta-dhanam-cogs  # pragma: allowlist secret
+      audience: dhanam-api
+      description: Machine client (client_credentials) for Nauta's API to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), MADFAM's own revenue and cost figures for its Lean Canvas on erp.madfam.io (RFC 0081 phase C2). Read only, scope dhanam-cogs:read only, so never cogs_submit_cost_events. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS. Nauta shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - dhanam-cogs:read
+      grant_types:
+        - client_credentials
+
+  nauta-karafiel-cogs:
+    intake_target: nauta/karafiel-cogs-client
+    intake_key_map:
+      karafiel_cogs_client_id: client_id
+      karafiel_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-karafiel-cogs
+      client_key: nauta-karafiel-cogs  # pragma: allowlist secret
+      audience: karafiel-api
+      description: Machine client (client_credentials) for Nauta's API to read Karafiel's native COGS MCP (POST /mcp on api.karafiel.mx), MADFAM's own fiscal cost figures for its Lean Canvas on erp.madfam.io (RFC 0081 phase C2). Read only, scope karafiel-cogs:read only. Org-bound to madfam-ecosystem; the tenant is Karafiel's legacy LEGAL_SERVICE_RFC pin (MADFAM's own RFC) until its SERVICE_CLIENT_RFC_BINDINGS cutover, then this client's reviewed binding to MADFAM's RFC (an unbound client gets 403); the cost tools answer only for CFDI_EMISOR_RFC. Nauta shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - karafiel-cogs:read
+      grant_types:
+        - client_credentials
+
+  nauta-converge-dash-cogs:
+    intake_target: nauta/converge-dash-cogs-client
+    intake_key_map:
+      converge_dash_cogs_client_id: client_id
+      converge_dash_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-converge-dash-cogs
+      client_key: nauta-converge-dash-cogs  # pragma: allowlist secret
+      audience: converge-dash
+      description: Machine client (client_credentials) for Nauta's API to read converge-dash's native COGS MCP (POST /mcp on its API), tools metrics_value, metrics_gaps and sources_health, MADFAM's own revenue and gross margin for its Lean Canvas on erp.madfam.io (RFC 0081 phase C2); the scope reads financial.revenue and financial.gross_margin with their parts, up to confidential, never restricted. Read only, scope converge-dash-cogs:read only. Org-bound to madfam-ecosystem; converge-dash admits it by audience converge-dash (its JANUA_AUDIENCE) and that scope, with no client list. Nauta shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - converge-dash-cogs:read
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
   # COGS MCP consumers (2026-11-06, RFC 0051 ruling M3). Every platform serves a
   # native COGS MCP at POST /mcp on its own API host, read only in Phase A and
   # off until the owner flips its switch (M6). The first consumers are Selva's
