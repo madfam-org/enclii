@@ -755,6 +755,53 @@ targets:
     generate:
       disabled: true
 
+  # Nauta → COGS MCP readers for MADFAM's own Lean Canvas (2026-12-07, RFC 0081
+  # phase C2). The pairs of ecosystem-oidc platforms nauta-dhanam-cogs,
+  # nauta-karafiel-cogs and nauta-converge-dash-cogs (one scope each,
+  # <platform>-cogs:read, org-bound to madfam-ecosystem), written ONLY by
+  # `enclii secrets provision oidc`; no human types either value and nothing is
+  # generated here. Each has its OWN planned ExternalSecret in namespace nauta,
+  # NOT nauta-web-secrets: ESO is all-or-nothing per ExternalSecret, so an
+  # unprovisioned pair never takes down the web pod's other keys. LOWERCASE
+  # keys (nauta's convention above). Until nauta applies an ExternalSecret,
+  # intake reports external_secret_refreshed=false, which is expected. Nauta
+  # shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+  nauta/dhanam-cogs-client:
+    label: Nauta → Dhanam COGS MCP read client
+    description: Janua client_credentials pair (nauta-dhanam-cogs, scope dhanam-cogs:read, org-bound to madfam-ecosystem) Nauta's API uses to read Dhanam's native COGS MCP (POST /mcp) for MADFAM's own Lean Canvas figures (RFC 0081 C2). Filed by `enclii secrets provision oidc --platform nauta-dhanam-cogs`.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-dhanam-cogs  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - dhanam_cogs_client_id
+      - dhanam_cogs_client_secret
+    generate:
+      disabled: true
+
+  nauta/karafiel-cogs-client:
+    label: Nauta → Karafiel COGS MCP read client
+    description: Janua client_credentials pair (nauta-karafiel-cogs, scope karafiel-cogs:read, org-bound to madfam-ecosystem) Nauta's API uses to read Karafiel's native COGS MCP (POST /mcp) for MADFAM's own Lean Canvas figures (RFC 0081 C2). Filed by `enclii secrets provision oidc --platform nauta-karafiel-cogs`.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-karafiel-cogs  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - karafiel_cogs_client_id
+      - karafiel_cogs_client_secret
+    generate:
+      disabled: true
+
+  nauta/converge-dash-cogs-client:
+    label: Nauta → converge-dash COGS MCP read client
+    description: Janua client_credentials pair (nauta-converge-dash-cogs, scope converge-dash-cogs:read, org-bound to madfam-ecosystem) Nauta's API uses to read converge-dash's native COGS MCP (POST /mcp) for MADFAM's own Lean Canvas figures (RFC 0081 C2). Filed by `enclii secrets provision oidc --platform nauta-converge-dash-cogs`.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-converge-dash-cogs  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - converge_dash_cogs_client_id
+      - converge_dash_cogs_client_secret
+    generate:
+      disabled: true
+
   janua/internal-api-key:
     label: Janua internal API key
     description: Shared internal key for service-to-service calls into janua-api (peer of enclii/internal-api-key)

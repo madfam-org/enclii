@@ -73,6 +73,7 @@ func TestLoadRegistry_tulanaDhanamCogsReaderMachineEdge(t *testing.T) {
 	}
 	sort.Strings(readers)
 	assert.Equal(t, []string{
+		"nauta-dhanam-cogs",
 		"ops-agents-dhanam-cogs",
 		"selva-dhanam-cogs",
 		"tulana-dhanam-cogs",
