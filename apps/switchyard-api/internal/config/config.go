@@ -132,6 +132,18 @@ type Config struct {
 	// and so unit tests can write rules without dialing anything.
 	TunnelRouteCanaryEnabled bool // ENCLII_TUNNEL_ROUTE_CANARY_ENABLED (default true)
 
+	// Where the canary asks its question from. Set, the canary does not dial
+	// the backend itself: it asks cloudflared-probe's on-demand check
+	// (infra/cloudflared-probe/reach.py), which runs in cloudflared's
+	// namespace under cloudflared's NetworkPolicy identity, so its answer is
+	// the one cloudflared would get. Empty, the canary dials from this pod,
+	// which a tenant that admits only `cloudflare-tunnel` refuses (ceq and
+	// asset-shells, 2026-12-07: rules withdrawn that cloudflared could use).
+	// The token file is a projected ServiceAccount token whose audience is the
+	// probe's; it is read on every check because the kubelet rotates it.
+	TunnelCanaryProbeURL       string // ENCLII_TUNNEL_CANARY_PROBE_URL (default empty: dial from this pod)
+	TunnelCanaryProbeTokenPath string // ENCLII_TUNNEL_CANARY_PROBE_TOKEN_PATH
+
 	// Status ConfigMap Projection
 	StatusProjectionMode              string // "runtime" (default zero-touch ConfigMap projection) or "gitops" (legacy Enclii config commit)
 	AllowLegacyGitOpsStatusProjection bool   // Explicit break-glass gate for legacy Enclii repo status commits
@@ -334,7 +346,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("timetable-reconciler-enabled", true)  // ENCLII_TIMETABLE_RECONCILER_ENABLED — jobs runner, on by default
 	viper.SetDefault("pgbouncer-drift-check-enabled", true) // ENCLII_PGBOUNCER_DRIFT_CHECK_ENABLED — userlist drift checker, on by default
 	viper.SetDefault("tunnel-route-canary-enabled", true)   // ENCLII_TUNNEL_ROUTE_CANARY_ENABLED — post-write tunnel-route probe + revert, on by default
-	viper.SetDefault("status-projection-mode", "runtime")   // "runtime" or legacy "gitops"
+	viper.SetDefault("tunnel-canary-probe-url", "")         // ENCLII_TUNNEL_CANARY_PROBE_URL — ask cloudflared-probe instead of dialling from this pod
+	viper.SetDefault("tunnel-canary-probe-token-path", "/var/run/secrets/tokens/cloudflared-probe/token")
+	viper.SetDefault("status-projection-mode", "runtime") // "runtime" or legacy "gitops"
 	viper.SetDefault("allow-legacy-gitops-status-projection", false)
 	viper.SetDefault("status-config-namespace", "enclii")
 	viper.SetDefault("compliance-webhooks-enabled", false)
@@ -452,6 +466,8 @@ func Load() (*Config, error) {
 		TimetableReconcilerEnabled:        viper.GetBool("timetable-reconciler-enabled"),
 		PgbouncerDriftCheckEnabled:        viper.GetBool("pgbouncer-drift-check-enabled"),
 		TunnelRouteCanaryEnabled:          viper.GetBool("tunnel-route-canary-enabled"),
+		TunnelCanaryProbeURL:              viper.GetString("tunnel-canary-probe-url"),
+		TunnelCanaryProbeTokenPath:        viper.GetString("tunnel-canary-probe-token-path"),
 		ArgocdPollInterval:                viper.GetString("argocd-poll-interval"),
 		StatusProjectionMode:              viper.GetString("status-projection-mode"),
 		AllowLegacyGitOpsStatusProjection: viper.GetBool("allow-legacy-gitops-status-projection"),

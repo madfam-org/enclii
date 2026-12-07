@@ -307,6 +307,23 @@ spec:
         # point at the dead dhanam.madfam.io host (NXDOMAIN). See tier.go.
         - name: ENCLII_TIER_UPGRADE_URL
           value: "https://app.enclii.dev/upgrade?plan=pro"
+        # Tunnel-route canary from cloudflared's side (2026-12-07). After a
+        # rule is written, the canary asks cloudflared-probe (namespace
+        # cloudflare-tunnel, cloudflared's NetworkPolicy identity) whether the
+        # backend answers, instead of dialling from this pod: tenants that
+        # admit only cloudflare-tunnel (ceq, asset-shells) refuse this pod, and
+        # the canary withdrew rules cloudflared could use. The probe verifies
+        # the projected token below with a TokenReview. A check that cannot
+        # run withdraws the rule, as before. Unset here = dial from this pod.
+        # Production only: staging has no probe to ask.
+        - name: ENCLII_TUNNEL_CANARY_PROBE_URL
+          value: "http://cloudflared-probe-reach.cloudflare-tunnel.svc.cluster.local:8081"
+        - name: ENCLII_TUNNEL_CANARY_PROBE_TOKEN_PATH
+          value: "/var/run/secrets/tokens/cloudflared-probe/token"
+        volumeMounts:
+        - name: cloudflared-probe-token
+          mountPath: /var/run/secrets/tokens/cloudflared-probe
+          readOnly: true
         readinessProbe:
           httpGet:
             path: /health/ready
@@ -325,3 +342,15 @@ spec:
           timeoutSeconds: 5
           successThreshold: 1
           failureThreshold: 2
+      volumes:
+      # Audience-bound ServiceAccount token for cloudflared-probe's on-demand
+      # check: valid only for audience `cloudflared-probe`, so the probe can
+      # verify it without being able to replay it against the API server. The
+      # kubelet rotates it; switchyard reads it per check.
+      - name: cloudflared-probe-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              audience: cloudflared-probe
+              expirationSeconds: 3600
+              path: token

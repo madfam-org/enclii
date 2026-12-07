@@ -220,6 +220,41 @@ func TestLoad_TimetableReconciler_DefaultOn(t *testing.T) {
 	}
 }
 
+// The canary asks cloudflared-probe only when told where it is. Unset, it dials
+// from this pod as it always did, so staging and local runs (no probe) keep
+// their behaviour.
+func TestLoad_TunnelCanaryProbe_DefaultsToLocalDial(t *testing.T) {
+	t.Setenv("ENCLII_DATABASE_URL", "postgres://user:pass@localhost:5432/test?sslmode=disable")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.TunnelCanaryProbeURL != "" {
+		t.Fatalf("expected no probe URL by default, got %q", cfg.TunnelCanaryProbeURL)
+	}
+	if cfg.TunnelCanaryProbeTokenPath != "/var/run/secrets/tokens/cloudflared-probe/token" {
+		t.Fatalf("unexpected default token path %q", cfg.TunnelCanaryProbeTokenPath)
+	}
+}
+
+func TestLoad_TunnelCanaryProbe_Override(t *testing.T) {
+	t.Setenv("ENCLII_DATABASE_URL", "postgres://user:pass@localhost:5432/test?sslmode=disable")
+	t.Setenv("ENCLII_TUNNEL_CANARY_PROBE_URL", "http://cloudflared-probe-reach.cloudflare-tunnel.svc.cluster.local:8081")
+	t.Setenv("ENCLII_TUNNEL_CANARY_PROBE_TOKEN_PATH", "/tmp/probe-token")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.TunnelCanaryProbeURL != "http://cloudflared-probe-reach.cloudflare-tunnel.svc.cluster.local:8081" {
+		t.Fatalf("probe URL not read from the environment: %q", cfg.TunnelCanaryProbeURL)
+	}
+	if cfg.TunnelCanaryProbeTokenPath != "/tmp/probe-token" {
+		t.Fatalf("token path not read from the environment: %q", cfg.TunnelCanaryProbeTokenPath)
+	}
+}
+
 func TestLoad_TimetableReconciler_Override(t *testing.T) {
 	t.Setenv("ENCLII_DATABASE_URL", "postgres://user:pass@localhost:5432/test?sslmode=disable")
 	t.Setenv("ENCLII_TIMETABLE_RECONCILER_ENABLED", "false")
