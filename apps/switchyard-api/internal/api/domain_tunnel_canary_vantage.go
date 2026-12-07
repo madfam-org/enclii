@@ -34,6 +34,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -174,7 +175,7 @@ func readProbeToken(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("no token path is configured for cloudflared-probe")
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(filepath.Clean(path)) // #nosec G304 -- operator-set ENCLII_TUNNEL_CANARY_PROBE_TOKEN_PATH, never request input
 	if err != nil {
 		return "", fmt.Errorf("the token for cloudflared-probe could not be read from %s: %v", path, err)
 	}
