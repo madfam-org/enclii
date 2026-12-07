@@ -14,17 +14,17 @@ import (
 // MADFAM's Lean Canvas, shown only on MADFAM's own workspace (§3.7, LC-6).
 // Read only: one client per scope, org-bound to madfam-ecosystem, exactly the
 // platform's <platform>-cogs:read on its existing API audience,
-// client_credentials only, not pinned until the first provision prints its id.
+// client_credentials only, pinned to the ids the first provision printed (2026-12-07).
 func TestLoadRegistry_nautaCogsReaderMachineEdges(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
 
 	cases := []struct {
-		platform, target, audience, scope, keyPrefix string
+		platform, target, audience, scope, keyPrefix, clientID string
 	}{
-		{"nauta-dhanam-cogs", "nauta/dhanam-cogs-client", "dhanam-api", "dhanam-cogs:read", "dhanam_cogs"},
-		{"nauta-karafiel-cogs", "nauta/karafiel-cogs-client", "karafiel-api", "karafiel-cogs:read", "karafiel_cogs"},
-		{"nauta-converge-dash-cogs", "nauta/converge-dash-cogs-client", "converge-dash", "converge-dash-cogs:read", "converge_dash_cogs"},
+		{"nauta-dhanam-cogs", "nauta/dhanam-cogs-client", "dhanam-api", "dhanam-cogs:read", "dhanam_cogs", "jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i"},
+		{"nauta-karafiel-cogs", "nauta/karafiel-cogs-client", "karafiel-api", "karafiel-cogs:read", "karafiel_cogs", "jnc_gjTMvQ6ctk8hEfJQfAOYMPtX_CyGY2xf"},
+		{"nauta-converge-dash-cogs", "nauta/converge-dash-cogs-client", "converge-dash", "converge-dash-cogs:read", "converge_dash_cogs", "jnc_yZEzeyl7Ago_qGuUBYHReaAf7S4aOUt-"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.platform, func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestLoadRegistry_nautaCogsReaderMachineEdges(t *testing.T) {
 			jc := p.JanuaClient
 			assert.Equal(t, tc.platform, jc.Name)
 			assert.Equal(t, tc.platform, jc.ClientKey)
-			assert.Empty(t, jc.ClientID, "not pinned until the first provision prints it")
+			assert.Equal(t, tc.clientID, jc.ClientID, "pinned after the first provision; later runs reconcile by id")
 			assert.Equal(t, tc.audience, jc.Audience, "the platform's existing API audience")
 			assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 				"org-bound to madfam-ecosystem, like the Selva/ops readers")

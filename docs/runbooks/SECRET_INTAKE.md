@@ -1362,12 +1362,20 @@ enclii --profile admin secrets provision oidc --platform nauta-karafiel-cogs --i
 enclii --profile admin secrets provision oidc --platform nauta-converge-dash-cogs --intake-profile default --reason "nauta reads madfam converge-dash figures for its own lean canvas (rfc 0081 c2)"
 ```
 
-Until a CLI release embeds these entries, add `--registry` with the file from
-`origin/main`, as in the Tulana section above. Each first run creates the
-client and prints its `jnc_…` id. Pin each in both registry copies, then:
+Until a CLI release embeds these entries, run a CLI built from `origin/main`
+(`go build -o <dir>/enclii ./cmd/enclii` in `packages/cli`). Passing
+`--registry` to an older CLI is not enough: its validator refuses newer
+entries of the same file (on 2026-12-07 a 2026-11-24 build stopped at
+`ops-agents-converge-dash-cogs`: «local_delivery is reserved for reviewed
+ops-agents clients»), before any Janua or Vault change.
+
+**Provisioned 2026-12-07** (all three intakes `ready`) and pinned in both
+registry copies: `nauta-dhanam-cogs` = `jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i`,
+`nauta-karafiel-cogs` = `jnc_gjTMvQ6ctk8hEfJQfAOYMPtX_CyGY2xf`,
+`nauta-converge-dash-cogs` = `jnc_yZEzeyl7Ago_qGuUBYHReaAf7S4aOUt-`. Then:
 
 1. Dhanam: `DHANAM_MCP_READ_CLIENTS` on dhanam-api gains
-   `<nauta-dhanam-cogs client_id>@1a6233ef-185f-43ee-9181-e2591fbb2643`.
+   `jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i@1a6233ef-185f-43ee-9181-e2591fbb2643`.
 2. Karafiel: once `SERVICE_CLIENT_RFC_BINDINGS` is set, it binds the
    `nauta-karafiel-cogs` client id to MADFAM's RFC; until then the legacy pin
    applies.
