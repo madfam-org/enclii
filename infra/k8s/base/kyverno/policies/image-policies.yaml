@@ -59,6 +59,20 @@ metadata:
 spec:
   validationFailureAction: Enforce
   background: true
+  # KV-2 (2026-12-07). A cold verification fetches the cosign signature from
+  # ghcr.io inside the admission request: normally 1-4 s, but slow whenever
+  # ghcr.io is slow, and the default 10 s deadline then refuses the create
+  # ("failed calling webhook mutate.kyverno.svc-fail ... context deadline
+  # exceeded"). Kyverno runs verifyImages in its mutating webhook and sets
+  # that webhook's timeoutSeconds to the largest webhookTimeoutSeconds of the
+  # policies in it, so this raises mutate.kyverno.svc-fail to 30 s, the
+  # Kubernetes maximum. Trade-off: during a real ghcr.io outage each create
+  # waits 30 s before it is refused.
+  # The failure policy stays Fail (unset). Never set failurePolicy: Ignore
+  # here: it would admit unsigned images whenever ghcr.io is slow. Never
+  # hand-edit the webhook objects either: Kyverno rewrites them
+  # (autoUpdateWebhooks). See docs/infrastructure/KYVERNO_POLICIES.md.
+  webhookTimeoutSeconds: 30
   rules:
     - name: check-signature
       match:
