@@ -262,7 +262,10 @@ spec:
           # CI rewrites this to a digest-pinned image. The `newTag` is also
           # acceptable but Kyverno disallows :latest, so the placeholder is
           # the commit SHA rather than the tag string.
-          image: ghcr.io/madfam-org/enclii/cloudflared-probe@sha256:5ef1adb365ba0f963869272361a7d8bedfc4fc0b63a39ba717e8c960dcf670d9
+          # 2026-12-07: built from enclii#1062 (workflow_dispatch run
+          # 47918064311, cosign keyless) so the probe gains POST /v1/reach in
+          # the same merge that points switchyard's canary at it.
+          image: ghcr.io/madfam-org/enclii/cloudflared-probe@sha256:484b1c3b99eb370868628708dd9f1a8f7367bfff03ba67e34d2c1b7d9552e500
           imagePullPolicy: IfNotPresent
           env:
             - name: PROBE_INTERVAL_SECONDS
