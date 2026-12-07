@@ -73,6 +73,8 @@ REQUIRED = {
     "retention below 7 days": ("PrometheusRetentionBelow7Days", {"warning"}),
     "ARC queue saturation": ("ARCPoolSaturated", {"warning", "critical"}),
     "ARC runners unschedulable": ("ARCRunnersCannotSchedule", {"warning"}),
+    "Kyverno webhook timing out": ("KyvernoAdmissionWebhookFailing", {"warning"}),
+    "Kyverno admission controller down": ("KyvernoAdmissionControllerDown", {"critical"}),
 }
 
 
@@ -112,6 +114,21 @@ def test_backup_rule_does_not_double_page_named_backups():
     expr = next(r["expr"] for r in _rules() if r["alert"] == "BackupCronJobFailed")
     for covered in ("k3s-datastore", "github-repos", "cloudflare-config", "argocd-secrets", "backup-verify", "pgbackrest-", "karafiel-"):
         assert covered in expr, covered
+
+
+def test_kyverno_webhook_rule_counts_only_unanswered_calls_to_kyverno():
+    """Policy denials (error_type="no_error") are KyvernoAdmissionBlocked's; other webhooks are not Kyverno's."""
+    expr = next(r["expr"] for r in _rules() if r["alert"] == "KyvernoAdmissionWebhookFailing")
+    assert 'error_type="calling_webhook_error"' in expr
+    assert 'name=~".*kyverno.*"' in expr
+    assert 'job="kubernetes-apiservers"' in expr
+
+
+def test_kyverno_down_rule_reads_the_admission_deployment():
+    """up{job="kyverno"} has no series when the Deployment has no pod; read KSM instead."""
+    expr = next(r["expr"] for r in _rules() if r["alert"] == "KyvernoAdmissionControllerDown")
+    assert 'deployment="kyverno-admission-controller"' in expr
+    assert "absent(" in expr and 'up{job="kube-state-metrics"}' in expr
 
 
 def test_retention_rule_reads_only_the_main_prometheus():
@@ -525,5 +542,92 @@ def test_promtool_arc_saturation():
               exp_annotations: {summary: "ARC scale set blue has been at maxRunners for 30 minutes"}
             - exp_labels: {severity: critical, service: arc, category: ci-capacity, scale_set: blue}
               exp_annotations: {summary: "ARC scale set blue has been at maxRunners for 2 hours"}
+        """,
+    ))
+
+
+def test_promtool_kyverno_webhook_failing():
+    # Index i of a values string is minute i. Refusals start at minute 21:
+    # CREATE and UPDATE on the same webhook add up to 5 by minute 23.
+    _run_promtool(_test(
+        """
+        - series: 'apiserver_admission_webhook_rejection_count{job="kubernetes-apiservers",name="mutate.kyverno.svc-fail",operation="CREATE",type="admit",error_type="calling_webhook_error",rejection_code="500"}'
+          values: '0x20 1 2 3 3x40'
+        - series: 'apiserver_admission_webhook_rejection_count{job="kubernetes-apiservers",name="mutate.kyverno.svc-fail",operation="UPDATE",type="admit",error_type="calling_webhook_error",rejection_code="500"}'
+          values: '0x20 0 1 2 2x40'
+        # Kyverno DENYING by policy: KyvernoAdmissionBlocked's business, silent here.
+        - series: 'apiserver_admission_webhook_rejection_count{job="kubernetes-apiservers",name="validate.kyverno.svc-fail",operation="CREATE",type="validating",error_type="no_error",rejection_code="400"}'
+          values: '0+1x63'
+        # Another product's webhook timing out: not Kyverno, silent here.
+        - series: 'apiserver_admission_webhook_rejection_count{job="kubernetes-apiservers",name="mcluster.cnpg.io",operation="CREATE",type="admit",error_type="calling_webhook_error",rejection_code="500"}'
+          values: '0+1x63'
+        """,
+        """
+        - eval_time: 21m
+          alertname: KyvernoAdmissionWebhookFailing
+          exp_alerts: []
+        - eval_time: 27m
+          alertname: KyvernoAdmissionWebhookFailing
+          exp_alerts:
+            - exp_labels: {severity: warning, service: kyverno, category: admission-control, name: mutate.kyverno.svc-fail}
+              exp_annotations: {summary: "Kyverno webhook mutate.kyverno.svc-fail is refusing creates: the API server got no answer in time"}
+        # Ten quiet minutes later the window holds no refusal: resolved.
+        - eval_time: 40m
+          alertname: KyvernoAdmissionWebhookFailing
+          exp_alerts: []
+        """,
+    ))
+
+
+def test_promtool_kyverno_admission_controller_down():
+    _run_promtool(_test(
+        """
+        # Three replicas, then none from minute 6.
+        - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="kyverno",deployment="kyverno-admission-controller"}'
+          values: '3x5 0x15'
+        # A different Deployment in the namespace at 0: not the webhook's, silent.
+        - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="kyverno",deployment="kyverno-cleanup-controller"}'
+          values: '0x20'
+        - series: 'up{job="kube-state-metrics",instance="ksm:8080"}'
+          values: '1x20'
+        """,
+        """
+        - eval_time: 5m
+          alertname: KyvernoAdmissionControllerDown
+          exp_alerts: []
+        - eval_time: 7m
+          alertname: KyvernoAdmissionControllerDown
+          exp_alerts: []
+        - eval_time: 10m
+          alertname: KyvernoAdmissionControllerDown
+          exp_alerts:
+            - exp_labels: {severity: critical, service: kyverno, category: admission-control, namespace: kyverno, deployment: kyverno-admission-controller}
+              exp_annotations: {summary: "Kyverno admission controller has no available replica: creates are refused cluster-wide"}
+        """,
+    ))
+
+
+def test_promtool_kyverno_admission_controller_healthy_or_unknown():
+    # Healthy: silent. Deployment gone while KSM is up: pages. KSM itself down:
+    # silent here (KubeStateMetricsDown pages for that).
+    _run_promtool(_test(
+        """
+        - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="kyverno",deployment="kyverno-admission-controller"}'
+          values: '3x10 _x20'
+        - series: 'up{job="kube-state-metrics",instance="ksm:8080"}'
+          values: '1x20 0x10'
+        """,
+        """
+        - eval_time: 9m
+          alertname: KyvernoAdmissionControllerDown
+          exp_alerts: []
+        - eval_time: 18m
+          alertname: KyvernoAdmissionControllerDown
+          exp_alerts:
+            - exp_labels: {severity: critical, service: kyverno, category: admission-control, namespace: kyverno, deployment: kyverno-admission-controller}
+              exp_annotations: {summary: "Kyverno admission controller has no available replica: creates are refused cluster-wide"}
+        - eval_time: 29m
+          alertname: KyvernoAdmissionControllerDown
+          exp_alerts: []
         """,
     ))

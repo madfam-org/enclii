@@ -4082,6 +4082,8 @@ data:
   #   retention below 7 d ... none; the size cap held ~56 h for weeks -> PrometheusRetentionBelow7Days
   #   ARC queue saturation .. arc-alerts reads listener metrics that do not exist -> ARCPoolSaturated,
   #                           ARCRunnersCannotSchedule (arc-pool-health heartbeat gauges)
+  #   Kyverno webhook timeout  none (added 2026-12-07, KV-5) -> KyvernoAdmissionWebhookFailing,
+  #   or no admission pod .... KyvernoAdmissionControllerDown
   # Already covered and left alone: NodeDiskSpaceWarning/Critical (85%/90%),
   # PodCrashLooping, BackupJobFailed, BackupVerifyFailed, the pgBackRest rules.
   # Every metric read here had a live series when the rules were written; each
@@ -4443,6 +4445,82 @@ data:
                 image cannot be pulled. `kubectl -n arc-runners get pods` and the
                 Pending pods' events say which.
               runbook_url: "https://github.com/madfam-org/internal-devops/blob/main/runbooks/arc-runner-image-rebuild.md"
+
+      # Kyverno admission (KV-5, 2026-12-07). Kyverno's webhooks fail closed,
+      # and verify-image-signatures fetches cosign signatures from ghcr.io
+      # inside the admission request. On 2026-12-07 a slow ghcr.io made the
+      # API server give up on mutate.kyverno.svc-fail for about 30 minutes
+      # (65 refused creates, a stalled rollout and failed CronJobs); before
+      # that, refusals at hh:00 had gone on for days. Nothing alerted: the
+      # owner found out from a stuck rollout. KyvernoAdmissionBlocked
+      # (enclii-alerts.yml) counts policy DENIALS that Kyverno itself reports;
+      # a timed-out request never reaches that counter, so these rules read
+      # the API server's side. KyvernoControllerDown reads up{job="kyverno"},
+      # which has no series at all when the Deployment has no pod, so it
+      # cannot see the case the second rule pages for.
+      - name: kyverno-admission
+        interval: 30s
+        rules:
+          # error_type="calling_webhook_error" is a timeout or a connection
+          # failure on a fail-closed webhook: a refusal Kyverno never decided.
+          # Policy denials carry error_type="no_error" and stay out.
+          - alert: KyvernoAdmissionWebhookFailing
+            expr: |
+              sum by (name) (
+                increase(apiserver_admission_webhook_rejection_count{job="kubernetes-apiservers", error_type="calling_webhook_error", name=~".*kyverno.*"}[10m])
+              ) > 3
+            for: 2m
+            labels:
+              severity: warning
+              service: kyverno
+              category: admission-control
+            annotations:
+              summary: "Kyverno webhook {{ $labels.name }} is refusing creates: the API server got no answer in time"
+              description: |
+                More than 3 creates or updates were refused in the last 10
+                minutes because the API server could not get an answer from
+                {{ $labels.name }} before its timeout. Workloads in namespaces
+                labelled enclii.dev/verify-signatures retry, but rollouts stall
+                and CronJob runs fail meanwhile. The usual cause is a slow
+                ghcr.io during a signature check: look for "failed to verify
+                image ... context canceled" in the admission controller's log
+                and compare image pull times. Do not restart Kyverno for it: the
+                slow part is outside the pod and a restart empties the
+                verified-image cache.
+              runbook_url: "https://github.com/madfam-org/enclii/blob/main/docs/infrastructure/KYVERNO_POLICIES.md#admission-webhook-timeouts-and-availability"
+
+          # No available admission-controller replica means every create or
+          # update the fail-closed webhooks cover is refused, cluster-wide.
+          # A values rollout surges first (maxSurge 1), so it never reaches 0.
+          # The absent() branch catches a deleted Deployment, and only while
+          # kube-state-metrics is up, so a KSM outage pages as
+          # KubeStateMetricsDown instead.
+          - alert: KyvernoAdmissionControllerDown
+            expr: |
+              (max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="kyverno", deployment="kyverno-admission-controller"}) < 1)
+              or on ()
+              (
+                absent(kube_deployment_status_replicas_available{namespace="kyverno", deployment="kyverno-admission-controller"})
+                and on () (count(up{job="kube-state-metrics"} == 1) > 0)
+              )
+            for: 2m
+            labels:
+              severity: critical
+              service: kyverno
+              category: admission-control
+            annotations:
+              summary: "Kyverno admission controller has no available replica: creates are refused cluster-wide"
+              description: |
+                Deployment kyverno/kyverno-admission-controller has had no
+                available replica for 2 minutes. Its webhooks fail closed, so
+                Pod, Job, Deployment and ReplicaSet creates and updates are
+                refused in every namespace except kube-system, kyverno, argocd
+                and longhorn-system. Check `kubectl -n kyverno get pods -o wide`:
+                Pending (capacity or taints), CrashLoopBackOff (log; OOMKilled
+                against the 512Mi limit), or no Deployment at all (the kyverno
+                Argo app). Do not hand-edit the webhook configurations or set
+                failurePolicy: Ignore to get creates through.
+              runbook_url: "https://github.com/madfam-org/enclii/blob/main/docs/infrastructure/KYVERNO_POLICIES.md#admission-webhook-timeouts-and-availability"
 
 ---
 # Prometheus PVC

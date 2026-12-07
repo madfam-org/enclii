@@ -157,6 +157,63 @@ kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller -f
 kubectl get clusterpolicy <name> -o yaml
 ```
 
+## Admission webhook timeouts and availability
+
+`verify-image-signatures` fetches each image's cosign signature from ghcr.io
+**inside the admission request**. Kyverno runs `verifyImages` rules in its
+mutating webhook, so a slow check shows up as:
+
+```text
+failed calling webhook "mutate.kyverno.svc-fail": ... context deadline exceeded
+```
+
+on Pod, Job or ReplicaSet creates in namespaces labelled
+`enclii.dev/verify-signatures: "true"`. The webhook fails closed, so the create
+is refused; ReplicaSets and CronJobs retry on their own.
+
+What is configured against it (2026-12-07):
+
+| Setting | Where | Effect |
+|---|---|---|
+| Verified-image cache 24h, 2000 entries (`--imageVerifyCacheTTLDuration`, `--imageVerifyCacheMaxSize`) | `infra/argocd/apps/kyverno.yaml`, `admissionController.container.extraArgs` | A digest verified once is not fetched from ghcr.io again for 24h. Hourly CronJobs no longer miss the cache at `hh:00` (the default TTL is 60m). |
+| `webhookTimeoutSeconds: 30` | `verify-image-signatures` in `image-policies.yaml` | Kyverno sets `mutate.kyverno.svc-fail` to the largest timeout among its policies, so the webhook waits 30 s (the Kubernetes maximum) instead of 10 s. During a real ghcr.io outage each create waits 30 s before it is refused. |
+| 3 admission-controller replicas, PDB `minAvailable: 1`, preferred spread across nodes | `infra/argocd/apps/kyverno.yaml`, `admissionController` | A crash, eviction or drain of one pod no longer refuses every create in the cluster. Each replica keeps its own cache. |
+
+Not used, on purpose: `failurePolicy: Ignore` on the signature policy (it
+would admit unsigned images whenever ghcr.io is slow) and hand edits to the
+webhook configurations (Kyverno rewrites them, `autoUpdateWebhooks`).
+
+### Alerts
+
+Both live in the `kyverno-admission` group of `critical-coverage-rules.yml`
+(`infra/k8s/production/monitoring/prometheus.yaml`).
+
+- **`KyvernoAdmissionWebhookFailing`** (warning): more than 3 creates or
+  updates refused in 10 minutes because the API server could not get an
+  answer from a Kyverno webhook in time (`apiserver_admission_webhook_rejection_count`,
+  `error_type="calling_webhook_error"`). Policy denials do not count; those are
+  `KyvernoAdmissionBlocked`.
+- **`KyvernoAdmissionControllerDown`** (critical): the
+  `kyverno-admission-controller` Deployment has had no available replica for
+  2 minutes. With fail-closed webhooks that means pod creates are refused
+  cluster-wide.
+
+### What to do
+
+1. Read the refusal in Kyverno's log:
+   `kubectl -n kyverno logs -l app.kubernetes.io/component=admission-controller --since=30m | grep "failed to verify image"`.
+   A line ending in `context canceled` on a `ghcr.io/v2/...` GET is a slow
+   registry, not a Kyverno fault.
+2. Compare image pull times (`kubectl get events -A | grep "Successfully pulled"`)
+   with the usual 1-2 s. If ghcr.io is slow everywhere, wait it out; the
+   refusals stop when it recovers. **Do not restart Kyverno for this**: the
+   slow part is outside the pod, and a restart empties the verified-image
+   cache.
+3. For `KyvernoAdmissionControllerDown`, find why no pod is available
+   (`kubectl -n kyverno get pods -o wide`, `kubectl -n kyverno describe pod ...`):
+   Pending (capacity, taints), CrashLoopBackOff (log, OOMKilled against the
+   512Mi limit), or the Deployment missing (the `kyverno` Argo app).
+
 ## Related Documentation
 
 - Kyverno Setup README: `infra/k8s/base/kyverno/README.md` — installation and detailed policy tables
