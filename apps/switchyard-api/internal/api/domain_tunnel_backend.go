@@ -20,9 +20,13 @@ package api
 //     runs BEFORE the write, and it is the check that would have refused the
 //     janua rewrite outright.
 //   - probeTunnelBackend is a DATA-PLANE check. It dials the URL cloudflared
-//     will dial, from the same pod network, AFTER the write. It catches the
-//     cases the control plane cannot see: a Service that exists but selects no
-//     ready pods, a port that is declared but not listening.
+//     will dial, AFTER the write. It catches the cases the control plane
+//     cannot see: a Service that exists but selects no ready pods, a port that
+//     is declared but not listening. With ENCLII_TUNNEL_CANARY_PROBE_URL set,
+//     the dial is made by cloudflared-probe from cloudflared's own namespace
+//     and NetworkPolicy identity (domain_tunnel_canary_vantage.go); unset, it
+//     is made from this pod, which a tenant that admits only
+//     `cloudflare-tunnel` refuses.
 //
 // Neither subsumes the other. A Service can exist and serve nothing; a route
 // can serve and still point at the wrong workload. The gate is the one that
@@ -137,17 +141,21 @@ func describeServicePorts(ports []corev1.ServicePort) string {
 	return out
 }
 
-// probeTunnelBackend dials the exact URL cloudflared will dial, from
+// probeTunnelBackend dials the exact URL cloudflared will dial: through
+// cloudflared-probe when ENCLII_TUNNEL_CANARY_PROBE_URL is set, otherwise from
 // switchyard's own pod network.
 //
 // ANY HTTP response is a pass, status irrelevant: a 404, a 401, a 500 all prove
 // a listener accepted the connection and spoke HTTP, which is the entire
 // question. Only a dial or DNS failure — nothing is listening there — is a
 // failure. Reading the status code instead would revert a perfectly good rule
-// whose backend happens to 404 on `/`.
+// whose backend happens to 404 on `/`. The probe applies the same rule.
 func (h *Handler) probeTunnelBackend(ctx context.Context, spec *services.RouteSpec) error {
 	if spec == nil {
 		return errors.New("no route spec to probe")
+	}
+	if h.cloudflaredVantageConfigured() {
+		return h.probeFromCloudflaredVantage(ctx, spec)
 	}
 	return h.probeURL(ctx, tunnelRouteServiceURL(spec))
 }

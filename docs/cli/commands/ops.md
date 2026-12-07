@@ -585,6 +585,25 @@ junction in the project and can rewrite unrelated backends, a scoped reconcile
 touches exactly the hostname named. A hostname the manifest does not declare
 plans nothing rather than falling back to all of them.
 
+**Which port the tunnel rule targets.** A domain's `port:` wins, then
+`runtime.port`, then the port the live Service publishes. `runtime.port` is the
+container port: when the Service publishes a different port in front of it (a
+repository that ships its own Service, `80 → 5800`), the rule targets the
+Service port that forwards to it. A named `targetPort` (`http`) is resolved
+through the Service's EndpointSlices. A port nothing maps onto is refused with
+the ports the Service does publish.
+
+**After a rule is written, the canary checks it from cloudflared's side.** In
+production switchyard asks cloudflared-probe, which runs in `cloudflare-tunnel`
+under cloudflared's NetworkPolicy identity, whether the backend answers
+(`ENCLII_TUNNEL_CANARY_PROBE_URL`). A tenant that admits only
+`cloudflare-tunnel` therefore keeps its rule. A rule nothing answers is withdrawn
+(or reverted to the previous one), and so is a rule the probe could not check:
+"could not check" is never "fine". Read why on `enclii domains status`:
+`nothing answered at … from cloudflare-tunnel (cloudflared's side)` is the
+backend; `the canary could not check this route from cloudflared's side` is the
+probe ([its README](../../../infra/cloudflared-probe/README.md#on-demand-checks)).
+
 `enclii domains reconcile` is an alias for the same operation.
 
 ## `ops junctions rebind`
