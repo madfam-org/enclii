@@ -24,12 +24,22 @@ data:
   #   - description  : short description
   #
   # Product families (RFC 0002 S1):
-  #   MADFAM Platform      — avala, factlas, karafiel, dhanam, tezca, fortuna, phyndcrm, routecraft, tulana, enclii, janua
+  #   MADFAM Platform      — avala, factlas, karafiel, dhanam, tezca, fortuna, phyndcrm, routecraft, tulana, enclii, janua, fulcra
   #   Selva Swarm          — selva-office services
   #   Rondelio             — rondel.io family
   #   Digital Fabrication  — digifab, yantra4d, pravara-mes, primavera3d, forj, forgesight
   #   Content & Creative   — blueprint, coforma, almanac, ceq, nuit
   #   MADFAM Corporate     — madfam.io, platform-wide infra (npm, deal-sniper)
+  #
+  # Updated: 2026-12-07 — added the fulcra group (landing, cockpit, API), the
+  # three entries fulcra's own enclii.yaml `status.entries[]` declares (Enclii
+  # copies them only at onboarding, enclii#996, so they never reached this
+  # page). Owner ruling FR-8 (fulcra ecosystem-position audit, internal-devops
+  # audits/2026-12-07-fulcra-ecosystem-position): status page only while fulcra
+  # incubates, so fulcra stays OUT of the ClientDeploymentUnavailable page.
+  # Each probe asserts the JSON health body, so a 200 error page cannot show
+  # green. Bodies verified against fulcra main (apps/web/src/app/health,
+  # app/health and ready routes) and the live host.
   #
   # Updated: 2026-07-07 — added deep assertions to the three Tulana probes
   # (deferred from the Tulana platform-hardening wave). Landing asserts the
@@ -620,6 +630,36 @@ data:
         "family": "MADFAM Platform",
         "description": "/api/v1/recommendations + /api/v1/pmf endpoints for internal pricing and PMF workflows",
         "assertContains": "\"status\": \"ok\""
+      },
+      {
+        "name": "fulcra",
+        "url": "https://fulcra.madfam.io/health",
+        "href": "https://fulcra.madfam.io",
+        "group": "fulcra",
+        "family": "MADFAM Platform",
+        "description": "Fabrication Tensor landing (codename, noindex, no sign-in)",
+        "assertContains": "\"status\": \"ok\"",
+        "assertNotContains": "localhost:"
+      },
+      {
+        "name": "fulcra cockpit",
+        "url": "https://fulcra.madfam.io/app/health",
+        "href": "https://fulcra.madfam.io/app/",
+        "group": "fulcra",
+        "family": "MADFAM Platform",
+        "description": "Cockpit: taxonomy, Dimension-Shifter and the in-browser Audit (no sign-in, no stored data)",
+        "assertContains": "\"status\": \"ok\"",
+        "assertNotContains": "localhost:"
+      },
+      {
+        "name": "fulcra API",
+        "url": "https://fulcra.madfam.io/ready",
+        "href": "https://fulcra.madfam.io/api/v1/",
+        "group": "fulcra",
+        "family": "MADFAM Platform",
+        "description": "Read-only taxonomy API (/api/v1); readiness proves the tensor loads",
+        "assertContains": "\"status\": \"ok\"",
+        "assertNotContains": "localhost:"
       },
       {
         "name": "Symbiosis HCM",
