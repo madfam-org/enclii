@@ -972,6 +972,7 @@ func TestLoadRegistry_dhanamMachineEdgesSorted(t *testing.T) {
 		"karafiel-dhanam-bank-ledger",
 		"karafiel-dhanam-cost-events",
 		"karafiel-dhanam-scheduled-payments",
+		"nauta-dhanam-cogs",
 		"ops-agents-dhanam-cogs",
 		"pravara-dhanam-cost-events",
 		"routecraft-billing-relay",
@@ -1100,6 +1101,9 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
+		"nauta-converge-dash-cogs",
+		"nauta-dhanam-cogs",
+		"nauta-karafiel-cogs",
 		"ops-agents-converge-dash-cogs",
 		"ops-agents-dhanam-cogs",
 		"ops-agents-enclii-cogs",
@@ -1133,7 +1137,7 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 		}
 	}
 	require.Equal(t, 28, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
-	require.Equal(t, 45, machines) // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 48, machines) // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()

@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-05
+**Last Updated:** 2026-12-07
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -148,6 +148,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
 | `tulana/dhanam-cogs-client` | `secret/tulana` | `dhanam_cogs_client_id`, `dhanam_cogs_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform tulana-dhanam-cogs`; see [Tulana → Dhanam COGS MCP reader](#tulana--dhanam-cogs-mcp-reader-2026-11-17)) |
+| `nauta/<platform>-cogs-client` (three: `dhanam`, `karafiel`, `converge-dash`) | `secret/nauta` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_cogs_*`): **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-<platform>-cogs`; see [Nauta → COGS MCP readers for MADFAM's Lean Canvas](#nauta--cogs-mcp-readers-for-madfams-lean-canvas-2026-12-07)) |
 | `nauta/kalya-feed-tokens` | `secret/nauta` | `kalya_feed_tokens` |
 | `nauta/symbiosis-hcm-token` | `secret/nauta` | `symbiosis_hcm_token` |
 | `angelia/courier-producer-keys` | `secret/angelia` | `courier_producer_key_alarms`, `courier_producer_key_enclii_ops`, `courier_producer_key_tulana`, `courier_producer_key_madfam_site` |
@@ -1320,6 +1321,59 @@ then add `--registry "$REG"`. The first run creates the client and prints its
 2. tulana adds `dhanam-cogs-external-secret.yaml` to its kustomization and
    confirms the ExternalSecret reports `SecretSynced`.
 3. tulana sets `TULANA_LEDGER_COSTS_ENABLED` to `"true"`.
+
+### Nauta → COGS MCP readers for MADFAM's Lean Canvas (2026-12-07)
+
+Three `client_credentials` clients for Nauta's API (nauta-web) to read
+MADFAM's own figures from three native COGS MCPs (`POST /mcp` on each API) for
+the revenue and cost boxes of MADFAM's Lean Canvas on `erp.madfam.io`
+(RFC 0081 phase C2). Nauta shows these figures only on MADFAM's own workspace,
+and there only to the members LC-6 admits (RFC 0081 §3.7). Read only: one
+client per scope, each exactly its platform's `<platform>-cogs:read`.
+Confidential, no redirect URIs, org-bound to `madfam-ecosystem`
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`).
+
+| Platform id | Audience | Scope | Target → Vault path | ExternalSecret (namespace `nauta`, planned) | Serving-side admission |
+|---|---|---|---|---|---|
+| `nauta-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `nauta/dhanam-cogs-client` → `secret/nauta` | `nauta-dhanam-cogs` | `<client_id>@<org_id>` in `DHANAM_MCP_READ_CLIENTS` on dhanam-api |
+| `nauta-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `nauta/karafiel-cogs-client` → `secret/nauta` | `nauta-karafiel-cogs` | legacy `LEGAL_SERVICE_RFC` pin until the `SERVICE_CLIENT_RFC_BINDINGS` cutover, then this client's binding to MADFAM's RFC |
+| `nauta-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `nauta/converge-dash-cogs-client` → `secret/nauta` | `nauta-converge-dash-cogs` | audience + scope only (no client list), behind `DASH_MCP_ENABLED` |
+
+Each pair has its own ExternalSecret, never `nauta-web-secrets`: ESO syncs
+each ExternalSecret all-or-nothing, so an unprovisioned pair never takes down
+the web pod's other keys. Until nauta applies them, intake reports
+`external_secret_refreshed=false`, which is expected.
+
+**Before the first run:** this registry is deployed (merging it redeploys
+switchyard-api with the new intake targets; `secret/nauta` is already
+writable), and each serving MCP is deployed. The three scopes are already
+reserved in Janua (`COGS_READ_SCOPES` in
+`apps/api/app/core/reserved_oauth_boundaries.py`).
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-dhanam-cogs --intake-profile default --reason "nauta reads madfam dhanam cogs figures for its own lean canvas (rfc 0081 c2)"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-karafiel-cogs --intake-profile default --reason "nauta reads madfam karafiel cogs figures for its own lean canvas (rfc 0081 c2)"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-converge-dash-cogs --intake-profile default --reason "nauta reads madfam converge-dash figures for its own lean canvas (rfc 0081 c2)"
+```
+
+Until a CLI release embeds these entries, add `--registry` with the file from
+`origin/main`, as in the Tulana section above. Each first run creates the
+client and prints its `jnc_…` id. Pin each in both registry copies, then:
+
+1. Dhanam: `DHANAM_MCP_READ_CLIENTS` on dhanam-api gains
+   `<nauta-dhanam-cogs client_id>@1a6233ef-185f-43ee-9181-e2591fbb2643`.
+2. Karafiel: once `SERVICE_CLIENT_RFC_BINDINGS` is set, it binds the
+   `nauta-karafiel-cogs` client id to MADFAM's RFC; until then the legacy pin
+   applies.
+3. converge-dash: nothing to list; `DASH_MCP_ENABLED` must be `true`.
+4. nauta adds the three ExternalSecrets, each as an optional `envFrom` on the
+   web Deployment, and confirms each reports `SecretSynced`.
 
 ### Remediation wave: phynd-crm edge, crawler caller keys, Dhanam metering key (2026-11-09)
 
