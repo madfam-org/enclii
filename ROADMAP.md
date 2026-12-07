@@ -5,6 +5,15 @@
 
 ---
 
+## Next (2026-12-07)
+
+- Kyverno admission-timeout fix (cache, timeout, 3 replicas plus a PDB, alerts): in progress; KV-4 later.
+- Canary from cloudflared's side (#1062): waits on approval, then three route reconciles.
+- A `status.retired` mechanism for the status page (regenerate currently keeps unmatched entries).
+- The merge-train `pull_request_target` `startup_failure`: the dispatch fallback worked; root cause not investigated.
+- A CLI release that embeds the current OIDC registry (older CLIs refuse newer entries).
+- The pin PR #1063.
+
 ## Commercial launch (GA) program
 
 > Boundary checkpoint (2026-07-11, platform ops): readiness percentages and
