@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 176)
+	assert.Len(t, reg, 177)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 176)
+	require.Len(t, list, 177)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -70,6 +70,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"crea-map/janua-mail-client",
 		"crea-map/kalya-feeds",
 		"crea-map/mcp-pseudonym-key",
+		"crea-map/padlet-api-key",
 		"crea-map/rls-por-caso",
 		"crea-map/selva-api-key",
 		"crea-map/web-oidc",
@@ -357,6 +358,27 @@ func TestCreaMap303Targets(t *testing.T) {
 			assert.Nil(t, tgt.Generate)
 		})
 	}
+}
+
+// The crea-map Padlet API key (2026-12-08). Supplied-only: the centre's paid
+// Padlet account mints it, so --generate must be refused. Unlike the #303
+// batch it names its own ExternalSecret, crea-map-padlet: crea-map-secrets is
+// written by the provisioning API from request values and no ExternalSecret
+// owns it, so naming it here would leave the Vault property unread and the
+// intake force-sync aimed at an object that does not exist. Pinned so a rename
+// is a test failure, not a silent write to a path nothing reads.
+func TestCreaMapPadletApiKeyTarget(t *testing.T) {
+	tgt, err := GetTarget("crea-map/padlet-api-key")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/crea-map", tgt.VaultPath)
+	assert.Equal(t, "crea-map", tgt.Namespace)
+	assert.Equal(t, "crea-map-padlet", tgt.ExternalSecret)
+	assert.Equal(t, []string{"padlet_api_key"}, tgt.Keys)
+	assert.NotEmpty(t, tgt.Label)
+	require.NotNil(t, tgt.Generate)
+	assert.True(t, tgt.Generate.Disabled, "the Padlet key is minted by Padlet, never by Switchyard")
+	assert.Empty(t, tgt.Generate.Profile)
+	assert.Empty(t, tgt.Generate.Group)
 }
 
 // The MAP MCP pseudonym key (crea-map #866, 2026-10-07): the HMAC key behind

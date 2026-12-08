@@ -547,6 +547,31 @@ targets:
     keys:
       - rls_por_caso
 
+  # crea-map's Padlet API key (2026-12-08). The Padlet sync CronJob
+  # (crea-map-padlet-sincronizacion) needs it: without it the job falls back to
+  # padlet.com RSS, which Cloudflare challenges from the cluster (403), while
+  # api.padlet.dev answers. The centre's paid Padlet account mints the key, so
+  # it is supplied-only: Switchyard must never mint its own. Same Vault path as
+  # the other crea-map targets (the write is a merge, no new writer-policy path).
+  #
+  # It does NOT go into crea-map-secrets. That Secret is written by the
+  # provisioning API from values in the request, and no ExternalSecret owns it,
+  # so a Vault property would never reach it without a human holding the value.
+  # crea-map instead projects this one property with its own ExternalSecret,
+  # crea-map-padlet (Secret crea-map-padlet, key PADLET_API_KEY), the way
+  # crea-map-kalya-feeds already does. Naming it here makes the intake
+  # force-sync that ExternalSecret, so the value lands without a 15-minute wait.
+  crea-map/padlet-api-key:
+    label: crea-map Padlet API key (sincronización de Padlet)
+    description: Llave de la API de Padlet que genera la cuenta de pago del centro; la lee el CronJob crea-map-padlet-sincronizacion como PADLET_API_KEY por la ExternalSecret crea-map-padlet. Provista por el operador desde el portapapeles con --stdin; nunca se genera en el servidor.
+    vault_path: secret/crea-map
+    namespace: crea-map
+    external_secret: crea-map-padlet # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - padlet_api_key
+    generate:
+      disabled: true
+
   # crea-map → janua payment-mail machine client (crea-map #688, janua #635).
   # The OIDC provisioner (config/ecosystem-oidc-provision.yaml →
   # crea-map-payment-mail) mints the client_credentials pair and files it here
