@@ -467,14 +467,17 @@ func readFileLines(path string) []string {
 
 func parseKeyValueLines(lines []string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, line := range lines {
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		key, val, ok := strings.Cut(line, "=")
 		if !ok {
-			return nil, fmt.Errorf("expected KEY=VALUE, got %q", line)
+			// Never echo the line: a value piped without its KEY= prefix (a
+			// raw key from the clipboard) would land in the terminal and its
+			// scrollback, which is exactly what --stdin exists to avoid.
+			return nil, fmt.Errorf("line %d is not KEY=VALUE (content not shown)", i+1)
 		}
 		out[strings.TrimSpace(key)] = strings.TrimSpace(val)
 	}
