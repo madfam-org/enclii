@@ -1,7 +1,9 @@
 package depotidentity
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -11,6 +13,16 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+const MemberSocketDir = "/run/depot-member"
+const MemberSocket = MemberSocketDir + "/postgrest.sock"
+
+func socketClient(path string) *http.Client {
+	dialer := net.Dialer{Timeout: 5 * time.Second}
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dialer.DialContext(ctx, "unix", path) },
+	}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 // Run serves the existing data API listener inside the PostgREST pod. Only
 // PostgREST receives machine credentials, and the verifier has no DB credential.
 func Run(b Binding, issuer, schemas string) error {
@@ -19,7 +31,7 @@ func Run(b Binding, issuer, schemas string) error {
 	}
 	client := issuerClient()
 	keys := &keySet{url: issuer + "/.well-known/jwks.json", client: client}
-	reader := &memberReader{client: client, issuer: issuer, upstream: "http://127.0.0.1:3002", schemas: strings.Split(schemas, ",")}
+	reader := &memberReader{client: client, issuer: issuer, dataClient: socketClient(MemberSocket), upstream: "http://postgrest", schemas: strings.Split(schemas, ",")}
 	upstream := &url.URL{Scheme: "http", Host: "127.0.0.1:3001"}
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(upstream)

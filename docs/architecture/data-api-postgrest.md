@@ -281,7 +281,7 @@ positive answer must identify the same active subject, tenant, client and
 audience. Errors, unavailable Janua and membership revocation close that read.
 The gateway follows no redirects and caches no positive membership responses.
 
-A second, loopback-only PostgREST listener validates that same JWT against the
+A second PostgREST listener on a mode-0600 Unix socket mounted only by the gateway and member backend validates that same JWT against the
 public Janua key set and addon audience. It uses the existing limited database
 connection. No new login, signing key or application table grant is created.
 Its required pre-request function holds an access-share lock through the data

@@ -56,7 +56,7 @@ func (p *DataAPIProvisioner) readyDepotChange(dep *appsv1.Deployment) depotChang
 		memberBackend = memberBackend || c.Name == "depot-member-postgrest"
 	}
 	wasBound := gateway || memberBackend || seen[depotBindingAnnotation] != ""
-	if wasBound && (binding == "" || seen[depotBindingAnnotation] != binding) {
+	if wasBound && (binding == "" || seen[depotBindingAnnotation] != binding || otherContainerMountsDepotSocket(&dep.Spec.Template.Spec)) {
 		// Withdraw the previous trust boundary even if the new issuer is unreachable.
 		return depotRemove
 	}
@@ -104,13 +104,13 @@ func (p *DataAPIProvisioner) ReconcileReadyDepot(ctx context.Context, dep *appsv
 	if change == depotNoChange {
 		return nil
 	}
-	dbSecret := dep.Name + dataAPIDBSecretSuffix
-	desired := p.buildMachineDeployment(addon, dep.Name, dbSecret, api.JWTSecretName)
+	dbConnectionRef := dep.Name + dataAPIDBSecretSuffix
+	desired := p.buildMachineDeployment(addon, dep.Name, dbConnectionRef, api.JWTSecretName)
 	if change == depotInstall {
 		if err := p.EnsureDepotMemberGuard(ctx, addon, api); err != nil {
 			return err
 		}
-		desired = p.buildDeployment(addon, dep.Name, dbSecret, api.JWTSecretName)
+		desired = p.buildDeployment(addon, dep.Name, dbConnectionRef, api.JWTSecretName)
 	}
 
 	updated := dep.DeepCopy()
@@ -123,6 +123,11 @@ func (p *DataAPIProvisioner) ReconcileReadyDepot(ctx context.Context, dep *appsv
 			containers = append(containers, c)
 		}
 	}
+	volumes, err := reconcileSocketVolumes(&template.Spec, desired.Spec.Template.Spec.Volumes, change == depotInstall)
+	if err != nil {
+		return err
+	}
+	template.Spec.Volumes = volumes
 	template.Spec.Containers = containers
 	template.Spec.AutomountServiceAccountToken = boolPtr(false)
 	if change == depotInstall {
@@ -142,6 +147,6 @@ func (p *DataAPIProvisioner) ReconcileReadyDepot(ctx context.Context, dep *appsv
 	updated.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType,
 		RollingUpdate: &appsv1.RollingUpdateDeployment{MaxSurge: &zero, MaxUnavailable: &one},
 	}
-	_, err := p.k8sClient.Kube().AppsV1().Deployments(dep.Namespace).Update(ctx, updated, metav1.UpdateOptions{})
+	_, err = p.k8sClient.Kube().AppsV1().Deployments(dep.Namespace).Update(ctx, updated, metav1.UpdateOptions{})
 	return err
 }

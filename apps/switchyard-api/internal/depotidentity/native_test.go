@@ -13,6 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -60,7 +63,19 @@ func TestNativeMemberReads(t *testing.T) {
 	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "native", Use: "sig", Algorithm: "RS256"}}})
 	require.NoError(t, err)
 	env = append(env, "PGRST_DB_URI=postgres://depot_fixture:"+password+"@"+db+":5432/postgres", "PGRST_JWT_SECRET="+string(jwks))
-	docker("", "run", "--rm", "-d", "--network", unique, "--name", reader, "-p", "127.0.0.1::3000", "-e", "PGRST_DB_URI", "-e", "PGRST_JWT_SECRET", "-e", "PGRST_DB_CONFIG=false", "-e", "PGRST_JWT_AUD="+fixture.Audience(), "-e", "PGRST_DB_PRE_REQUEST=enclii_depot_guard.member_read", "postgrest/postgrest:v12.2.3")
+	args := []string{"run", "--rm", "-d", "--network", unique, "--name", reader, "-e", "PGRST_DB_URI", "-e", "PGRST_JWT_SECRET", "-e", "PGRST_DB_CONFIG=false", "-e", "PGRST_JWT_AUD=" + fixture.Audience(), "-e", "PGRST_DB_PRE_REQUEST=enclii_depot_guard.member_read"}
+	native := "http://postgrest"
+	dataClient := &http.Client{Timeout: 5 * time.Second}
+	if runtime.GOOS == "linux" {
+		dir := t.TempDir()
+		args = append(args, "--user", strconv.Itoa(os.Getuid())+":"+strconv.Itoa(os.Getgid()), "-v", dir+":"+MemberSocketDir, "-e", "PGRST_SERVER_UNIX_SOCKET="+MemberSocket, "-e", "PGRST_SERVER_UNIX_SOCKET_MODE=600")
+		dataClient = socketClient(filepath.Join(dir, "postgrest.sock"))
+	} else {
+		// Docker Desktop runs in a VM; its Unix sockets are not host sockets.
+		args = append(args, "-p", "127.0.0.1::3000")
+	}
+	docker("", append(args, "postgrest/postgrest:v12.2.3")...)
+
 	t.Cleanup(func() {
 		if t.Failed() {
 			out, _ := exec.Command("docker", "logs", "--tail", "25", reader).CombinedOutput()
@@ -68,8 +83,10 @@ func TestNativeMemberReads(t *testing.T) {
 		}
 		_ = exec.Command("docker", "rm", "-f", reader).Run()
 	})
-	port := strings.TrimPrefix(docker("", "port", reader, "3000/tcp"), "127.0.0.1:")
-	native := "http://127.0.0.1:" + port
+	if runtime.GOOS != "linux" {
+		port := strings.TrimPrefix(docker("", "port", reader, "3000/tcp"), "127.0.0.1:")
+		native = "http://127.0.0.1:" + port
+	}
 	client := &http.Client{Timeout: 2 * time.Second}
 	require.Eventually(t, func() bool {
 		out, err := exec.CommandContext(ctx, "docker", "logs", reader).CombinedOutput()
@@ -104,7 +121,7 @@ func TestNativeMemberReads(t *testing.T) {
 	bearer, err = issued.SignedString(key)
 	require.NoError(t, err)
 	keys := &keySet{url: janua.URL + "/.well-known/jwks.json", client: janua.Client()}
-	m := &memberReader{issuer: janua.URL, client: janua.Client(), upstream: native, schemas: []string{"public"}}
+	m := &memberReader{issuer: janua.URL, client: janua.Client(), upstream: native, dataClient: dataClient, schemas: []string{"public"}}
 	served := httptest.NewServer(handoff(fixture, janua.URL, keys, http.NotFoundHandler(), m))
 	defer served.Close()
 	request := func(method, path string, want int) string {
@@ -129,6 +146,7 @@ func TestNativeMemberReads(t *testing.T) {
 		request("GET", "/"+table, 403)
 	}
 	request("GET", "/member_rows?select=member_view(label)", 400)
+	request("GET", "/member_rows?select=computed_label", 403)
 	request("POST", "/member_rows", 405)
 	request("GET", "/rpc/change", 403)
 	authority.Store(403)

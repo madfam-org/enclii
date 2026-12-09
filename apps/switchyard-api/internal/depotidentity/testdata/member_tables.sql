@@ -22,5 +22,7 @@ ALTER TABLE public.no_policy FORCE ROW LEVEL SECURITY;
 CREATE TABLE public.no_permission (label text);
 ALTER TABLE public.no_permission ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.no_permission FORCE ROW LEVEL SECURITY;
+CREATE FUNCTION public.computed_label(row_value public.member_rows) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT row_value.label $$;
 CREATE VIEW public.member_view AS SELECT * FROM public.member_rows;
 GRANT SELECT ON public.member_rows, public.unenforced, public.unforced, public.no_policy, public.member_view TO authenticated;

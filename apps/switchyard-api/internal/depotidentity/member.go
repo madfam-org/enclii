@@ -14,10 +14,11 @@ import (
 var sqlName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 
 type memberReader struct {
-	client   *http.Client
-	issuer   string
-	upstream string
-	schemas  []string
+	client     *http.Client
+	dataClient *http.Client
+	issuer     string
+	upstream   string
+	schemas    []string
 }
 
 type membership struct {
@@ -127,7 +128,7 @@ func (m *memberReader) read(w http.ResponseWriter, r *http.Request, raw string, 
 	req.Header.Set("Authorization", "Bearer "+raw)
 	req.Header.Set("Accept-Profile", profile)
 	req.Header.Set("X-Depot-Columns", q.Get("select"))
-	resp, err := m.client.Do(req)
+	resp, err := m.dataClient.Do(req)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

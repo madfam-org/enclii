@@ -6,6 +6,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+const depotSocketVolume = "depot-member-socket"
+
 // The existing Service and ingress policy keep targeting :3000. Only the
 // listener is reachable there. PostgREST's probes traverse the same listener.
 func attachDepotListener(dep *appsv1.Deployment, b depotidentity.Binding, cfg depotidentity.Config, publicJWKS, configName string) {
@@ -18,6 +20,8 @@ func attachDepotListener(dep *appsv1.Deployment, b depotidentity.Binding, cfg de
 	)
 	schemas := corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: configName}, Key: "PGRST_DB_SCHEMAS"}}
 	pod.AutomountServiceAccountToken = boolPtr(false)
+	pod.Volumes = append(pod.Volumes, corev1.Volume{Name: depotSocketVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory}}})
+	uid := int64(65532)
 	pod.Containers = append(pod.Containers, corev1.Container{
 		Name:    "depot-identity",
 		Image:   cfg.Image,
@@ -30,9 +34,11 @@ func attachDepotListener(dep *appsv1.Deployment, b depotidentity.Binding, cfg de
 			{Name: "DEPOT_ISSUER", Value: cfg.Issuer},
 			{Name: "DEPOT_SCHEMAS", ValueFrom: &schemas},
 		},
-		Resources: postgrest.Resources,
+		Resources:    postgrest.Resources,
+		VolumeMounts: []corev1.VolumeMount{{Name: depotSocketVolume, MountPath: depotidentity.MemberSocketDir, ReadOnly: true}},
 		SecurityContext: &corev1.SecurityContext{
-			ReadOnlyRootFilesystem:   boolPtr(true),
+			ReadOnlyRootFilesystem: boolPtr(true),
+			RunAsUser:              &uid, RunAsGroup: &uid,
 			AllowPrivilegeEscalation: boolPtr(false),
 			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 		},
@@ -52,11 +58,12 @@ func attachDepotListener(dep *appsv1.Deployment, b depotidentity.Binding, cfg de
 			{Name: "PGRST_DB_MAX_ROWS", Value: "100"},
 			{Name: "PGRST_JWT_AUD", Value: b.Audience()},
 			{Name: "PGRST_JWT_SECRET", Value: publicJWKS},
-			{Name: "PGRST_SERVER_HOST", Value: "127.0.0.1"},
-			{Name: "PGRST_SERVER_PORT", Value: "3002"},
+			{Name: "PGRST_SERVER_UNIX_SOCKET", Value: depotidentity.MemberSocket},
+			{Name: "PGRST_SERVER_UNIX_SOCKET_MODE", Value: "600"},
 		},
 		Resources:       postgrest.Resources,
 		SecurityContext: pod.Containers[1].SecurityContext.DeepCopy(),
+		VolumeMounts:    []corev1.VolumeMount{{Name: depotSocketVolume, MountPath: depotidentity.MemberSocketDir}},
 	}
 	pod.Containers = append(pod.Containers, reader)
 }

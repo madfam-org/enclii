@@ -103,3 +103,19 @@ func TestReadyDepotBindingLifecycle(t *testing.T) {
 	}
 	candidates(0)
 }
+
+func TestDepotSocketIsExclusiveAndWithdrawalPreservesInjectedMounts(t *testing.T) {
+	volume := corev1.Volume{Name: depotSocketVolume}
+	mount := []corev1.VolumeMount{{Name: depotSocketVolume, MountPath: "/fixture"}}
+	pod := corev1.PodSpec{Volumes: []corev1.Volume{volume}, Containers: []corev1.Container{{Name: "depot-member-postgrest", VolumeMounts: mount}, {Name: "metrics", VolumeMounts: mount}}}
+	if _, err := reconcileSocketVolumes(&pod, []corev1.Volume{volume}, true); err == nil {
+		t.Fatal("member admission requires an exclusive socket")
+	}
+	if got, err := reconcileSocketVolumes(&pod, nil, false); err != nil || len(got) != 1 {
+		t.Fatal("withdrawal must work when another container needs the volume")
+	}
+	pod.Containers = nil
+	if _, err := reconcileSocketVolumes(&pod, []corev1.Volume{volume}, true); err == nil {
+		t.Fatal("must not replace an unrelated claim on the reserved volume")
+	}
+}
