@@ -2,6 +2,7 @@ package reconciler
 
 import (
 	"context"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -40,6 +41,11 @@ func NewDataAPIReconciler(repos *db.Repositories, k8sClient *k8s.Client, logger 
 		logger:      logger,
 		stopCh:      make(chan struct{}),
 	}
+}
+
+// SetDepotIdentity installs operator-owned opt-in bindings before the controller starts.
+func (r *DataAPIReconciler) SetDepotIdentity(cfg depotidentity.Config) {
+	r.provisioner.SetDepotIdentity(cfg)
 }
 
 // Start runs the reconciliation loop until the context is cancelled or Stop is

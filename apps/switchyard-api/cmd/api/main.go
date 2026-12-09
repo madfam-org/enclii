@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
 	"net/http"
 	"os"
 	"os/signal"
@@ -39,6 +40,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "depot-identity" {
+		binding := depotidentity.Binding{AddonID: os.Getenv("DEPOT_ADDON_ID"), ClientID: os.Getenv("DEPOT_CLIENT_ID"), TenantID: os.Getenv("DEPOT_TENANT_ID")}
+		if err := depotidentity.Run(binding, os.Getenv("DEPOT_ISSUER")); err != nil {
+			logrus.Fatal(err)
+		}
+		return
+	}
 	// Load configuration
 	cfg, err := config.Load()
 	if err != nil {
@@ -357,7 +365,12 @@ func main() {
 
 	// Initialize and start the data-API reconciler (provisions/tears down the
 	// per-addon PostgREST Deployment+Service+Ingress and syncs status).
+	depotConfig, err := depotidentity.ParseConfig(os.Getenv("ENCLII_DEPOT_IDENTITY_BINDINGS"), os.Getenv("ENCLII_DEPOT_IDENTITY_IMAGE"), cfg.ExternalIssuer)
+	if err != nil {
+		logrus.Fatal(err)
+	}
 	dataAPIReconciler := reconciler.NewDataAPIReconciler(repos, k8sClient, logrus.StandardLogger(), cfg.DataAPIBaseDomain)
+	dataAPIReconciler.SetDepotIdentity(depotConfig)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {

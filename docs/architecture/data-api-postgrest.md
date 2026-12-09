@@ -259,3 +259,34 @@ DELETE /v1/addons/:id/data-api  (RequireRole Admin)
 - [x] CLI: `enclii addon api enable|disable|info|token <addon>`.
 - [x] Tests: reconciler creates the right objects; enable/disable lifecycle;
       config generation; role/JWT wiring. `go build ./...` + `go test` green.
+
+### Opt-in Janua identity handoff
+
+An operator can bind a single data API to a Janua OAuth client for identity
+verification. The approved client requests the `data-api` scope. Its dedicated
+audience is `urn:enclii:depot:<full-addon-uuid>`. Its Janua organization ID
+and client ID must match the operator's binding. Configure Switchyard with
+`ENCLII_DEPOT_IDENTITY_BINDINGS` as a JSON array of objects with `addon_id`,
+`client_id` and `tenant_id`. Use the HTTPS origin in `ENCLII_EXTERNAL_ISSUER`
+and the released Switchyard image pinned by digest in
+`ENCLII_DEPOT_IDENTITY_IMAGE`. The default binding list is empty.
+
+For a bound addon, the listener serves the existing endpoint. PostgREST listens
+on loopback. Anonymous requests and machine HS256 credentials reach PostgREST
+for its existing role and signature checks. User credentials are verified
+separately using the issuer's public RS256 signing keys. The listener requires
+a human access token for the exact client, tenant and addon audience, a user
+subject, expiry, issue time, granted scope and scalar `authenticated` role.
+Key retrieval requires HTTPS egress to the configured issuer; cached keys expire
+after one minute and a failed refresh denies the user request.
+
+**Admission is closed.** A verified identity currently receives HTTP 403. It
+cannot reach a database operation. The OAuth client's organization identifies
+the application. Addon ownership must establish the authorization of each user
+and its RLS contract before a user request can reach PostgREST. The listener
+receives neither the database credential nor the machine signing secret.
+
+Switchyard renders the binding while provisioning. Ready addon deployments are
+terminal in the current reconciler; a control-plane rollout alone does not
+enroll or update them. The issuer, client and RLS admission policy must be
+reviewed before introducing an existing-addon migration.
