@@ -5,6 +5,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
@@ -372,4 +376,29 @@ func TestGenerateSecretValueIsRandomAndURLSafe(t *testing.T) {
 	if len(a) < 32 {
 		t.Errorf("32 raw bytes must encode to >=32 chars; got %d", len(a))
 	}
+}
+
+func TestDepotBindingAttachesAnIsolatedListenerOnlyToItsAddon(t *testing.T) {
+	addon := testDataAPIAddon()
+	p := NewDataAPIProvisioner(nil, logrus.New(), "")
+	b := depotidentity.Binding{AddonID: addon.ID.String(), ClientID: "jnc_test_client", TenantID: "6a832d53-6f2a-442c-ba41-cca1e7beec8b"}
+	p.SetDepotIdentity(depotidentity.Config{Bindings: map[string]depotidentity.Binding{b.AddonID: b}, Issuer: "https://id.example.test", Image: "fixture-image"})
+	render := func() corev1.PodSpec {
+		return p.buildDeployment(addon, "data-test", "db-ref", "machine-key-ref").Spec.Template.Spec
+	}
+	s := render()
+	require.Len(t, s.Containers, 2)
+	require.False(t, *s.AutomountServiceAccountToken)
+	front := s.Containers[1]
+	require.Equal(t, []string{"/app/switchyard-api", "depot-identity"}, front.Command)
+	require.Empty(t, front.EnvFrom)
+	require.Empty(t, front.VolumeMounts)
+	for _, e := range front.Env {
+		require.Nil(t, e.ValueFrom)
+	}
+	require.Contains(t, s.Containers[0].Env, corev1.EnvVar{Name: "PGRST_SERVER_HOST", Value: "127.0.0.1"})
+	require.Contains(t, s.Containers[0].Env, corev1.EnvVar{Name: "PGRST_SERVER_PORT", Value: "3001"})
+	require.Equal(t, int32(PostgRESTPort), front.Ports[0].ContainerPort)
+	addon.ID = uuid.New()
+	require.Len(t, render().Containers, 1)
 }
