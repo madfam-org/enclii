@@ -386,16 +386,37 @@ func TestDepotBindingAttachesAnIsolatedListenerOnlyToItsAddon(t *testing.T) {
 	render := func() corev1.PodSpec {
 		return p.buildDeployment(addon, "data-test", "db-ref", "machine-key-ref").Spec.Template.Spec
 	}
+	require.Len(t, render().Containers, 1)
+	p.depotKeys = "fixture-public-jwks"
 	s := render()
-	require.Len(t, s.Containers, 2)
+	require.Len(t, s.Containers, 3)
 	require.False(t, *s.AutomountServiceAccountToken)
 	front := s.Containers[1]
 	require.Equal(t, []string{"/app/switchyard-api", "depot-identity"}, front.Command)
 	require.Empty(t, front.EnvFrom)
-	require.Empty(t, front.VolumeMounts)
+	require.Len(t, front.VolumeMounts, 1)
+	require.Equal(t, depotSocketVolume, front.VolumeMounts[0].Name)
+	require.True(t, front.VolumeMounts[0].ReadOnly)
 	for _, e := range front.Env {
-		require.Nil(t, e.ValueFrom)
+		if e.ValueFrom != nil {
+			require.NotNil(t, e.ValueFrom.ConfigMapKeyRef)
+			require.Nil(t, e.ValueFrom.SecretKeyRef)
+		}
 	}
+	user := s.Containers[2]
+	require.Empty(t, user.Ports)
+	require.Empty(t, user.EnvFrom)
+	require.Contains(t, user.Env, corev1.EnvVar{Name: "PGRST_DB_CONFIG", Value: "false"})
+	require.Contains(t, user.Env, corev1.EnvVar{Name: "PGRST_SERVER_UNIX_SOCKET_MODE", Value: "600"})
+	require.Contains(t, user.Env, corev1.EnvVar{Name: "PGRST_SERVER_UNIX_SOCKET", Value: depotidentity.MemberSocket})
+	require.Equal(t, int64(65532), *user.SecurityContext.RunAsUser)
+	require.Contains(t, user.Env, corev1.EnvVar{Name: "PGRST_DB_PRE_REQUEST", Value: "enclii_depot_guard.member_read"})
+	for _, e := range user.Env {
+		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+			require.Equal(t, "db-ref", e.ValueFrom.SecretKeyRef.Name)
+		}
+	}
+
 	require.Contains(t, s.Containers[0].Env, corev1.EnvVar{Name: "PGRST_SERVER_HOST", Value: "127.0.0.1"})
 	require.Contains(t, s.Containers[0].Env, corev1.EnvVar{Name: "PGRST_SERVER_PORT", Value: "3001"})
 	require.Equal(t, int32(PostgRESTPort), front.Ports[0].ContainerPort)

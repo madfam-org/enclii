@@ -63,7 +63,7 @@ func TestDataAPIDistinguishesProofAndAdmission(t *testing.T) {
 	driver := handoff(fixture, issuer, keys, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		forwarded = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusNoContent)
-	}))
+	}), nil)
 	base := func() jwt.MapClaims {
 		return jwt.MapClaims{"iss": issuer, "aud": fixture.Audience(), "sub": "613a50e7-c96b-4062-85b9-98177804b562", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "scope": "openid data-api", "type": "access", "role": "authenticated", "tenant_id": fixture.TenantID, "client_id": fixture.ClientID}
 	}

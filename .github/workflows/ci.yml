@@ -67,6 +67,9 @@ jobs:
           PGPASSWORD: synthetic-proof # pragma: allowlist secret (disposable loopback fixture)
           ENCLII_RUNTIME_POSTGRES_PROOF_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
         run: go test -count=1 -run '^TestRuntimeBootstrapOnNativePostgres$' ./internal/addons
+      - name: Prove Depot member reads with PostgreSQL 16 and native PostgREST
+        working-directory: apps/switchyard-api
+        run: go test -tags depot_native -count=1 -run '^TestNativeMemberReads$' ./internal/depotidentity
 
   blueprint-publisher-contract:
     name: Blueprint publisher gates

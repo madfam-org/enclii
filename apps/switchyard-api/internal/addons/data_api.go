@@ -95,6 +95,7 @@ type DataAPIProvisioner struct {
 	baseDomain    string // e.g. "data.enclii.dev"
 	runBootstrap  BootstrapRunner
 	depotIdentity depotidentity.Config
+	depotKeys     string
 }
 
 // NewDataAPIProvisioner constructs a provisioner. baseDomain defaults to
@@ -247,6 +248,15 @@ func (p *DataAPIProvisioner) buildConfigMap(addon *types.DatabaseAddon, api *typ
 // injected from Secrets (envFrom would leak them into `kubectl describe`); the
 // non-secret config comes from the ConfigMap via envFrom.
 func (p *DataAPIProvisioner) buildDeployment(addon *types.DatabaseAddon, resourceName, dbSecretName, jwtSecretName string) *appsv1.Deployment {
+	dep := p.buildMachineDeployment(addon, resourceName, dbSecretName, jwtSecretName)
+	if b, ok := p.depotIdentity.Bindings[addon.ID.String()]; ok && p.depotKeys != "" {
+		attachDepotListener(dep, b, p.depotIdentity, p.depotKeys, resourceName+dataAPIConfigSuffix)
+		p.markDepotBinding(dep, addon)
+	}
+	return dep
+}
+
+func (p *DataAPIProvisioner) buildMachineDeployment(addon *types.DatabaseAddon, resourceName, dbSecretName, jwtSecretName string) *appsv1.Deployment {
 	labels := dataAPILabels(addon, resourceName)
 	replicas := int32(1)
 
@@ -334,9 +344,6 @@ func (p *DataAPIProvisioner) buildDeployment(addon *types.DatabaseAddon, resourc
 				},
 			},
 		},
-	}
-	if b, ok := p.depotIdentity.Bindings[addon.ID.String()]; ok {
-		attachDepotListener(dep, b, p.depotIdentity)
 	}
 	return dep
 }
@@ -529,6 +536,10 @@ func (p *DataAPIProvisioner) Reconcile(ctx context.Context, addon *types.Databas
 	bootstrapSQL := buildBootstrapSQL(anon, authPass, schemas)
 	if err := p.runBootstrap(ctx, ownerURI, bootstrapSQL); err != nil {
 		return err
+	}
+
+	if err := p.EnsureDepotMemberGuard(ctx, addon, api); err != nil {
+		return fmt.Errorf("install Depot member read guard: %w", err)
 	}
 
 	// 4. Build the authenticator DB-URI and store it in the db-secret.

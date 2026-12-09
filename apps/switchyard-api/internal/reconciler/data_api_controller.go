@@ -2,13 +2,14 @@ package reconciler
 
 import (
 	"context"
-	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/addons"
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/db"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/k8s"
 	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
@@ -88,6 +89,9 @@ func (r *DataAPIReconciler) reconcileAll(ctx context.Context) {
 	if r.repos == nil || r.repos.DataAPIs == nil {
 		return
 	}
+	if err := r.provisioner.RefreshDepotKeys(ctx); err != nil {
+		r.logger.WithError(err).Warn("Cannot refresh Depot public verification keys")
+	}
 	apis, err := r.repos.DataAPIs.ListReconcilable(ctx)
 	if err != nil {
 		r.logger.WithError(err).Error("Failed to list reconcilable data-APIs")
@@ -95,6 +99,37 @@ func (r *DataAPIReconciler) reconcileAll(ctx context.Context) {
 	}
 	for _, api := range apis {
 		r.reconcileOne(ctx, api)
+	}
+	r.reconcileReadyDepot(ctx)
+}
+
+// Ready data APIs are only revisited for a changed or withdrawn Depot binding.
+func (r *DataAPIReconciler) reconcileReadyDepot(ctx context.Context) {
+	deps, err := r.provisioner.ChangedDepotDeployments(ctx)
+	if err != nil {
+		r.logger.WithError(err).Warn("Cannot inspect managed Depot deployments")
+		return
+	}
+	for _, dep := range deps {
+		id, err := uuid.Parse(dep.Labels[addons.LabelAddonID])
+		if err != nil {
+			continue
+		}
+		api, err := r.repos.DataAPIs.GetByAddon(ctx, id)
+		if err != nil {
+			r.logger.WithError(err).WithField("addon_id", id).Warn("Cannot read Depot data API")
+			continue
+		}
+		if api.Status != types.DataAPIStatusReady {
+			continue
+		}
+		addon, err := r.repos.DatabaseAddons.GetByID(ctx, id)
+		if err == nil {
+			err = r.provisioner.ReconcileReadyDepot(ctx, dep, addon, api)
+		}
+		if err != nil {
+			r.logger.WithError(err).WithField("addon_id", id).Warn("Cannot reconcile ready Depot binding")
+		}
 	}
 }
 
