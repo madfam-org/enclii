@@ -4,8 +4,8 @@
   "service": "switchyard",
   "owner": "madfam-org/enclii",
   "coverage": "partial",
-  "source_revision": "dcc76bfcb1022f960638c486efe02b9b480c869f",
-  "observed_at": "2026-12-09T13:15:05Z",
+  "source_revision": "86924dfd02ca5287902184febbdef253ef04dc90",
+  "observed_at": "2026-12-09T18:17:04Z",
   "capabilities": [
     {
       "id": "project-management",
@@ -13,7 +13,7 @@
       "job": "Crear y organizar proyectos para agrupar servicios de una aplicación.",
       "audience": "authenticated",
       "lifecycle": "implemented",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/projects/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/projects/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -21,7 +21,7 @@
           "action": "write",
           "access": "authenticated",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/projects/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/projects/page.tsx"
         }
       ],
       "offers": []
@@ -32,7 +32,7 @@
       "job": "Consultar despliegues de los servicios de un proyecto.",
       "audience": "authenticated",
       "lifecycle": "implemented",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/projects/%5Bslug%5D/deployments/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/projects/%5Bslug%5D/deployments/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -40,7 +40,7 @@
           "action": "read",
           "access": "authenticated",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/projects/%5Bslug%5D/deployments/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/projects/%5Bslug%5D/deployments/page.tsx"
         }
       ],
       "offers": []
@@ -51,7 +51,7 @@
       "job": "Consultar los complementos de base de datos de los proyectos disponibles.",
       "audience": "authenticated",
       "lifecycle": "implemented",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/databases/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/databases/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -59,7 +59,7 @@
           "action": "read",
           "access": "authorized_project_user",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/databases/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/databases/page.tsx"
         }
       ],
       "offers": []
@@ -70,7 +70,7 @@
       "job": "Localizar servicios desplegados en los proyectos del usuario.",
       "audience": "authenticated",
       "lifecycle": "implemented",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/services/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/services/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -78,7 +78,45 @@
           "action": "read",
           "access": "authorized_project_user",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/switchyard-ui/app/%28protected%29/services/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/services/page.tsx"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "project-build-minutes",
+      "label": "Consumo de compilación",
+      "job": "Consultar minutos medidos por proyecto cuando el registro de uso dispone de observaciones.",
+      "audience": "authenticated",
+      "lifecycle": "implemented",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-api/internal/api/usage_handlers.go",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://app.enclii.dev/usage",
+          "action": "read",
+          "access": "authenticated",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-api/internal/api/usage_handlers.go"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "custom-domain-directory",
+      "label": "Dominios de los servicios",
+      "job": "Consultar los dominios asociados a servicios del proyecto.",
+      "audience": "authenticated",
+      "lifecycle": "implemented",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/domains/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://app.enclii.dev/domains",
+          "action": "read",
+          "access": "authorized_project_user",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/86924dfd02ca5287902184febbdef253ef04dc90/apps/switchyard-ui/app/%28protected%29/domains/page.tsx"
         }
       ],
       "offers": []
