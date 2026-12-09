@@ -4,8 +4,8 @@
   "service": "enclii-depot",
   "owner": "madfam-org/enclii",
   "coverage": "partial",
-  "source_revision": "329554d05749119ff83a03378ccb9297a457f296",
-  "observed_at": "2026-12-09T20:03:00Z",
+  "source_revision": "4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2",
+  "observed_at": "2026-12-09T20:52:31Z",
   "capabilities": [
     {
       "id": "planned-offer-overview",
@@ -13,7 +13,7 @@
       "job": "Consultar las modalidades previstas de datos administrados y acceder a la lista de espera.",
       "audience": "public",
       "lifecycle": "implemented",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -21,7 +21,7 @@
           "action": "read",
           "access": "anonymous",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx"
         }
       ],
       "offers": []
@@ -32,7 +32,7 @@
       "job": "Revisar la propuesta de alojar bases PostgreSQL con respaldos y agrupación de conexiones.",
       "audience": "public",
       "lifecycle": "planned",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -40,7 +40,7 @@
           "action": "read",
           "access": "anonymous",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx"
         }
       ],
       "offers": []
@@ -51,7 +51,7 @@
       "job": "Revisar la modalidad propuesta de varias instancias para continuidad del servicio.",
       "audience": "public",
       "lifecycle": "planned",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -59,7 +59,7 @@
           "action": "read",
           "access": "anonymous",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx"
         }
       ],
       "offers": []
@@ -70,7 +70,7 @@
       "job": "Consultar las modalidades previstas con diez, cuarenta o cien conexiones y la opción por contrato.",
       "audience": "public",
       "lifecycle": "planned",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx",
       "surfaces": [
         {
           "kind": "browser",
@@ -78,7 +78,7 @@
           "action": "read",
           "access": "anonymous",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/landing/src/app/page.tsx"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/landing/src/app/page.tsx"
         }
       ],
       "offers": []
@@ -86,18 +86,37 @@
     {
       "id": "data-api-identity-verification",
       "label": "Verificación de identidad de Janua en la API de datos",
-      "job": "Verificar un token de usuario con el cliente, la organización y la audiencia del complemento. Requiere vinculación del operador y deniega el acceso a datos hasta que se defina la autorización del usuario.",
+      "job": "Verificar la firma RS256, el cliente OAuth, la organización y la audiencia del complemento antes de consultar la membresía actual en Janua.",
       "audience": "authenticated",
       "lifecycle": "implemented",
-      "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/switchyard-api/internal/depotidentity/janua.go",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/switchyard-api/internal/depotidentity/janua.go",
       "surfaces": [
         {
           "kind": "api",
-          "entry": "https://<addon-host>/",
+          "entry": "GET /{table}",
           "action": "verify",
           "access": "bound_janua_client",
           "observed": "source_reviewed",
-          "evidence_url": "https://github.com/madfam-org/enclii/blob/329554d05749119ff83a03378ccb9297a457f296/apps/switchyard-api/internal/depotidentity/listener.go"
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/switchyard-api/internal/depotidentity/listener.go"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "data-api-member-reads",
+      "label": "Lectura de filas con membresía vigente",
+      "job": "Consultar las filas que la política de PostgreSQL permite al usuario y a su organización. Cada lectura exige membresía vigente en Janua, permisos de SELECT y seguridad por fila forzada en la tabla. La activación depende de una vinculación aprobada para el complemento.",
+      "audience": "authenticated",
+      "lifecycle": "implemented",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/switchyard-api/internal/depotidentity/member.go",
+      "surfaces": [
+        {
+          "kind": "api",
+          "entry": "GET /{table}?select={columns}&limit={n}&offset={n}",
+          "action": "read",
+          "access": "verified_organization_member",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/4042b294f2c7b7297b47b56c6b4fad3d4a9e82b2/apps/switchyard-api/internal/addons/depot_member_guard.sql"
         }
       ],
       "offers": []
