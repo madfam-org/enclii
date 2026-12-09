@@ -3,16 +3,13 @@ package depotidentity
 import (
 	"context"
 	"crypto/rsa"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -35,37 +32,13 @@ func (s *keySet) lookup(ctx context.Context, kid string) (*rsa.PublicKey, error)
 	if !time.Now().Before(s.until) {
 		s.keys = nil
 		s.until = time.Now().Add(time.Minute)
-		req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodGet, s.url, nil)
+		verified, err := readKeys(context.WithoutCancel(ctx), s.client, s.url)
 		if err != nil {
-			return nil, errIdentity
+			return nil, err
 		}
-		resp, err := s.client.Do(req)
-		if err != nil {
-			return nil, errIdentity
-		}
-		defer func() { _ = resp.Body.Close() }()
-		const limit = 64 << 10
-		if resp.StatusCode != http.StatusOK {
-			return nil, errIdentity
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		if err != nil || len(body) > limit {
-			return nil, errIdentity
-		}
-		var jwks jose.JSONWebKeySet
-		if json.Unmarshal(body, &jwks) != nil {
-			return nil, errIdentity
-		}
-		keys := map[string]*rsa.PublicKey{}
-		for _, j := range jwks.Keys {
-			key, ok := j.Key.(*rsa.PublicKey)
-			if !ok || key.N.BitLen() < 2048 || j.KeyID == "" || j.Use != "sig" || j.Algorithm != "RS256" {
-				continue
-			}
-			if _, duplicate := keys[j.KeyID]; duplicate {
-				return nil, errIdentity
-			}
-			keys[j.KeyID] = key
+		keys := make(map[string]*rsa.PublicKey, len(verified.Keys))
+		for _, j := range verified.Keys {
+			keys[j.KeyID] = j.Key.(*rsa.PublicKey)
 		}
 		s.keys = keys
 	}
@@ -83,6 +56,7 @@ type userClaims struct {
 	Scope          string `json:"scope"`
 	Role           string `json:"role"`
 	TokenUse       string `json:"token_use"`
+	GrantType      string `json:"grant_type"`
 	ActorType      string `json:"actor_type"`
 	ServiceAccount bool   `json:"is_service_account"`
 }
@@ -99,7 +73,7 @@ func (s *keySet) verify(ctx context.Context, raw, issuer string, b Binding) (*us
 	if err != nil || !token.Valid || claims.IssuedAt == nil || len(claims.Audience) != 1 {
 		return nil, errIdentity
 	}
-	human := canonicalID(claims.Subject) && !claims.ServiceAccount && claims.ActorType == "" && claims.TokenUse == ""
+	human := canonicalID(claims.Subject) && !claims.ServiceAccount && claims.ActorType == "" && claims.TokenUse == "" && claims.GrantType != "client_credentials"
 	bound := claims.ClientID == b.ClientID && claims.TenantID == b.TenantID
 	scoped := claims.Type == "access" && claims.Role == "authenticated" && slices.Contains(strings.Fields(claims.Scope), "data-api")
 	if !human || !bound || !scoped {

@@ -147,3 +147,53 @@ place so re-enabling reuses them.
 
 See the [architecture doc](../architecture/data-api-postgrest.md#deferred-explicitly-out-of-sprint-1-scope)
 for the full deferred list.
+
+
+## Janua member reads
+
+An operator can enroll a specific addon for read access by current members
+of its bound Janua organization. Use the existing data API URL for that addon.
+A member sends a Janua OAuth user access token with scope `data-api`, the
+registered client ID, the bound organization and the dedicated addon audience.
+Membership is independently checked with Janua on every request.
+
+`GET /orders?select=id,status&limit=25&offset=0` returns the rows visible to
+that member under the database's SELECT permissions and policies. `HEAD` is
+also supported. `Accept-Profile` can select an exposed schema; the default is
+the first configured schema. Member reads accept simple table and physical
+column names, an offset, and at most 100 rows. RPCs, views, joins, filters,
+computed columns and writes are outside this read contract. Forced RLS must
+be active on the ordinary target table. A missing grant or insufficient proof
+denies access, and a policy may legitimately yield an empty result.
+
+### Operator handoff
+
+1. Confirm that Janua's membership endpoint for app-specific `data-api` tokens
+   is deployed in the intended environment. Register the OAuth client against
+   the actual organization and the exact audience `urn:enclii:depot:<addon-id>`.
+2. Review the database under its existing tenant owner. Grant only the intended
+   SELECT permissions to `authenticated`; enable and force row security. Test
+   the tenant's policy against two users and an unrelated organization. Bind
+   the reviewed addon, client and tenant IDs in `ENCLII_DEPOT_IDENTITY_BINDINGS`.
+   Set the issuer's HTTPS origin and the released Switchyard image digest as
+   described in the architecture. Neither live credentials nor customer IDs
+   belong in the repository.
+3. Verify the controller and the bound addon's three containers through Enclii.
+   Test one authorized synthetic read, an empty or invisible row and a denied
+   nonmember in a dedicated workspace. Remove the binding to withdraw user
+   access. The addon machine API continues to use its original credential.
+
+For a reproducible local check on a fresh machine with Go and Docker:
+
+```sh
+go test -tags depot_native -count=1 -run '^TestNativeMemberReads$' ./apps/switchyard-api/internal/depotidentity
+```
+
+The test creates disposable PostgreSQL 16 and native PostgREST 12.2.3
+containers, a signed synthetic user and a local Janua membership stand-in.
+It verifies visible rows, exclusions, revocation, unavailable membership,
+missing SQL grants and runtime RLS enforcement, then removes its resources.
+The same test runs in CI. Janua's own membership tests exercise its live
+database lookup independently.
+
+[Identity handoff and reconciliation](../architecture/data-api-postgrest.md#opt-in-janua-identity-handoff)

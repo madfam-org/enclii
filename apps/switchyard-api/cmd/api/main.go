@@ -42,7 +42,7 @@ import (
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "depot-identity" {
 		binding := depotidentity.Binding{AddonID: os.Getenv("DEPOT_ADDON_ID"), ClientID: os.Getenv("DEPOT_CLIENT_ID"), TenantID: os.Getenv("DEPOT_TENANT_ID")}
-		if err := depotidentity.Run(binding, os.Getenv("DEPOT_ISSUER")); err != nil {
+		if err := depotidentity.Run(binding, os.Getenv("DEPOT_ISSUER"), os.Getenv("DEPOT_SCHEMAS")); err != nil {
 			logrus.Fatal(err)
 		}
 		return

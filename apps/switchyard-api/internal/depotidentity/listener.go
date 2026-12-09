@@ -13,17 +13,13 @@ import (
 
 // Run serves the existing data API listener inside the PostgREST pod. Only
 // PostgREST receives machine credentials, and the verifier has no DB credential.
-func Run(b Binding, issuer string) error {
+func Run(b Binding, issuer, schemas string) error {
 	if !b.valid() || !validIssuer(issuer) {
 		return errors.New("invalid Depot listener binding or issuer")
 	}
-	keys := &keySet{
-		url: issuer + "/.well-known/jwks.json",
-		client: &http.Client{
-			Timeout:       5 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-	}
+	client := issuerClient()
+	keys := &keySet{url: issuer + "/.well-known/jwks.json", client: client}
+	reader := &memberReader{client: client, issuer: issuer, upstream: "http://127.0.0.1:3002", schemas: strings.Split(schemas, ",")}
 	upstream := &url.URL{Scheme: "http", Host: "127.0.0.1:3001"}
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(upstream)
@@ -31,12 +27,12 @@ func Run(b Binding, issuer string) error {
 	}}
 	server := &http.Server{
 		Addr: ":3000", ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 16,
-		Handler: handoff(b, issuer, keys, proxy),
+		Handler: handoff(b, issuer, keys, proxy, reader),
 	}
 	return server.ListenAndServe()
 }
 
-func handoff(b Binding, issuer string, keys *keySet, postgrest http.Handler) http.Handler {
+func handoff(b Binding, issuer string, keys *keySet, postgrest http.Handler, reader *memberReader) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := r.Header.Values("Authorization")
 		if len(headers) == 0 {
@@ -60,12 +56,15 @@ func handoff(b Binding, issuer string, keys *keySet, postgrest http.Handler) htt
 			postgrest.ServeHTTP(w, r)
 			return
 		}
-		if _, err := keys.verify(r.Context(), raw, issuer, b); err != nil {
+		claims, err := keys.verify(r.Context(), raw, issuer, b)
+		if err != nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		// A Janua client's tenant identifies the application; it does not
-		// attest this user's membership. No addon authorization has been given.
-		w.WriteHeader(http.StatusForbidden)
+		if reader == nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		reader.read(w, r, raw, b, claims)
 	})
 }
