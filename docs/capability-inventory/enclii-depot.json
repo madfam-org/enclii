@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "product": "enclii-depot",
+  "service": "enclii-depot",
+  "owner": "madfam-org/enclii",
+  "coverage": "partial",
+  "source_revision": "dcc76bfcb1022f960638c486efe02b9b480c869f",
+  "observed_at": "2026-12-09T13:15:05Z",
+  "capabilities": [
+    {
+      "id": "planned-offer-overview",
+      "label": "Modalidades previstas de PostgreSQL administrado",
+      "job": "Consultar las modalidades previstas de datos administrados y acceder a la lista de espera.",
+      "audience": "public",
+      "lifecycle": "implemented",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://enclii.dev/#depot",
+          "action": "read",
+          "access": "anonymous",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "managed-postgres",
+      "label": "PostgreSQL administrado",
+      "job": "Revisar la propuesta de alojar bases PostgreSQL con respaldos y agrupación de conexiones.",
+      "audience": "public",
+      "lifecycle": "planned",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://enclii.dev/#depot",
+          "action": "read",
+          "access": "anonymous",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "high-availability",
+      "label": "Alta disponibilidad",
+      "job": "Revisar la modalidad propuesta de varias instancias para continuidad del servicio.",
+      "audience": "public",
+      "lifecycle": "planned",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://enclii.dev/#depot",
+          "action": "read",
+          "access": "anonymous",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx"
+        }
+      ],
+      "offers": []
+    }
+  ]
+}

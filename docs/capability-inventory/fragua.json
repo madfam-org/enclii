@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "product": "fragua",
+  "service": "fragua",
+  "owner": "madfam-org/enclii",
+  "coverage": "partial",
+  "source_revision": "dcc76bfcb1022f960638c486efe02b9b480c869f",
+  "observed_at": "2026-12-09T13:15:05Z",
+  "capabilities": [
+    {
+      "id": "planned-offer-overview",
+      "label": "Modalidades previstas de ejecución de CI",
+      "job": "Consultar los niveles previstos de runners y acceder a su lista de espera.",
+      "audience": "public",
+      "lifecycle": "implemented",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://enclii.dev/#fragua",
+          "action": "read",
+          "access": "anonymous",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "managed-runners",
+      "label": "Runners administrados",
+      "job": "Comparar las modalidades compartidas y dedicadas propuestas para ejecutar CI.",
+      "audience": "public",
+      "lifecycle": "planned",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://enclii.dev/#fragua",
+          "action": "read",
+          "access": "anonymous",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx"
+        }
+      ],
+      "offers": []
+    },
+    {
+      "id": "build-cache",
+      "label": "Compilación remota",
+      "job": "Consultar la propuesta de caché remota y compilación para varias arquitecturas.",
+      "audience": "public",
+      "lifecycle": "planned",
+      "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx",
+      "surfaces": [
+        {
+          "kind": "browser",
+          "entry": "https://enclii.dev/#fragua",
+          "action": "read",
+          "access": "anonymous",
+          "observed": "source_reviewed",
+          "evidence_url": "https://github.com/madfam-org/enclii/blob/dcc76bfcb1022f960638c486efe02b9b480c869f/apps/landing/src/app/page.tsx"
+        }
+      ],
+      "offers": []
+    }
+  ]
+}

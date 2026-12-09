@@ -241,3 +241,9 @@ before raw infrastructure tools. Direct `kubectl`, `helm`, SSH, provider CLIs,
 - Janua blocker: ConnectedAccount / ADR-002 (`janua/docs/COUPLER_PROGRAM.md`)
 - Zero Composio spend; sovereign `madfam-org/coupler` (AGPL-3.0)
 - Session wrap (2026-05-30): `claudedocs/session-2026-05-30-summary.md`
+
+## Machine-readable capabilities
+
+- [enclii capability inventory](docs/capability-inventory/enclii.json)
+- [fragua capability inventory](docs/capability-inventory/fragua.json)
+- [enclii-depot capability inventory](docs/capability-inventory/enclii-depot.json)
