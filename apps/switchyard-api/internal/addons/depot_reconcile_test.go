@@ -45,7 +45,7 @@ func TestReadyDepotBindingLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if live.Spec.Template.Annotations["example.org/retained"] != "yes" || live.Spec.Strategy.Type != appsv1.RecreateDeploymentStrategyType {
+		if live.Spec.Template.Annotations["example.org/retained"] != "yes" || live.Spec.Strategy.Type != appsv1.RollingUpdateDeploymentStrategyType || live.Spec.Strategy.RollingUpdate.MaxSurge.IntValue() != 0 || live.Spec.Strategy.RollingUpdate.MaxUnavailable.IntValue() != 1 {
 			t.Fatal("lost pod metadata or overlapping rollout strategy")
 		}
 		containers := live.Spec.Template.Spec.Containers
@@ -90,6 +90,11 @@ func TestReadyDepotBindingLifecycle(t *testing.T) {
 	}
 	candidates(0)
 	p.depotKeys = "rotated-public-keys"
+	candidates(0)
+	live.Status = appsv1.DeploymentStatus{ObservedGeneration: live.Generation, UpdatedReplicas: 1, AvailableReplicas: 1, Replicas: 1}
+	if _, err := deps.UpdateStatus(ctx, live, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	refresh()
 	delete(p.depotIdentity.Bindings, id)
 	live = refresh()

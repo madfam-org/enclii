@@ -9,13 +9,15 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
 
 const (
-	depotBindingAnnotation = "enclii.dev/depot-identity-binding"
-	depotReleaseAnnotation = "enclii.dev/depot-member-release"
+	depotBindingAnnotation    = "enclii.dev/depot-identity-binding"
+	depotWithdrawalAnnotation = "enclii.dev/depot-member-withdrawal"
+	depotReleaseAnnotation    = "enclii.dev/depot-member-release"
 )
 
 func (p *DataAPIProvisioner) depotAnnotations(addonID string) (binding, release string) {
@@ -57,6 +59,13 @@ func (p *DataAPIProvisioner) readyDepotChange(dep *appsv1.Deployment) depotChang
 	if wasBound && (binding == "" || seen[depotBindingAnnotation] != binding) {
 		// Withdraw the previous trust boundary even if the new issuer is unreachable.
 		return depotRemove
+	}
+	if binding != "" && seen[depotWithdrawalAnnotation] == "true" {
+		status := dep.Status
+		if dep.Spec.Replicas == nil || status.ObservedGeneration < dep.Generation ||
+			status.UpdatedReplicas != *dep.Spec.Replicas || status.AvailableReplicas != *dep.Spec.Replicas || status.Replicas != *dep.Spec.Replicas {
+			return depotNoChange
+		}
 	}
 	if binding != "" && p.DepotKeyFingerprint() != "" && (!gateway || !memberBackend || seen[depotReleaseAnnotation] != release) {
 		return depotInstall
@@ -117,13 +126,22 @@ func (p *DataAPIProvisioner) ReconcileReadyDepot(ctx context.Context, dep *appsv
 	template.Spec.Containers = containers
 	template.Spec.AutomountServiceAccountToken = boolPtr(false)
 	if change == depotInstall {
+		delete(template.Annotations, depotWithdrawalAnnotation)
 		p.markDepotBinding(updated, addon)
 	} else {
+		if template.Annotations == nil {
+			template.Annotations = map[string]string{}
+		}
+		template.Annotations[depotWithdrawalAnnotation] = "true"
 		delete(template.Annotations, depotBindingAnnotation)
 		delete(template.Annotations, depotReleaseAnnotation)
 	}
-	// Prevent old and new tenant bindings from serving concurrently.
-	updated.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
+	// Use the supported single-replica strategy. Rebinding is a separate
+	// operation after the withdrawal generation has become available.
+	zero, one := intstr.FromInt32(0), intstr.FromInt32(1)
+	updated.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType,
+		RollingUpdate: &appsv1.RollingUpdateDeployment{MaxSurge: &zero, MaxUnavailable: &one},
+	}
 	_, err := p.k8sClient.Kube().AppsV1().Deployments(dep.Namespace).Update(ctx, updated, metav1.UpdateOptions{})
 	return err
 }

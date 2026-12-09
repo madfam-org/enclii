@@ -295,7 +295,7 @@ and pagination to the native reader.
 
 The enrollment list is operator-owned. The controller reconciles an explicit
 ready-addon binding and its public-key fingerprint against its owned Deployment.
-A removed binding withdraws the member path. Both the control plane and the
+A removed binding withdraws the member path as its rollout converges. A tenant rebind first rolls out the machine-only template, then waits for that generation to become available before installing its replacement. Both the control plane and the
 bound listener need approved outbound HTTPS to the Janua issuer; the listener
 needs live access to the membership endpoint. The production release does not
 enroll a customer. Check the active Janua route, the addon-specific registration,

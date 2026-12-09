@@ -67,6 +67,7 @@ BEGIN
   END LOOP;
   -- Policies see only the user and organization which the gateway just
   -- checked with Janua. Unrelated app roles are not data privileges here.
+  PERFORM set_config('request.headers', (headers - 'authorization')::text, true);
   PERFORM set_config('request.jwt.claims', jsonb_build_object(
     'role','authenticated', 'sub',claims ->> 'sub',
     'tenant_id',claims ->> 'tenant_id', 'client_id',claims ->> 'client_id'

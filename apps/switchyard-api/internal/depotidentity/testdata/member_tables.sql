@@ -10,6 +10,7 @@ ALTER TABLE public.member_rows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.member_rows FORCE ROW LEVEL SECURITY;
 CREATE POLICY member_rows_by_subject ON public.member_rows FOR SELECT TO authenticated
 USING (owner_id::text = current_setting('request.jwt.claims')::json->>'sub'
+   AND NOT (current_setting('request.headers')::jsonb ? 'authorization')
    AND tenant_id::text = current_setting('request.jwt.claims')::json->>'tenant_id');
 CREATE TABLE public.unenforced (label text);
 CREATE TABLE public.unforced (label text);
