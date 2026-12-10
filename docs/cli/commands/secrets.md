@@ -704,7 +704,12 @@ in Janua the grant type is reserved to platform admins. An existing client
 that differs from the declaration (grants, organization, audience, scopes,
 active state) is refused, never patched. It makes at most one create and one
 key update; an uncertain outcome is reported as held, with no retry and no
-undo, and the next step is a fresh plan.
+undo, and the next step is a fresh plan. Janua has no atomic If-Match, so the
+fingerprint is a fresh-read precondition: do not edit the client elsewhere
+during the run.
+
+It depends on Janua's jwt-bearer grant (madfam-org/janua#902). Against a Janua
+without it, a plan still works and an apply is refused at the create.
 
 ## `enclii secrets provision kalya-feed`
 
