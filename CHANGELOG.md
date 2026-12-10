@@ -7,7 +7,6 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 ## [Unreleased]
 
 ### Added
-- `enclii secrets provision oidc jwt-bearer`: registers an RFC 7523 jwt-bearer client, the one OIDC registry kind with no secret. Only a public P-256 JWK is sent to Janua; a plan by default, apply needs the plan fingerprint and a reason; nothing is intaken into Vault. First registry entry: `crea-sim-aceptacion`. See `docs/cli/commands/secrets.md`
 - Cloudflare tunnel routes for vault.madfam.io and analytics.madfam.io (backends pending deploy)
 - ArgoCD network-policies app for GitOps-managed NetworkPolicy enforcement
 - PostHog Helm values, ArgoCD app, Go/frontend SDKs (pending cluster deploy)
