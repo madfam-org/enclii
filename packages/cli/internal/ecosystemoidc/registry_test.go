@@ -302,6 +302,7 @@ func TestLoadRegistry_nautaPortalCallbacks(t *testing.T) {
 		"https://crea-erp.madfam.io/api/auth/callback/janua",
 		"https://crea.madfam.io/api/auth/callback",
 		"https://crea.madfam.io/api/auth/callback/janua",
+		"https://ensayo-extranjero.madfam.io/api/auth/callback/janua",
 		"https://ensayo.madfam.io/api/auth/callback/janua",
 		"https://erp.creatumundo.mx/api/auth/callback",
 		"https://erp.creatumundo.mx/api/auth/callback/janua",
