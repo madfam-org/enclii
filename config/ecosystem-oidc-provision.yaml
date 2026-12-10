@@ -2389,6 +2389,27 @@ platforms:
         - authorization_code
         - refresh_token
 
+  # Acceptance identity of the training simulator's scripted harness: the one
+  # jwt-bearer (RFC 7523) client. It holds NO secret, so there is no intake
+  # target: the harness's machine keeps a P-256 private key, and only the public
+  # key reaches Janua (`enclii secrets provision oidc jwt-bearer --public-jwk`).
+  # Janua creates its one technical account, a member of the training
+  # organization only; that organization id is given with --organization-id at
+  # provision time and never declared here. Audience `crea-sim`, because the
+  # simulator's kernels accept that audience and no other. Not a browser login,
+  # not a machine (client_credentials) client, never part of `--all`.
+  crea-sim-aceptacion:
+    janua_client:
+      name: crea-sim-aceptacion
+      client_key: crea-sim-aceptacion # pragma: allowlist secret -- logical registration key; not a credential
+      audience: crea-sim
+      description: Acceptance identity of the training simulator harness. jwt-bearer with a public key only; one technical account in the training organization; never a browser login.
+      is_confidential: true
+      allowed_scopes:
+        - openid
+      grant_types:
+        - urn:ietf:params:oauth:grant-type:jwt-bearer
+
   # ===========================================================================
   # First-party browser login clients added 2026-10-27 (SSO wave 1, owner
   # decisions D2 and D5). Each entry copies its consumer's own declaration;

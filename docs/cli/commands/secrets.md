@@ -25,6 +25,7 @@ The command reads `service.yaml` (or a custom spec file via `--file`) to resolve
 | `set`, `list`, `get`, `delete` | Per-service | Service env vars via `service.yaml` |
 | `intake` | Platform | Chat-safe Vault intake ([details below](#enclii-secrets-intake)) |
 | `provision oidc` | Platform | Auto-provision Janua OIDC + Vault intake ([details below](#enclii-secrets-provision-oidc)) |
+| `provision oidc jwt-bearer` | Platform | Plan or apply a jwt-bearer client and its public key; no secret, no intake ([details below](#jwt-bearer-a-client-with-no-secret)) |
 | `provision kalya-feed` | Platform | Server-side kalya standing-feed credential ([details below](#enclii-secrets-provision-kalya-feed)) |
 | `sync`, `rotate`, `vault-backfill` | Platform | Audited ESO/Vault ops via Switchyard |
 
@@ -661,6 +662,54 @@ platform-admin session. Order of operations:
    differ.
 
 Rebuild CLI after pulling: `cd packages/cli && go build -o ~/.local/bin/enclii ./cmd/enclii/`
+
+### `jwt-bearer`: a client with no secret
+
+`enclii secrets provision oidc jwt-bearer` registers the one registry kind that
+holds no secret: an RFC 7523 jwt-bearer client. One machine keeps a P-256
+private key; the command sends Janua only the **public** key, registers the
+reviewed client for the organization given on the command line, and has Janua
+create the client's one technical account (a `member` of that organization and
+of no other). The machine then exchanges signed assertions for short-lived
+tokens of that account. Nothing is intaken into Vault, and the ordinary
+`provision oidc` run (and `--all`) leaves this kind alone.
+
+| Flag | Meaning |
+|---|---|
+| `--platform <id>` | Registry id of the reviewed jwt-bearer client |
+| `--organization-id <uuid>` | The organization the client and its account belong to. Never stored in the registry |
+| `--public-jwk <file>` | A file holding one public EC P-256 JWK. Repeat once more only while rotating. A file with private key material is refused before any network call |
+| `--apply` | Create the client if absent and set its key set, then read both back |
+| `--expect-plan-sha256 <hex>` | `plan_sha256` of the reviewed fresh plan; required with `--apply` |
+| `--reason <text>` | Single-line audit reason; required with `--apply` |
+
+Without `--apply` the command only reads Janua and prints a plan. The plan's
+`plan_sha256` pins the declaration, the organization, the key ids and what was
+observed in Janua (whether the client and its binding exist, their ids and
+registered key ids). `--apply` recomputes it and writes nothing if it differs.
+
+The output is always JSON and never holds a secret (there is none):
+`platform_id`, `plan_sha256`, `applied`, `change_needed`, `audience`,
+`client_id` (Janua's `jnc_…` id), `principal_sub` (the `sub` of every token the
+client receives), `client_exists`, `binding_exists`, `client_created`,
+`principal_created`, `key_ids_before`, `key_ids_after`,
+`token_lifetime_seconds`, `reason`.
+
+The keys given are the client's **complete** key set: a registered key that is
+not given again is revoked by the run. To rotate, apply with both public keys,
+switch the machine to the new key, then apply with the new key alone.
+
+It needs a Janua platform-admin session and never uses the internal API key:
+in Janua the grant type is reserved to platform admins. An existing client
+that differs from the declaration (grants, organization, audience, scopes,
+active state) is refused, never patched. It makes at most one create and one
+key update; an uncertain outcome is reported as held, with no retry and no
+undo, and the next step is a fresh plan. Janua has no atomic If-Match, so the
+fingerprint is a fresh-read precondition: do not edit the client elsewhere
+during the run.
+
+It depends on Janua's jwt-bearer grant (madfam-org/janua#902). Against a Janua
+without it, a plan still works and an apply is refused at the create.
 
 ## `enclii secrets provision kalya-feed`
 

@@ -144,7 +144,16 @@ exits non-zero, and the error names the recovery.`,
 
 			targets := []string{strings.TrimSpace(platform)}
 			if all {
-				targets = reg.PlatformIDs()
+				targets = targets[:0]
+				for _, id := range reg.PlatformIDs() {
+					// A jwt-bearer client has no secret to sweep; it is
+					// provisioned only by `provision oidc jwt-bearer`.
+					if reg.IsJWTBearer(id) {
+						fmt.Fprintf(os.Stderr, "skipped %s: jwt-bearer client (use `provision oidc jwt-bearer`)\n", id)
+						continue
+					}
+					targets = append(targets, id)
+				}
 			}
 			var keychainWriter ecosystemoidc.KeychainWriter
 			if keychain {
@@ -244,6 +253,7 @@ exits non-zero, and the error names the recovery.`,
 	oidc.AddCommand(newOIDCInspectCommand(cfg))
 	oidc.AddCommand(newOIDCScopeHoldersCommand(cfg))
 	oidc.AddCommand(newOIDCSIMSSOCommand(cfg))
+	oidc.AddCommand(newOIDCJWTBearerCommand(cfg))
 	cmd.AddCommand(oidc)
 	cmd.AddCommand(newSecretsProvisionKalyaFeedCommand(cfg))
 	return cmd

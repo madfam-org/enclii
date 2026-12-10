@@ -86,6 +86,11 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 			// prints its client_id and the consumer pins it. Nothing to join.
 			continue
 		}
+		if p.jwtBearer() {
+			// No secret exists for this kind, so there is nothing to intake.
+			require.Empty(t, p.IntakeTarget, "jwt-bearer platform %q must not declare an intake target", id)
+			continue
+		}
 		require.NotEmpty(t, p.IntakeTarget, "platform %q has no intake_target; provisioning it errors at run time", id)
 		assert.Contains(t, intake.Targets, p.IntakeTarget,
 			"platform %q points at intake target %q, which switchyard does not define — "+
@@ -335,7 +340,7 @@ func TestLoadRegistry_yantra4dStudioPublicLoginClient(t *testing.T) {
 	// Every confidential platform still needs somewhere for its secret to go.
 	for _, id := range reg.PlatformIDs() {
 		q := reg.Platforms[id]
-		if !q.publicLogin() {
+		if !q.publicLogin() && !q.jwtBearer() {
 			assert.NotEmpty(t, q.IntakeTarget, "confidential platform %q has no intake_target", id)
 		}
 	}
@@ -1124,20 +1129,24 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
-	humans, machines := 0, 0
+	humans, machines, keyHolders := 0, 0, 0
 	for name, p := range reg.Platforms {
 		kind, err := p.JanuaClient.kind()
 		if err != nil {
 			t.Fatalf("profile %s: %v", name, err)
 		}
-		if kind == humanClient {
+		switch kind {
+		case humanClient:
 			humans++
-		} else {
+		case machineClient:
 			machines++
+		default:
+			keyHolders++
 		}
 	}
-	require.Equal(t, 28, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
-	require.Equal(t, 48, machines) // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2) and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 1, keyHolders) // The training simulator's acceptance identity: the one jwt-bearer client.
+	require.Equal(t, 28, humans)    // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
+	require.Equal(t, 48, machines)  // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()

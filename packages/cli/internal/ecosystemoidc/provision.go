@@ -128,6 +128,11 @@ func ValidateProvision(reg *Registry, opts ProvisionOptions) (Platform, error) {
 	if err := validatePlatform(platform); err != nil {
 		return Platform{}, err
 	}
+	if platform.jwtBearer() {
+		// No secret to resolve, rotate or intake, and a key to register: a
+		// different run with its own plan and fingerprint.
+		return Platform{}, fmt.Errorf("platform %q is a jwt-bearer client; use `enclii secrets provision oidc jwt-bearer`", opts.PlatformID)
+	}
 	if err := validateLocalDelivery(opts.PlatformID, platform); err != nil {
 		return Platform{}, err
 	}
