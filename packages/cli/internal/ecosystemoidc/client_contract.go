@@ -17,7 +17,15 @@ type clientKind uint8
 const (
 	humanClient clientKind = iota + 1
 	machineClient
+	// jwtBearerClient has no shared credential. It signs RFC 7523 assertions with a
+	// private key that never leaves its machine, and Janua holds the public
+	// half. See jwt_bearer.go.
+	jwtBearerClient
 )
+
+// JWTBearerGrant is the RFC 7523 grant. In Janua it is a reserved grant type:
+// only a platform admin registers a client that names it.
+const JWTBearerGrant = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 var scopeShape = regexp.MustCompile(`^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`)
 var pinnedClientShape = regexp.MustCompile(`^jnc_[A-Za-z0-9_-]{8,56}$`)
@@ -53,7 +61,10 @@ func (s JanuaClientSpec) kind() (clientKind, error) {
 	if sameStrings(s.GrantTypes, []string{"authorization_code"}) || sameStrings(s.GrantTypes, []string{"authorization_code", "refresh_token"}) {
 		return humanClient, nil
 	}
-	return 0, fmt.Errorf("OAuth grants must declare an ordinary code client or a machine client, never both")
+	if sameStrings(s.GrantTypes, []string{JWTBearerGrant}) {
+		return jwtBearerClient, nil
+	}
+	return 0, fmt.Errorf("OAuth grants must declare an ordinary code client, a machine client or a jwt-bearer client, never a mix")
 }
 func validateClientSpec(s JanuaClientSpec) error {
 	kind, err := s.kind()
@@ -88,6 +99,11 @@ func validateClientSpec(s JanuaClientSpec) error {
 		if !s.confidential() || len(s.RedirectURIs) != 0 {
 			return fmt.Errorf("machine clients must be confidential with no callbacks")
 		}
+	} else if kind == jwtBearerClient {
+		// The shape Janua re-checks at every token request.
+		if !s.confidential() || len(s.RedirectURIs) != 0 || !sameStrings(s.AllowedScopes, []string{"openid"}) || s.ClientID != "" || s.WebsiteURL != "" {
+			return fmt.Errorf("jwt-bearer clients must be confidential with no callbacks, no pin and exactly the openid scope")
+		}
 	} else {
 		if len(s.RedirectURIs) == 0 {
 			return fmt.Errorf("ordinary code clients require callbacks")
@@ -104,6 +120,14 @@ func validateClientSpec(s JanuaClientSpec) error {
 func validatePlatform(p Platform) error {
 	if err := validateClientSpec(p.JanuaClient); err != nil {
 		return err
+	}
+	if p.jwtBearer() {
+		// Nothing about this client is secret, and its organization is given at
+		// provision time, never declared in this public registry.
+		if p.IntakeTarget != "" || p.SessionIntakeTarget != "" || len(p.IntakeKeyMap) != 0 || p.LocalDelivery != nil {
+			return fmt.Errorf("jwt-bearer client has nothing to deliver; it takes no intake target, key map or local delivery")
+		}
+		return nil
 	}
 	if !p.publicLogin() && !boundedText(p.IntakeTarget, 255) {
 		return fmt.Errorf("confidential client requires an intake target")
@@ -137,8 +161,8 @@ func (r *Registry) WithOrganization(platformID, organization string) (*Registry,
 		return nil, fmt.Errorf("unknown platform")
 	}
 	kind, err := p.JanuaClient.kind()
-	if err != nil || kind != humanClient {
-		return nil, fmt.Errorf("organization override requires an ordinary reviewed code profile")
+	if err != nil || (kind != humanClient && kind != jwtBearerClient) {
+		return nil, fmt.Errorf("organization override requires an ordinary reviewed code profile or a jwt-bearer profile")
 	}
 	if p.JanuaClient.OrganizationID != "" && p.JanuaClient.OrganizationID != organization {
 		return nil, fmt.Errorf("reviewed profile already belongs to a different organization")

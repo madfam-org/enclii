@@ -33,6 +33,18 @@ separate reviewed policy release after actual isolated Janua staging and normal
 promotion; this declaration grants neither production MAP scopes nor training
 write scopes.
 
+A third registry entry, `crea-sim-aceptacion`, is **not** a human client and
+holds **no secret**: it is the acceptance identity of the simulator's scripted
+harness, an RFC 7523 jwt-bearer client with audience `crea-sim`. The harness's
+machine keeps a P-256 private key; only the public key reaches Janua, through
+`enclii secrets provision oidc jwt-bearer --public-jwk`
+([CLI reference](../cli/commands/secrets.md#jwt-bearer-a-client-with-no-secret)).
+Janua creates its one technical account, a member of the training organization
+only, and issues it 15-minute tokens that carry no `auth_time`, so they never
+pass for a person's sign-in. It has no intake target, no callback and no
+refresh token, and the ordinary `provision oidc` run refuses it. Its
+organization id is given at provision time and is not in this repository.
+
 An invited human must prove fresh signed active membership in the operator's
 exact configured CTM organization. No email match, service account or client
 registration creates human membership or a production clinical role. A future

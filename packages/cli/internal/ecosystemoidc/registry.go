@@ -77,6 +77,19 @@ func (p Platform) publicLogin() bool {
 	return err == nil && kind == humanClient && !p.JanuaClient.confidential()
 }
 
+// jwtBearer reports whether the platform's client is an RFC 7523 jwt-bearer
+// client: no secret, no intake, provisioned only by `provision oidc jwt-bearer`.
+func (p Platform) jwtBearer() bool {
+	kind, err := p.JanuaClient.kind()
+	return err == nil && kind == jwtBearerClient
+}
+
+// IsJWTBearer reports whether a registry platform is a jwt-bearer client.
+func (r *Registry) IsJWTBearer(platformID string) bool {
+	p, ok := r.Platforms[platformID]
+	return ok && p.jwtBearer()
+}
+
 // LoadRegistry reads the embedded registry or an override file path.
 func LoadRegistry(path string) (*Registry, error) {
 	raw := embeddedRegistry
