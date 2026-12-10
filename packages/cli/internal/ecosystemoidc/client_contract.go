@@ -23,9 +23,9 @@ const (
 	jwtBearerClient
 )
 
-// JWTBearerGrant is the RFC 7523 grant. In Janua it is a reserved grant type:
+// GrantRFC7523 is the RFC 7523 jwt-bearer grant. In Janua it is a reserved grant type:
 // only a platform admin registers a client that names it.
-const JWTBearerGrant = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+const GrantRFC7523 = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 var scopeShape = regexp.MustCompile(`^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`)
 var pinnedClientShape = regexp.MustCompile(`^jnc_[A-Za-z0-9_-]{8,56}$`)
@@ -61,7 +61,7 @@ func (s JanuaClientSpec) kind() (clientKind, error) {
 	if sameStrings(s.GrantTypes, []string{"authorization_code"}) || sameStrings(s.GrantTypes, []string{"authorization_code", "refresh_token"}) {
 		return humanClient, nil
 	}
-	if sameStrings(s.GrantTypes, []string{JWTBearerGrant}) {
+	if sameStrings(s.GrantTypes, []string{GrantRFC7523}) {
 		return jwtBearerClient, nil
 	}
 	return 0, fmt.Errorf("OAuth grants must declare an ordinary code client, a machine client or a jwt-bearer client, never a mix")

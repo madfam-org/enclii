@@ -8,9 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -123,7 +125,9 @@ func ReadPublicJWKFiles(paths []string) ([]PublicJWK, error) {
 		if err != nil || !info.Mode().IsRegular() || info.Size() > maxPublicJWKBytes {
 			return nil, fmt.Errorf("--public-jwk: not a readable regular file of at most 4096 bytes")
 		}
-		data, err := os.ReadFile(path)
+		// Read through a filesystem rooted at the file's own directory: the
+		// name handed to it is a base name, never a path to walk.
+		data, err := fs.ReadFile(os.DirFS(filepath.Dir(path)), filepath.Base(path))
 		if err != nil {
 			return nil, fmt.Errorf("--public-jwk: not a readable regular file of at most 4096 bytes")
 		}

@@ -108,7 +108,7 @@ func (f *keyJanua) serve(t *testing.T) *JanuaClient {
 			if f.foreignOrg {
 				org = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 			}
-			f.client = &remoteOAuthClient{ID: fixtureClientUUID, ClientID: "jnc_fixture_acceptance", Name: in["name"].(string), Audience: pointer(in["audience"].(string)), OrganizationID: &org, RedirectURIs: []string{}, AllowedScopes: []string{"openid"}, GrantTypes: []string{JWTBearerGrant}, IsConfidential: true, IsActive: true}
+			f.client = &remoteOAuthClient{ID: fixtureClientUUID, ClientID: "jnc_fixture_acceptance", Name: in["name"].(string), Audience: pointer(in["audience"].(string)), OrganizationID: &org, RedirectURIs: []string{}, AllowedScopes: []string{"openid"}, GrantTypes: []string{GrantRFC7523}, IsConfidential: true, IsActive: true}
 			out := *f.client
 			if f.createSecret {
 				out.ClientSecret = pointer("unexpected")
@@ -169,7 +169,7 @@ func TestAcceptanceIdentityIsTheOneJWTBearerProfile(t *testing.T) {
 	require.False(t, reg.IsJWTBearer("crea-sim"))
 	require.Equal(t, "crea-sim", p.JanuaClient.Audience, "the simulator's kernels accept this audience and no other")
 	require.Equal(t, []string{"openid"}, p.JanuaClient.AllowedScopes)
-	require.Equal(t, []string{JWTBearerGrant}, p.JanuaClient.GrantTypes)
+	require.Equal(t, []string{GrantRFC7523}, p.JanuaClient.GrantTypes)
 	require.True(t, p.JanuaClient.confidential())
 	require.Empty(t, p.JanuaClient.RedirectURIs)
 	require.Empty(t, p.JanuaClient.ClientID)
@@ -184,12 +184,12 @@ func TestAcceptanceIdentityIsTheOneJWTBearerProfile(t *testing.T) {
 }
 
 func TestJWTBearerContractRefusesEveryOtherShape(t *testing.T) {
-	good := JanuaClientSpec{Name: "x", ClientKey: "x", Audience: "x", AllowedScopes: []string{"openid"}, GrantTypes: []string{JWTBearerGrant}}
+	good := JanuaClientSpec{Name: "x", ClientKey: "x", Audience: "x", AllowedScopes: []string{"openid"}, GrantTypes: []string{GrantRFC7523}}
 	require.NoError(t, validateClientSpec(good))
 	no := false
 	for name, change := range map[string]func(*JanuaClientSpec){
-		"mixed with client_credentials": func(s *JanuaClientSpec) { s.GrantTypes = []string{JWTBearerGrant, "client_credentials"} },
-		"mixed with refresh":            func(s *JanuaClientSpec) { s.GrantTypes = []string{JWTBearerGrant, "refresh_token"} },
+		"mixed with client_credentials": func(s *JanuaClientSpec) { s.GrantTypes = []string{GrantRFC7523, "client_credentials"} },
+		"mixed with refresh":            func(s *JanuaClientSpec) { s.GrantTypes = []string{GrantRFC7523, "refresh_token"} },
 		"public":                        func(s *JanuaClientSpec) { s.IsConfidential = &no },
 		"callback":                      func(s *JanuaClientSpec) { s.RedirectURIs = []string{"https://x.example/cb"} },
 		"more scopes":                   func(s *JanuaClientSpec) { s.AllowedScopes = []string{"openid", "profile"} },
@@ -221,7 +221,7 @@ func TestOrdinaryProvisionRefusesAJWTBearerPlatform(t *testing.T) {
 
 func TestRemoteKindConversionIsRefusedBothWays(t *testing.T) {
 	spec := acceptanceRegistry(t).Platforms[acceptancePlatform].JanuaClient
-	remote := remoteOAuthClient{ID: fixtureClientUUID, ClientID: "jnc_fixture_acceptance", Name: spec.Name, Audience: pointer("crea-sim"), OrganizationID: pointer(fixtureOrg), organizationPresent: true, AllowedScopes: []string{"openid"}, GrantTypes: []string{JWTBearerGrant}, IsConfidential: true, IsActive: true}
+	remote := remoteOAuthClient{ID: fixtureClientUUID, ClientID: "jnc_fixture_acceptance", Name: spec.Name, Audience: pointer("crea-sim"), OrganizationID: pointer(fixtureOrg), organizationPresent: true, AllowedScopes: []string{"openid"}, GrantTypes: []string{GrantRFC7523}, IsConfidential: true, IsActive: true}
 	require.NoError(t, validateRemoteClient(remote, spec))
 	machine := remote
 	machine.GrantTypes = []string{"client_credentials"}
@@ -229,7 +229,7 @@ func TestRemoteKindConversionIsRefusedBothWays(t *testing.T) {
 	asMachine := machineSpec()
 	keyHolder := machineRemote()
 	keyHolder.organizationPresent = true
-	keyHolder.GrantTypes = []string{JWTBearerGrant}
+	keyHolder.GrantTypes = []string{GrantRFC7523}
 	require.Error(t, validateRemoteIdentity(keyHolder, asMachine))
 }
 
@@ -384,7 +384,7 @@ func TestJWTBearerApplyCreatesBindsAndReadsBack(t *testing.T) {
 	var created map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(fake.bodies[0]), &created))
 	require.Equal(t, fixtureOrg, created["organization_id"])
-	require.Equal(t, []interface{}{JWTBearerGrant}, created["grant_types"])
+	require.Equal(t, []interface{}{GrantRFC7523}, created["grant_types"])
 	require.Equal(t, true, created["is_confidential"])
 	require.NotContains(t, created, "redirect_uris")
 	require.NotContains(t, created, "client_id")
@@ -509,7 +509,7 @@ func TestJWTBearerApplyRefusalsAndHeldOutcomes(t *testing.T) {
 			"public":             func(c *remoteOAuthClient) { c.IsConfidential = false },
 			"callbacks":          func(c *remoteOAuthClient) { c.RedirectURIs = []string{"https://x.example/cb"} },
 		} {
-			existing := remoteOAuthClient{ID: fixtureClientUUID, ClientID: "jnc_fixture_acceptance", Name: acceptancePlatform, Audience: pointer("crea-sim"), OrganizationID: &org, RedirectURIs: []string{}, AllowedScopes: []string{"openid"}, GrantTypes: []string{JWTBearerGrant}, IsConfidential: true, IsActive: true}
+			existing := remoteOAuthClient{ID: fixtureClientUUID, ClientID: "jnc_fixture_acceptance", Name: acceptancePlatform, Audience: pointer("crea-sim"), OrganizationID: &org, RedirectURIs: []string{}, AllowedScopes: []string{"openid"}, GrantTypes: []string{GrantRFC7523}, IsConfidential: true, IsActive: true}
 			change(&existing)
 			fake := &keyJanua{client: &existing}
 			_, err := fake.serve(t).ProvisionJWTBearer(ctx, reg, acceptancePlatform, []PublicJWK{key}, "", false, "")
