@@ -288,7 +288,7 @@ spec:
           # .github/workflows/weighbridge.yml on the first push to main that
           # touches apps/waybill/**. See "ORDER OF OPERATIONS" at the top of
           # this file. An all-zero digest cannot resolve, so this fails closed.
-          image: ghcr.io/madfam-org/enclii/weighbridge@sha256:47a9c7c0863fabbe0dcb241c6fa46cc5a578ac69a5c3454007cd0ca755e65642
+          image: ghcr.io/madfam-org/enclii/weighbridge@sha256:32af4d3621221a40a4cdfb2032b15b9da60eea73a6c10a6679765ebddd8acc7c
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
