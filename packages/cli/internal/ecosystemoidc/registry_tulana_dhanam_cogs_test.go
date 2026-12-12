@@ -14,8 +14,12 @@ import (
 // measured cost per offer. Read only: org-bound to madfam-ecosystem (Dhanam
 // refuses a token without org_id), exactly dhanam-cogs:read on audience
 // dhanam-api, client_credentials only, not pinned until the first provision
-// prints its id. Never a writer: a write scope here would let the catalogue
+// prints its id. Never a COGS writer: a write scope here would let the catalogue
 // reach cogs_submit_cost_events.
+//
+// 2026-12-12 (RFC 0083 L1c): also dhanam-brands:read and dhanam-brands:propose,
+// so Tulana can resolve companies against Dhanam's brand directory and propose
+// the ones it does not find. No other scope.
 func TestLoadRegistry_tulanaDhanamCogsReaderMachineEdge(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -39,18 +43,20 @@ func TestLoadRegistry_tulanaDhanamCogsReaderMachineEdge(t *testing.T) {
 	assert.Equal(t, "dhanam-api", jc.Audience, "what Dhanam's MCP machine strategy checks")
 	assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 		"Dhanam's MCP refuses a token without org_id; Janua sets it only for org-bound clients")
-	assert.Equal(t, []string{"dhanam-cogs:read"}, jc.AllowedScopes,
-		"the COGS MCP read scope only; never widened into a writer")
-	assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, jc.AllowedScopes[0],
-		"Janua registers only namespace:action scopes")
+	assert.Equal(t, []string{"dhanam-cogs:read", "dhanam-brands:read", "dhanam-brands:propose"}, jc.AllowedScopes,
+		"the COGS MCP read scope plus the brand directory's read and propose scopes; never a COGS writer")
 	for _, scope := range jc.AllowedScopes {
-		assert.False(t, strings.HasSuffix(scope, ":write"), "write scope %s on a read-only client", scope)
+		assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, scope,
+			"Janua registers only namespace:action scopes")
+		assert.False(t, strings.HasSuffix(scope, ":write"), "write scope %s on this client", scope)
+		assert.NotEqual(t, "dhanam-cost-events:write", scope)
 	}
 	assert.Equal(t, []string{"client_credentials"}, jc.GrantTypes)
 	assert.Empty(t, jc.RedirectURIs, "a client_credentials client has no browser leg")
 	require.NotNil(t, jc.IsConfidential)
 	assert.True(t, jc.confidential())
 	assert.Contains(t, jc.Description, "scope dhanam-cogs:read only")
+	assert.Contains(t, jc.Description, "dhanam-brands:propose")
 	kind, err := jc.kind()
 	require.NoError(t, err)
 	assert.Equal(t, machineClient, kind)
@@ -78,4 +84,27 @@ func TestLoadRegistry_tulanaDhanamCogsReaderMachineEdge(t *testing.T) {
 		"selva-dhanam-cogs",
 		"tulana-dhanam-cogs",
 	}, readers)
+}
+
+// Every holder of a dhanam-brands:* scope, sorted: a new caller of Dhanam's
+// brand directory must change this test (RFC 0083 §4.8 names Tulana and
+// ForgeSight as the proposers).
+func TestLoadRegistry_dhanamBrandScopeHolders(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	holders := map[string][]string{}
+	for name, p := range reg.Platforms {
+		for _, scope := range p.JanuaClient.AllowedScopes {
+			if strings.HasPrefix(scope, "dhanam-brands:") {
+				holders[scope] = append(holders[scope], name)
+			}
+		}
+	}
+	for scope := range holders {
+		sort.Strings(holders[scope])
+	}
+	assert.Equal(t, map[string][]string{
+		"dhanam-brands:read":    {"tulana-dhanam-cogs"},
+		"dhanam-brands:propose": {"tulana-dhanam-cogs"},
+	}, holders)
 }

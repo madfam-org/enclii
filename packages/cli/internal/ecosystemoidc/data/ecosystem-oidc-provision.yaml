@@ -1869,6 +1869,14 @@ platforms:
   # NOT pinned yet: the first provision run CREATES the client and prints its
   # jnc_… id; pin it here (both copies) and use the same id in
   # DHANAM_MCP_READ_CLIENTS.
+  #
+  # Widened 2026-12-12 (RFC 0083 L1c, provider logos): Tulana also resolves
+  # companies against Dhanam's brand directory (`dhanam-brands:read`) and
+  # proposes the ones it does not find (`dhanam-brands:propose`,
+  # POST /v1/brands/candidates, which stores only a company's own domain and
+  # display name). Both on the same audience. Still never a COGS writer: no
+  # dhanam-cost-events:write. Provision only after the Janua image that
+  # RESERVES both brand scopes is promoted (same rule as the COGS scope above).
   # ---------------------------------------------------------------------------
   tulana-dhanam-cogs:
     intake_target: tulana/dhanam-cogs-client
@@ -1879,11 +1887,13 @@ platforms:
       name: tulana-dhanam-cogs
       client_key: tulana-dhanam-cogs  # pragma: allowlist secret
       audience: dhanam-api
-      description: Machine client (client_credentials) for Tulana's API to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tool cogs_sku_floors, the measured cost per offer for Tulana's internal catalogue (tulana#151, dhanam#1002). Read only, scope dhanam-cogs:read only, so never cogs_submit_cost_events. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
+      description: Machine client (client_credentials) for Tulana's API to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tool cogs_sku_floors, the measured cost per offer for Tulana's internal catalogue (tulana#151, dhanam#1002). COGS reads with scope dhanam-cogs:read only, so never cogs_submit_cost_events. Since 2026-12-12 (RFC 0083 L1c) also dhanam-brands:read (POST /v1/brands/resolve, GET /v1/brands/shared-hosts) and dhanam-brands:propose (POST /v1/brands/candidates, which proposes a company's own domain and display name and nothing else). Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
         - dhanam-cogs:read
+        - dhanam-brands:read
+        - dhanam-brands:propose
       grant_types:
         - client_credentials
 

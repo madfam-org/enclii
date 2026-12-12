@@ -105,6 +105,9 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `karafiel/pac-test-key` | `secret/karafiel` | `pac_api_key_test`: the invoicing provider's **test-mode** key, operator-supplied at the masked prompt, generation disabled, projected by no ExternalSecret (see [Karafiel PAC test-mode key](#karafiel-pac-test-mode-key-2026-12-01)) |
 | `dhanam/billing-webhook-secret` | `secret/dhanam` | `billing_webhook_secret` (generated; see [Remediation wave](#remediation-wave-phynd-crm-edge-crawler-caller-keys-dhanam-metering-key-2026-11-09)) |
 | `dhanam/referral-webhook-secret` | `secret/dhanam/referral` | `referral_webhook_secret` (generated; same section) |
+| `dhanam/brand-fetcher-token` | `secret/dhanam` | `brand_fetcher_token`, supplied-only (see [Dhanam brand fetcher](#dhanam-brand-fetcher-2026-12-12)) |
+| `dhanam/brand-fetcher-token-sha256` | `secret/dhanam` | `brand_fetcher_token_sha256`, supplied-only, the sha256 of the token above (same section) |
+| `dhanam/brand-fetcher-extra-refused-cidrs` | `secret/dhanam` | `brand_fetcher_extra_refused_cidrs`, supplied-only, node identity from the private record (same section) |
 | `madfam-crawler/api-key-<caller>` | `secret/madfam-crawler` | `api_key_<caller>` for forgesight, fortuna, tulana, rondelio, avala, tezca (generated; same section) |
 | `nauta/phynd-crm-oauth` | `secret/nauta` | `phynd_crm_oauth_client_id`, `phynd_crm_oauth_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-phynd-crm`; same section) |
 | `nauta/erp-notification-producers` | `secret/nauta` | `published_plinth_producers`, supplied-only Panal binding map |
@@ -1288,7 +1291,7 @@ into a writer: `dhanam-cogs:read` never reaches `cogs_submit_cost_events`.
 
 | Platform id | Audience | Scope | Target → Vault path | ExternalSecret | Consumer env |
 |---|---|---|---|---|---|
-| `tulana-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `tulana/dhanam-cogs-client` → `secret/tulana` | `tulana-dhanam-cogs-client` (namespace `tulana`, parked outside tulana's kustomization until provisioned) | `DHANAM_COGS_CLIENT_ID` / `_SECRET`, ignored until `TULANA_LEDGER_COSTS_ENABLED=true` |
+| `tulana-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read`, `dhanam-brands:read`, `dhanam-brands:propose` (since 2026-12-12) | `tulana/dhanam-cogs-client` → `secret/tulana` | `tulana-dhanam-cogs-client` (namespace `tulana`, parked outside tulana's kustomization until provisioned) | `DHANAM_COGS_CLIENT_ID` / `_SECRET`, ignored until `TULANA_LEDGER_COSTS_ENABLED=true` |
 
 The pair has its own ExternalSecret, not `tulana-secrets`: ESO syncs each
 ExternalSecret all-or-nothing, so an unprovisioned pair never freezes tulana's
@@ -1321,6 +1324,15 @@ then add `--registry "$REG"`. The first run creates the client and prints its
 2. tulana adds `dhanam-cogs-external-secret.yaml` to its kustomization and
    confirms the ExternalSecret reports `SecretSynced`.
 3. tulana sets `TULANA_LEDGER_COSTS_ENABLED` to `"true"`.
+
+**Brand scopes (2026-12-12, RFC 0083 L1c).** The same client also holds
+`dhanam-brands:read` (`POST /v1/brands/resolve`, `GET /v1/brands/shared-hosts`)
+and `dhanam-brands:propose` (`POST /v1/brands/candidates`, which stores only a
+company's own domain and display name), so Tulana can resolve companies
+against Dhanam's brand directory and propose the ones it does not find. Still
+never a COGS writer. Re-run the provision command above only after the Janua
+image that reserves both brand scopes is promoted; the reconcile updates the
+existing client's scopes in place.
 
 ### Nauta → COGS MCP readers for MADFAM's Lean Canvas (2026-12-07)
 
@@ -1431,6 +1443,30 @@ still signing with the metering key is rejected, so the sender must switch
 first. The caller-side moves (wire
 each ExternalSecret, restart, retire the legacy `API_KEYS` entry) are in
 madfam-crawler `docs/CALLER_KEYS.md`.
+
+### Dhanam brand fetcher (2026-12-12)
+
+RFC 0083 L1b (provider logos). Dhanam's `dhanam-brand-fetcher` job presents a
+bearer token to Dhanam's internal brand-fetcher routes; the API keeps only the
+token's sha256. Intake cannot store a value together with its hash, so both
+are supplied from one local step and filed to two targets. A third target
+holds the cluster's own public ranges, which the job refuses on top of its
+built-in list. All three are supplied-only (`--generate` is refused).
+
+| Target | Property | ExternalSecret (force-synced) | Reader |
+|---|---|---|---|
+| `dhanam/brand-fetcher-token` | `secret/dhanam` `brand_fetcher_token` | `dhanam-brand-fetcher-secrets` | the fetcher job, `BRAND_FETCHER_TOKEN` |
+| `dhanam/brand-fetcher-token-sha256` | `secret/dhanam` `brand_fetcher_token_sha256` | `dhanam-secrets-brand-fetcher` (merges into `dhanam-secrets`) | dhanam api, `BRAND_FETCHER_TOKEN_SHA256` |
+| `dhanam/brand-fetcher-extra-refused-cidrs` | `secret/dhanam` `brand_fetcher_extra_refused_cidrs` | `dhanam-brand-fetcher-secrets` | the fetcher job, `BRAND_FETCHER_EXTRA_REFUSED_CIDRS` |
+
+Both ExternalSecrets are spec only in the dhanam repo until these properties
+exist, so the first submits report `external_secret_refreshed: false`, which
+is expected. The exact commands (token and hash made in one `umask 077` temp
+directory and never printed; the ranges file built from the private node
+record) are in the dhanam repo, `infra/k8s/brands/README.md` steps 2 and 3.
+`secret/dhanam` is already writable. A new token means submitting BOTH token
+targets again from one new local step; the API and the job read the new
+values only when their pods restart.
 
 ### phynd-crm lead-intake key (2026-11-15)
 

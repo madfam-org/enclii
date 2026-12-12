@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 177)
+	assert.Len(t, reg, 180)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 177)
+	require.Len(t, list, 180)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -87,6 +87,9 @@ func TestListTargetsSorted(t *testing.T) {
 		"dhanam/app-infra",
 		"dhanam/banxico",
 		"dhanam/billing-webhook-secret",
+		"dhanam/brand-fetcher-extra-refused-cidrs",
+		"dhanam/brand-fetcher-token",
+		"dhanam/brand-fetcher-token-sha256",
 		"dhanam/convergence",
 		"dhanam/karafiel-callback-secret",
 		"dhanam/nauta-panal-client",
@@ -1142,6 +1145,52 @@ func TestDhanamKarafielWebhookSigningTargets(t *testing.T) {
 		})
 	}
 	assert.Len(t, seen, 2, "each direction has its own property")
+}
+
+// RFC 0083 L1b (2026-12-12): the Dhanam brand fetcher's bearer, its hash and
+// the cluster's own public ranges. Pinned end to end because each link fails
+// silently: a wrong property is a key the ExternalSecret never syncs (the
+// fetcher's then stops on config_error, the API's fetcher routes stay 404),
+// and a wrong ExternalSecret name means intake never force-syncs it. All three
+// are supplied-only: the hash must be computed from the very token filed, which
+// a server-minted value would not allow without reading it back.
+func TestDhanamBrandFetcherTargets(t *testing.T) {
+	cases := []struct {
+		id, externalSecret, key string
+	}{
+		{"dhanam/brand-fetcher-token", "dhanam-brand-fetcher-secrets", "brand_fetcher_token"},
+		{"dhanam/brand-fetcher-token-sha256", "dhanam-secrets-brand-fetcher", "brand_fetcher_token_sha256"},
+		{"dhanam/brand-fetcher-extra-refused-cidrs", "dhanam-brand-fetcher-secrets", "brand_fetcher_extra_refused_cidrs"},
+	}
+	seen := map[string]bool{}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			tgt, err := GetTarget(tc.id)
+			require.NoError(t, err)
+			assert.Equal(t, "secret/dhanam", tgt.VaultPath)
+			assert.Equal(t, "dhanam", tgt.Namespace)
+			assert.Equal(t, tc.externalSecret, tgt.ExternalSecret,
+				"intake force-syncs the ExternalSecret that projects this property")
+			assert.NotEqual(t, "dhanam-secrets", tgt.ExternalSecret,
+				"never the main ExternalSecret: one missing property would freeze it")
+			assert.Equal(t, []string{tc.key}, tgt.Keys, "one key per target")
+			assert.Equal(t, strings.ToLower(tc.key), tc.key,
+				"Vault stores lowercase; an upper-case key would never match the ExternalSecret property")
+			require.NotNil(t, tgt.Generate)
+			assert.True(t, tgt.Generate.Disabled, "supplied-only")
+			assert.Contains(t, tgt.Description, "Supplied-only")
+			assert.NotEmpty(t, tgt.Label)
+		})
+		assert.False(t, seen[tc.key], "each target has its own property")
+		seen[tc.key] = true
+	}
+	// The API keeps only the hash: the token and its hash never share an
+	// ExternalSecret, so the API's Secret cannot carry the fetcher's bearer.
+	token, err := GetTarget("dhanam/brand-fetcher-token")
+	require.NoError(t, err)
+	hash, err := GetTarget("dhanam/brand-fetcher-token-sha256")
+	require.NoError(t, err)
+	assert.NotEqual(t, token.ExternalSecret, hash.ExternalSecret)
 }
 
 // Keep the historical inventory exact while the new isolated targets have their
