@@ -23,6 +23,7 @@ Mutating commands are dry-run by default. Add --apply --reason "..." to execute
 once the server-side adapter supports the operation.`,
 	}
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
+	cmd.AddCommand(newOpsCapacityCommand(cfg))
 	cmd.AddCommand(newOpsAppsCommand(cfg))
 	cmd.AddCommand(newOpsPodsCommand(cfg))
 	cmd.AddCommand(newOpsLoggingCommand(cfg))
