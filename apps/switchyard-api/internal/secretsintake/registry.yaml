@@ -2576,6 +2576,48 @@ targets:
     keys:
       - referral_webhook_secret
 
+  # Dhanam provider-marks fetcher (RFC 0083 L1b, 2026-12-12). Three
+  # supplied-only targets, all on secret/dhanam, described in the dhanam repo's
+  # infra/k8s/brands/README.md (steps 2 and 3). The fetcher job presents a
+  # bearer token to Dhanam's internal brand-fetcher routes; the API keeps only
+  # its sha256, so a leak of the API's environment cannot impersonate the
+  # fetcher. Intake cannot store a value together with its hash, so the
+  # operator makes both lines in one local step (README step 2) and submits
+  # each file to its own target. Never --generate: a server-minted token could
+  # not be hashed without being read back.
+  dhanam/brand-fetcher-token:
+    label: Dhanam brand fetcher bearer (caller copy)
+    description: BRAND_FETCHER_TOKEN, the bearer the dhanam-brand-fetcher job presents to GET/POST /v1/internal/brand-fetcher/*. Projected by dhanam-brand-fetcher-secrets. Its sha256 goes to dhanam/brand-fetcher-token-sha256 from the same local step. Supplied-only.
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-brand-fetcher-secrets  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - brand_fetcher_token
+    generate:
+      disabled: true
+
+  dhanam/brand-fetcher-token-sha256:
+    label: Dhanam brand fetcher bearer hash (verifier copy)
+    description: BRAND_FETCHER_TOKEN_SHA256, the lowercase hex sha256 of dhanam/brand-fetcher-token that Dhanam's api compares in constant time. Projected into dhanam-secrets by dhanam-secrets-brand-fetcher. Must be the hash of the value filed in dhanam/brand-fetcher-token; supply both from the same local step. Supplied-only.
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-secrets-brand-fetcher  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - brand_fetcher_token_sha256
+    generate:
+      disabled: true
+
+  dhanam/brand-fetcher-extra-refused-cidrs:
+    label: Dhanam brand fetcher extra refused ranges
+    description: BRAND_FETCHER_EXTRA_REFUSED_CIDRS, a comma list of the cluster's own public IPv4 and IPv6 CIDRs (nodes, ingress, tunnel edge) the fetcher refuses on top of its built-in list. Node identity, built from the private node record, never from a public repo. Projected by dhanam-brand-fetcher-secrets. Supplied-only.
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-brand-fetcher-secrets  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - brand_fetcher_extra_refused_cidrs
+    generate:
+      disabled: true
+
   # madfam-crawler per-caller API keys (2026-11-09, verifier-owns, cross-path
   # read). madfam-crawler verifies these keys, so it owns the one canonical
   # copy per caller at secret/madfam-crawler; each caller reads ITS OWN
