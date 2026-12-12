@@ -100,7 +100,7 @@ func TestCapacityRefusesIncompleteEvidence(t *testing.T) {
 }
 func TestCapacityCommandErrors(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "private-value", 403)
+		http.Error(w, "private-value", http.StatusForbidden)
 	}))
 	defer server.Close()
 	for _, arg := range []string{"--cpu-m=0", "--memory-mib=-1", "--reserve-percent=101", "--surge=-1", "--json"} {
