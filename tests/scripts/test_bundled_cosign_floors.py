@@ -44,6 +44,7 @@ FIXED_MINIMUMS = {
     "golang.org/x/net": ("v0.64.0", "GO-2026-7052 (CVE-2026-97047), GO-2026-7051"),
     "github.com/klauspost/compress": ("v1.20.2", "GO-2026-6865"),
     "github.com/go-jose/go-jose/v4": ("v4.1.6", "CVE-2026-116587"),
+    "github.com/go-openapi/swag/yamlutils": ("v0.27.1", "CVE-2026-85280"),
 }
 
 COSIGN_VERSION = re.compile(r"^ENV COSIGN_VERSION=(\S+)$", re.M)
