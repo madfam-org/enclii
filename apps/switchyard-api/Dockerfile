@@ -85,9 +85,14 @@ ENV COSIGN_VERSION=v3.1.3
 # require x/mod >= v0.42.0 (`go get` rejects v0.41.0 by name), so those floors
 # move 0.43 -> 0.44 and 0.41 -> 0.42. apps/roundhouse/Dockerfile
 # carries the same floor set.
+# 2026-12-12: go-openapi/swag/yamlutils floor added at v0.27.1 for
+# CVE-2026-85280 (HIGH; cosign v3.1.3 carries v0.26.1). It failed
+# `Scan: switchyard-api` on /usr/local/bin/cosign on main after enclii#1077 and
+# #1078, so their digests were never pinned. apps/roundhouse/Dockerfile
+# carries the same floor set.
 RUN git clone --depth 1 -b "${COSIGN_VERSION}" https://github.com/sigstore/cosign /tmp/cosign-src && \
     cd /tmp/cosign-src && \
-    go get golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6 && \
+    go get golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6 github.com/go-openapi/swag/yamlutils@v0.27.1 && \
     go mod tidy && \
     CGO_ENABLED=0 go build -o /usr/local/bin/cosign ./cmd/cosign && \
     rm -rf /tmp/cosign-src
