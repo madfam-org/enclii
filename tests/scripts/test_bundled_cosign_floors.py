@@ -41,7 +41,7 @@ FIXED_MINIMUMS = {
     "golang.org/x/text": ("v0.39.0", "CVE-2026-56852"),
     "google.golang.org/grpc": ("v1.83.2", "CVE-2026-84445"),
     "golang.org/x/mod": ("v0.40.0", "CVE-2026-56864, CVE-2026-56865"),
-    "golang.org/x/net": ("v0.62.0", "CVE-2026-78661"),
+    "golang.org/x/net": ("v0.64.0", "GO-2026-7052 (CVE-2026-97047), GO-2026-7051"),
     "github.com/klauspost/compress": ("v1.20.2", "GO-2026-6865"),
     "github.com/go-jose/go-jose/v4": ("v4.1.6", "CVE-2026-116587"),
 }

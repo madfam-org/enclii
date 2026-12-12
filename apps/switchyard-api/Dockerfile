@@ -1,12 +1,12 @@
 # Build stage
-FROM public.ecr.aws/docker/library/golang:1.26.11-alpine AS builder
+FROM public.ecr.aws/docker/library/golang:1.26.12-alpine AS builder
 
 WORKDIR /app
 
 # Install git for go mod download
 RUN apk add --no-cache git
 
-# Build cosign from source with the pinned CI Go toolchain (1.26.11).
+# Build cosign from source with the pinned CI Go toolchain (1.26.12).
 # The official release binaries are compiled with an older Go stdlib that
 # carries HIGH CVEs, so building here keeps the runtime image free of known
 # HIGH/CRITICAL findings while pinning the cosign version.
@@ -78,9 +78,16 @@ ENV COSIGN_VERSION=v3.1.3
 # needs Go >= 1.25 and raises no other floor. apps/roundhouse/Dockerfile
 # carries the same floor set; tests/scripts/test_bundled_cosign_floors.py
 # fails CI when the two drift or a floor drops below its fixed version.
+# 2026-12-10: x/net floor raised v0.62.0 -> v0.64.0 for GO-2026-7052 /
+# CVE-2026-97047 and GO-2026-7051 (HTTP/2 server; both fixed in x/net v0.64.0
+# and in Go 1.26.12, which is why the builder image moved 1.26.11 -> 1.26.12
+# in the same change). x/net v0.64.0 requires x/text >= v0.44.0, and both
+# require x/mod >= v0.42.0 (`go get` rejects v0.41.0 by name), so those floors
+# move 0.43 -> 0.44 and 0.41 -> 0.42. apps/roundhouse/Dockerfile
+# carries the same floor set.
 RUN git clone --depth 1 -b "${COSIGN_VERSION}" https://github.com/sigstore/cosign /tmp/cosign-src && \
     cd /tmp/cosign-src && \
-    go get golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2 golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6 && \
+    go get golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6 && \
     go mod tidy && \
     CGO_ENABLED=0 go build -o /usr/local/bin/cosign ./cmd/cosign && \
     rm -rf /tmp/cosign-src
