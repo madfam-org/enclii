@@ -30,7 +30,7 @@ func TestObserveCommand_Subcommands(t *testing.T) {
 	for _, sub := range cmd.Commands() {
 		names = append(names, sub.Name())
 	}
-	for _, want := range []string{"metrics", "history", "health", "errors", "alerts"} {
+	for _, want := range []string{"resources", "metrics", "history", "health", "errors", "alerts"} {
 		assert.Contains(t, names, want)
 	}
 }
@@ -120,4 +120,29 @@ func TestRenderMetricsHistory_EmptyShowsNote(t *testing.T) {
 	require.NoError(t, renderMetricsHistory(&out, &metricsHistoryResponse{Note: "No history is kept by this replica."}))
 	assert.Contains(t, out.String(), "Note: No history is kept by this replica.")
 	assert.Contains(t, out.String(), "No history points returned")
+}
+
+func TestObserveMetricsRefusesSubstitutedReplicaOrMissingFields(t *testing.T) {
+	const complete = `{"service_id":"svc","captured_at":"2026-12-01T00:00:00Z","cpu":0,"memory":0,"rps":0,"latency_p50":0,"latency_p95":0,"latency_p99":0}`
+	for _, body := range []string{
+		`{"timestamp":"2026-12-01T00:00:00Z","scope":"replica","http":{"requests_per_second":1}}`,
+		`{"service_id":"svc","captured_at":"2026-12-01T00:00:00Z"}`, complete,
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+		command := newObserveMetricsCommand(&config.Config{APIEndpoint: server.URL})
+		command.SetArgs([]string{"--service", "svc"})
+		command.SilenceErrors = true
+		command.SilenceUsage = true
+		var out bytes.Buffer
+		command.SetOut(&out)
+		err := command.Execute()
+		server.Close()
+		if body == complete {
+			require.NoError(t, err)
+			require.Contains(t, out.String(), "0.00%")
+		} else {
+			require.ErrorContains(t, err, "observe resources")
+			require.Empty(t, out.String())
+		}
+	}
 }

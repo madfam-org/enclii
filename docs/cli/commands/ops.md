@@ -20,10 +20,26 @@ reports/exceptions, and ARC runner-scale-set inventory. If an
 adapter is missing, the API returns `adapter_unconfigured` instead of
 encouraging direct `kubectl`.
 
+## Worker capacity
+
+`enclii ops capacity` uses the [read-only topology adapter](../../runbooks/DISPATCH_TOPOLOGY.md) with the current platform operator session. One request models one workload. The command never schedules pods or changes reservations.
+
+```bash
+enclii ops capacity
+enclii ops capacity --cpu-m 100 --memory-mib 256 --reserve-percent 25 --surge 1 --json
+```
+
+The second example shows the defaults. Choose a reserve from 0 to 100 percent and a nonnegative number of additional identical pods for one rollout. For each ready, untainted worker without reported pressure, the model applies the reserve to allocatable CPU, memory and pod slots. It subtracts running requests, rounds the fit down for each resource and takes the smallest count. It adds the worker counts and subtracts the surge once, with a floor of zero. Negative balances remain visible. Control-plane and build capacity stay outside the total.
+
+The JSON includes the observation time, assumptions, node exclusions, byte counts, millicores and cluster-wide pending count. Treat node names and outputs as private. A missing counter or inconsistent running count fails the read. A zero ceiling is a valid result.
+
+Check the timestamp and any pending pods before making decisions. The estimate excludes init containers, overhead, placement rules, cordons, storage, usage peaks and failure recovery. Pending demand has no request breakdown in this adapter. Use the result to shortlist experiments, then check [service samples](observe.md#resources), peak history, storage margins and failure-domain capacity. Do not add the results of alternative scenarios.
+
 ## Commands
 
 | Command | Purpose |
 |---------|---------|
+| `enclii ops capacity` | Model incremental worker fit using requests and a rollout reserve |
 | `enclii ops capabilities` | List server-supported operator capabilities |
 | `enclii ops apps status|sync|sync-sweep|diff|retire|rollback` | Argo app inspection and remediation |
 | `enclii ops apps tracking` | Declare Argo CD's annotation tracking default once in `argocd-cm` ([below](#argo-tracking-declaration)) |

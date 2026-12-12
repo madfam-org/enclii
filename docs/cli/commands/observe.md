@@ -12,15 +12,25 @@ enclii observe <subcommand> [flags]
 
 ## Description
 
-The `observe` command reads service-level observability signals exposed under `/v1/observability/*`. Data sources include the platform metrics pipeline (Prometheus), the health reconciler, and Sentry for the admin-gated error subset. The `/observability` page in the consumer web UI consumes the same endpoints.
+Use `resources` for current service CPU and memory. The legacy observability endpoints include process-level signals. Check their scope before attributing any sample to a workload.
 
 Most subcommands require `--service <id>` to scope the query. All subcommands are read-only and accept `--json`.
 
 ## Subcommands
 
+### `resources`
+
+```bash
+enclii observe resources --service <service-uuid> --json
+```
+
+Reads `GET /v1/services/:id/metrics` once. The server checks service access and sums the latest matching pod samples in its resolved namespace. CPU is in millicores. The API field `memory_usage_mb` uses MiB. The sample has no collection timestamp or per-container completeness guarantee.
+
+If no pod matches, `measured` is false and both readings are null. Check the app selector, namespace and metrics coverage. An unavailable collector also yields a null pod count. A measured zero with positive sample count stays numeric. A gap in coverage cannot justify reducing a request. Use [worker capacity](ops.md#worker-capacity) to model placement separately.
+
 ### `metrics`
 
-Show a current metrics snapshot for a service: cpu, memory, requests-per-second, latency p50/p95/p99.
+Legacy service snapshot. A server returning only replica metrics, a different service ID, a missing timestamp or incomplete numbers now produces an error. Scripts relying on a successful zero-filled response should migrate to `resources` and check `measured` before calculating ratios.
 
 ```bash
 enclii observe metrics --service <id> [flags]
@@ -33,7 +43,7 @@ enclii observe metrics --service <id> [flags]
 
 ### `history`
 
-Show time-series metrics history for a service over a window.
+Shows traffic and process history from the responding Switchyard replica. The CLI still requires a service argument for compatibility. The handler ignores that filter. Check `scope`, `retained_since` and `note` before using the results. Even a seven-day request can return only the last day or less.
 
 ```bash
 enclii observe history --service <id> [--window <window>] [flags]
@@ -42,7 +52,7 @@ enclii observe history --service <id> [--window <window>] [flags]
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--service` | string | | Service ID (required) |
-| `--window` | string | `1h` | Time window: `1h`\|`24h`\|`7d` |
+| `--window` | string | `1h` | Time window: `1h`\|`6h`\|`24h`\|`7d` |
 | `--json` | bool | `false` | Emit machine-readable JSON |
 
 ### `health`
