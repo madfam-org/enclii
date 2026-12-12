@@ -117,10 +117,12 @@ enclii admin clusters deregister <id> [--force]
 ### `admin drift list` / `get` / `resolve`
 
 ```bash
-enclii admin drift list [--status <s>] [--json]
+enclii admin drift list [--status open|resolved] [--json]
 enclii admin drift get <id>
 enclii admin drift resolve <id> --reason <text> --force
 ```
+
+The list maps `open` to `resolved=false` and `resolved` to `resolved=true`. It verifies resolution status locally and displays the resource type and name together. Omit the filter for all events. An unfiltered row without status evidence is unknown. A filtered read fails if the answer cannot be established. The list omits raw drift details.
 
 `resolve` requires a free-text `--reason` for the audit trail.
 
