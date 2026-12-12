@@ -65,10 +65,10 @@ images:
 - digest: sha256:3e9e1bae3c29bbd5a1b37bf04a0cfd381b9bd7f39c0ba2ae992c677faddbb11e
   name: landing-page
   newName: ghcr.io/madfam-org/enclii/landing-page
-- digest: sha256:25ea1e39f0f8dec2feac60d1e576aaa42b79f95caafaddc319872f82711381a6
+- digest: sha256:284569d1adac854886d599b48a02c68f5ee8f87d96b108889db5d83184698935
   name: roundhouse
   newName: ghcr.io/madfam-org/enclii/roundhouse
-- digest: sha256:8f1de30bc16d7ce93c9f3d6e624d227464eff1e439740ce89d6ed7c23e54ea66
+- digest: sha256:9acd4dbe10ff94138851287e46c2c13ff332cd76e29bea55f742f4992600ecd4
   name: roundhouse-worker
   newName: ghcr.io/madfam-org/enclii/roundhouse-worker
 - digest: sha256:425b2c56f0d113069c1f2d4a51d23958bebc99487cb379b4ea0333f167265091
@@ -77,10 +77,10 @@ images:
 - digest: sha256:771f7a789d3ff6a3d3db0f9a5ad803e15799a82f65156dbc36a869c70764a3b4
   name: switchyard-ui
   newName: ghcr.io/madfam-org/enclii/switchyard-ui
-- digest: sha256:3e89fc941dbcdda3891d92dd5b437be14470a028b702ff25f524050ac7323c64
+- digest: sha256:1be03f557783fb02469ef1dd7f838a49dfc679afb173ace8ef60f1532a91a929
   name: waybill
   newName: ghcr.io/madfam-org/enclii/waybill
-- digest: sha256:3b4ce3d7f5aa1db2fbca284a71c6912986ed7d18dd0fdef482d3c9758727994b
+- digest: sha256:5c78e1a3d7af89dd2ff6fbe6cd3125713437828d2eeb2954f78ef3b73e51dfa9
   name: waybill-aggregator
   newName: ghcr.io/madfam-org/enclii/waybill-aggregator
 # Note: commonLabels removed - it adds to selectors which are immutable.
