@@ -386,11 +386,11 @@ targets:
   #     WAYBILL_API_KEY. Keep the projection out of production until custody is approved.
   #   monitoring/weighbridge-waybill-key → WEIGHBRIDGE_WAYBILL_API_KEY.
   #     That projection uses the same property after the caller rollout.
-  # Same Vault path as the other enclii targets (the write is a merge), so
+  # Same Vault path as the other enclii targets (conditional initialization), so
   # the writer policy needs no new path (scripts/check-intake-policy-parity.sh).
   enclii/waybill-internal-api-key:
     label: Waybill service key
-    description: Key every caller presents to Waybill on /internal and /api/v1 (switchyard-api, the Roundhouse worker, Weighbridge). Mint server-side with --generate waybill_internal_api_key (32 bytes crypto/rand, never returned). Poll the redacted intake receipt before any retry. A second successful generation changes the value and requires a separate rotation rollout.
+    description: Key every caller presents to Waybill on /internal and /api/v1 (switchyard-api, the Roundhouse worker, Weighbridge). Mint server-side with --generate waybill_internal_api_key (32 bytes crypto/rand, never returned). Initialization only. Verify the dedicated projection and the redacted intake receipt. An existing property requires separate rotation review.
     vault_path: secret/enclii
     namespace: enclii
     external_secret: waybill-internal-api-key # pragma: allowlist secret -- Kubernetes ExternalSecret object name

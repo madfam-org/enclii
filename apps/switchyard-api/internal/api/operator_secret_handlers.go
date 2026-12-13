@@ -377,11 +377,17 @@ func (h *Handler) patchExternalSecretOpsAnnotations(ctx context.Context, namespa
 	if idempotencyKey != "" {
 		annotations["enclii.dev/last-ops-idempotency-key"] = idempotencyKey
 	}
-	patch := map[string]any{
-		"metadata": map[string]any{
-			"annotations": annotations,
-		},
+	return h.patchExternalSecretAnnotationsAtVersion(ctx, namespace, name, annotations, "")
+}
+
+// A version precondition prevents a refresh on an object replaced since the
+// caller checked its binding. Unversioned operations retain their behavior.
+func (h *Handler) patchExternalSecretAnnotationsAtVersion(ctx context.Context, namespace, name string, annotations map[string]string, version string) (string, error) {
+	metadata := map[string]any{"annotations": annotations}
+	if version != "" {
+		metadata["resourceVersion"] = version
 	}
+	patch := map[string]any{"metadata": metadata}
 	patchBytes, err := json.Marshal(patch)
 	if err != nil {
 		return "", fmt.Errorf("build ExternalSecret patch: %w", err)

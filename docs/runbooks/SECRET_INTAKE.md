@@ -1573,9 +1573,25 @@ successful reconcile can update the shared target Secret. Verify whether the
 projection now exists and review its redacted status before authorizing any
 generation. An authorized Enclii platform administrator with platform
 operator authority submits the first key once the owner approves that step.
-Keep the redacted intake receipt and poll its status on uncertainty. Another
-successful generation replaces the key and requires a separately approved
-rotation.
+Confirm that every Switchyard replica is running the initialization-only
+release and that intake target discovery returns `initialization_only: true`
+for this target. Use the matching CLI. Keep the redacted intake receipt and
+poll its status on uncertainty. An expired receipt does not authorize a retry.
+
+The CLI sends only the target, reason and `waybill_initialize: true` to the
+existing intake endpoint. An older replica rejects this request because both
+generic inputs are absent. An upgraded replica rejects supplied values and
+generic generation for this target. The decision to authorize first use
+remains with the owner. The server checks the dedicated ExternalSecret binding
+before attempting one conditional Vault initialization. A missing or changed
+projection blocks the preflight. An existing property or concurrent change
+returns a conflict. An uncertain outcome requires a custody review. Rotation
+is outside this operation.
+
+The receipt reports `initialized` for a successful Vault write. A true
+`external_secret_refreshed` indicates that the version-checked refresh request
+was accepted. A false result requires an independent status check. Neither
+result proves delivery. Never resubmit to request a refresh.
 
 ```bash
 enclii secrets intake submit enclii/waybill-internal-api-key \
