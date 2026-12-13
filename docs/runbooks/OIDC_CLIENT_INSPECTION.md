@@ -65,3 +65,25 @@ For withdrawal, disable the SIM app flag first. `sim-sso --disable` only plans
 removal of `madfam:silent_auth`; review its fresh fingerprint before using the
 same explicit apply/reason controls. All other scopes and identity fields stay
 unchanged. Merely invoking either default plan performs only GET requests.
+
+## jwt-bearer clients: plan and guarded apply
+
+`enclii --profile admin secrets provision oidc jwt-bearer` follows the same
+shape for the one registry kind that holds no secret
+([CLI reference](../cli/commands/secrets.md#jwt-bearer-a-client-with-no-secret)).
+Its default run performs only GET requests and prints `plan_sha256`, which pins
+the declaration, the `--organization-id`, the requested public key ids and what
+Janua holds for the client and its key binding. `--apply` needs
+`--expect-plan-sha256 <reviewed-plan-hash>` and a bounded `--reason`; it
+re-reads Janua, verifies that fingerprint, makes at most one create and one key
+update, and re-reads both. An existing client that differs from the declaration
+is refused, never patched.
+
+The same limit applies: Janua has no atomic If-Match, so the fingerprint is a
+fresh-read precondition, not a server-side compare-and-swap. Do not edit the
+client elsewhere during the run. A denied or uncertain outcome is HELD with no
+retry or rollback; read a fresh plan before deciding the next step.
+
+`provision oidc inspect --platform <id>` also reads a jwt-bearer client's public
+metadata. It does not show the key binding; the jwt-bearer plan does
+(`principal_sub`, `key_ids_before`).
