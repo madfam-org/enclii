@@ -194,6 +194,7 @@ func newOpsStorageCommand(cfg *config.Config) *cobra.Command {
 	cmd := &cobra.Command{Use: "storage", Short: "PVC, PV, Longhorn, and object-storage workflows"}
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "volumes", "List storage volumes and health"))
 	cmd.AddCommand(newOpsStorageReplicaPlacementCommand(cfg))
+	cmd.AddCommand(newOpsStorageLocalDrillCommand())
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "pvc", "Inspect PVC/PV binding and attach state"))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "longhorn", "Inspect Longhorn volume health and scheduling"))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "backup-target", "Read Longhorn's backup settings (poll interval), the backup volumes in the off-site store and the recurring jobs"))

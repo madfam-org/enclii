@@ -116,6 +116,7 @@ func newOpsCapacityCommand(cfg *config.Config) *cobra.Command {
 	f.Int64Var(&scenario.Surge, "surge", 1, "Additional identical pods to allow for one rollout across the pool")
 	f.BoolVar(&strict, "require-effective", false, "Reject older servers without effective requests and cordon state")
 	f.BoolVar(&asJSON, "json", false, "Emit a machine-readable capacity report")
+	c.AddCommand(newCapacityDashboardCommand(cfg))
 	return c
 }
 

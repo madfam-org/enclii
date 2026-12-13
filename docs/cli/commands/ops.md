@@ -39,6 +39,23 @@ The `worker_loss` array models losing each eligible worker in turn. Retain all e
 
 Check the observation time and pending demand. Compare [service samples](observe.md#resources), peak history and storage separately before proposing a rollout.
 
+## Offline capacity dashboard
+
+```bash
+enclii ops capacity dashboard --output capacity.html
+```
+
+Open the new private HTML file locally. Node names and aggregated operational data stay in the file.
+Two read-only requests collect topology and volume placement at separately recorded times.
+The export requires effective requests. It refuses existing paths and requests owner-only permissions.
+Change CPU, memory, surge and reserve offline. Select a host to inspect single-host exposure.
+Unassigned requests are excluded from fit and shown separately. Other workers retain all existing
+worker demand, including requests on excluded workers. Raw free bytes cannot establish rebuild capacity.
+Re-run to a new filename to refresh the evidence.
+
+For a bounded synthetic file exercise, see the [local recovery drill](../../runbooks/LOCAL_RECOVERY_DRILL.md).
+Actual backup integrity and production recovery require separate evidence.
+
 ## Replica placement
 
 ```bash
@@ -59,6 +76,8 @@ The attachment node is where a workload mounts a volume. Storage hosts can be di
 
 | Command | Purpose |
 |---------|---------|
+| `enclii ops capacity dashboard` | Write a private interactive worker and storage snapshot |
+| `enclii ops storage local-drill` | Rehearse a synthetic file restore locally |
 | `enclii ops capacity` | Model incremental worker fit using requests and a rollout reserve |
 | `enclii ops capabilities` | List server-supported operator capabilities |
 | `enclii ops apps status|sync|sync-sweep|diff|retire|rollback` | Argo app inspection and remediation |

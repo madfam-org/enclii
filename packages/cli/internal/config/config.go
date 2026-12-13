@@ -93,6 +93,16 @@ type Config struct {
 }
 
 func Load() (*Config, error) {
+	cfg, err := LoadSettings()
+	if err != nil {
+		return nil, err
+	}
+	cfg.ReloadCredentials()
+	return cfg, nil
+}
+
+// LoadSettings reads CLI settings without opening or refreshing stored credentials.
+func LoadSettings() (*Config, error) {
 	viper.AutomaticEnv()
 	viper.SetEnvPrefix("ENCLII")
 	viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
@@ -140,8 +150,6 @@ func Load() (*Config, error) {
 		ProjectDir:       viper.GetString("project-dir"),
 		ConfigFile:       viper.GetString("config-file"),
 	}
-
-	config.ReloadCredentials()
 
 	return config, nil
 }
