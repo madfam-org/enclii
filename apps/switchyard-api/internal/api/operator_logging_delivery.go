@@ -20,6 +20,7 @@ import (
 const (
 	fluentBitNamespace = "logging"
 	fluentBitTarget    = `{job="fluent-bit",namespace="logging"}`
+	fluentBitStorage   = `{job="fluent-bit-storage",namespace="logging"}`
 	fluentBitLoki      = `{job="fluent-bit",namespace="logging",name=~"loki[.][0-9]+"}`
 	maxDeliveryBody    = 128 * 1024
 )
@@ -32,7 +33,8 @@ var loggingDeliverySignals = []struct{ name, expression string }{
 	{"errorsTotal", "fluentbit_output_errors_total" + fluentBitLoki},
 	{"retriesTotal", "fluentbit_output_retries_total" + fluentBitLoki},
 	{"retriesFailedTotal", "fluentbit_output_retries_failed_total" + fluentBitLoki},
-	{"filesystemChunks", "fluentbit_storage_fs_chunks" + fluentBitTarget},
+	{"filesystemChunks", "fluentbit_storage_fs_chunks" + fluentBitStorage},
+	{"filesystemScrapedAtUnix", "timestamp(fluentbit_storage_fs_chunks" + fluentBitStorage + ")"},
 }
 
 var loggingDeliveryHTTP = &http.Client{
@@ -132,8 +134,9 @@ func queryLoggingDelivery(ctx context.Context, baseURL string, now time.Time) (l
 			return loggingDeliverySnapshot{}, errors.New("Prometheus returned an invalid logging delivery value")
 		}
 		value, err := strconv.ParseFloat(raw, 64)
+		timestamp := signal == "scrapedAtUnix" || signal == "filesystemScrapedAtUnix"
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 ||
-			(signal != "scrapedAtUnix" && value != math.Trunc(value)) || (signal == "scrapeUp" && value > 1) {
+			(!timestamp && value != math.Trunc(value)) || (signal == "scrapeUp" && value > 1) {
 			return loggingDeliverySnapshot{}, errors.New("Prometheus returned an invalid logging delivery value")
 		}
 		if observations[pod] == nil {

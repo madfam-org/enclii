@@ -28,9 +28,10 @@ Cloudflare DNS apply for zones Enclii controls, tunnel route inventory, Porkbun
 domain inventory, Porkbun DNS reads, Porkbun DNS create fallback, Porkbun
 renewal reads, Porkbun credential/ping checks, Porkbun auto-renew apply, and
 Porkbun nameserver apply (against MADFAM's registrar account or, with
-`--tenant`/`--project`, a client's own). Hetzner, Cloudflare Access, and R2
-remain contract surfaces until their adapters are wired; missing coverage
-returns `adapter_unconfigured`.
+`--tenant`/`--project`, a client's own), and R2 usage reads (operations by
+call type, hourly shape, storage; see [Cloudflare R2 usage](#cloudflare-r2-usage)).
+Hetzner and Cloudflare Access remain contract surfaces until their adapters
+are wired; missing coverage returns `adapter_unconfigured`.
 
 ## Commands
 
@@ -38,7 +39,7 @@ returns `adapter_unconfigured`.
 |---------|---------|
 | `enclii providers capabilities` | List server-supported provider capabilities |
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
-| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, tunnels, Access, R2, custom hostnames |
+| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
 | `enclii providers hetzner nodes|lb|vswitch|storage|firewall` | Robot/Cloud nodes, DR LB, vSwitch, storage boxes, firewall |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
@@ -55,6 +56,8 @@ enclii providers cloudflare zone-settings-apply kalya.app --apply --reason "appl
 enclii providers cloudflare dns cotiza.studio
 enclii providers cloudflare dns-apply app.example.com --project example --service web --apply --reason "point app host at Enclii tunnel"
 enclii providers cloudflare tunnels --json
+enclii providers cloudflare r2 my-bucket --json
+enclii providers cloudflare r2 my-bucket --days 30 --prefixes backupstore/,pgbackrest/ --json
 enclii providers cloudflare tunnels-apply --project example
 enclii providers cloudflare tunnels-apply app.example.com --project example
 enclii providers porkbun dns-apply crm.phynd.app --domain phynd.app --type CNAME --content c9fac286-497b-4aac-9288-f784a1ea561c.cfargotunnel.com --apply --reason "restore PhyndCRM app host through Enclii"
@@ -292,6 +295,123 @@ curl -sSI http://example.com/ | head -1   # expect: HTTP/1.1 301 Moved Permanent
 `zone_absent` in the dry-run means the zone was never created — run
 `zone-add-apply` first. A setting reported `not-editable` is a zone-plan
 limitation, not a failure.
+
+## Cloudflare redirects
+
+`redirects` lists what a zone already redirects: its Redirect Rules, in order,
+and any Page Rule with a Forwarding URL action. The target is any hostname in
+the zone.
+
+```bash
+enclii providers cloudflare redirects example.com --json
+```
+
+`redirect-apply` creates or replaces the Redirect Rule for one host. It is a dry
+run until `--apply --reason` is given, and the apply executes the plan the dry
+run printed. It needs the platform operator rank, for the dry run too; the
+`redirects` read keeps the admin role guard of its neighbours.
+
+```bash
+enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com
+enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com --apply --reason "host moved to new.example.com"
+curl -sSI "https://old.example.com/some/path?x=1" | grep -i '^HTTP/\|^location'
+```
+
+`--include-subdomains` extends the match to every name under the host, which is
+the form an alias domain needs. `--status` is `301` (default) or `302`.
+`--preserve-path` and `--preserve-query` default to on. `--allow-pending-zone`
+stores the rule in a zone that is not delegated yet. `--replace` overwrites the
+rule this operation wrote for the host. `--allow-live-records` permits a rule
+that captures DNS records which are not placeholders.
+
+The plan names what the rule would capture: the hostnames Enclii services
+declare under its match (`declaredHostnames`) and the zone's A, AAAA and CNAME
+records it matches (`capturedRecords`, each marked `placeholder` or not). A
+placeholder is an A or AAAA record in a documentation range (`192.0.2.0/24`,
+`198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`) or the discard prefix
+`100::/64`. The destination must be `https`, name a hostname (no port, no IP
+address), and sit in a zone the provider credential can see.
+
+| Status | Meaning |
+|---|---|
+| `noop` | the same redirect already exists; `served_by` says whether a Redirect Rule or a Page Rule answers |
+| `ready_to_apply` | the plan is a `create` (appended at the listed `position`) or, with `--replace`, an `update` in place |
+| `409 declared_service_hostname` | the host, a declared wildcard over it, or with `--include-subdomains` a name under it, is a hostname an Enclii service declares; no flag overrides this |
+| `409 live_records_captured` | the rule would capture an A, AAAA or CNAME record that is not a placeholder; `--allow-live-records` permits it |
+| `409 destination_not_allowed` | the destination is not `https`, carries a port, is an IP address, or is in no zone the credential can see |
+| `409 replace_required` | a different Redirect Rule in one of the two forms this operation writes already answers for the host; `--replace` overwrites it |
+| `409 rule_not_managed_by_enclii` | one other rule names the host but is not in a form this operation writes (several hosts, a path condition, a hand-written subdomain match); `--replace` does not apply, change it by hand |
+| `409 ambiguous_existing_rules` | several rules name the host; reduce them to one by hand |
+| `409 shadowed_by_existing_rule` | an earlier rule for a parent domain's subdomains already matches the host, so an appended rule would never answer |
+| `409 blocked_by_page_rule` | a Page Rule forwards the host somewhere else, or carries the query string when `--preserve-query=false` was asked, and a Redirect Rule would take it over |
+| `409 redirect_ruleset_exists` | the zone was read as having no Redirect Rules, the provider refused to create the ruleset, and a second read shows one exists now; nothing was written, read again. A refusal for any other reason (the zone still has no ruleset) is `provider_apply_failed` with the provider's message |
+| `400 invalid_request` | an argument was refused: not a hostname, a destination with a query string, a redirect that would loop |
+| `424 blocked_by_dns_authority` | the zone is not active or not visible to the token |
+| `424` / `502 provider_read_failed` | the zone's rules, Page Rules or DNS records, or the destination's zone, could not be read, so nothing was planned |
+| `503 declared_hostnames_unreadable` | the hostnames Enclii services declare could not be read, so nothing was planned |
+
+The operation writes Redirect Rules only; Page Rules are read and never changed.
+A zone's first Redirect Rule is written by creating the zone's redirect ruleset,
+which the provider refuses when one exists; the list is never replaced. The host
+must keep a proxied DNS record, since a rule only answers a request that reaches
+the edge. Procedure and preconditions:
+[Domain and email DNS onboarding](/runbooks/DOMAIN_AND_EMAIL_DNS_ONBOARDING).
+
+## Cloudflare R2 usage
+
+`enclii providers cloudflare r2 [bucket]` reads R2 usage from Cloudflare's
+GraphQL Analytics API, for one bucket or (with no argument) the whole account.
+Read-only. Platform rank: it answers for the platform's whole Cloudflare
+account, any bucket.
+
+```bash
+enclii providers cloudflare r2 my-bucket --json
+enclii providers cloudflare r2 my-bucket --days 30 --json
+enclii providers cloudflare r2 my-bucket --since 2026-11-28T00:00:00Z --until 2026-12-05T00:00:00Z --json
+```
+
+| Section of `data.usage` | What it holds |
+|-------------------------|---------------|
+| `totals` | Requests in the period; Class A split into `class_a_list` and `class_a_write`; Class B, free and `unknown_class`; `list_share_of_class_a`; Class A scaled to thirty days (an extrapolation) |
+| `by_action` | Every call type (`ListObjects`, `PutObject`, `HeadObject`, …) with its billing class, kind and outcome |
+| `by_status_code` | Response status codes per call type (where the 404s are) |
+| `hourly` | One row per UTC hour (Class A, its listings and writes, Class B, 404s), the distribution of hourly Class A, and the average per hour of the day |
+| `by_storage_class` | Tried, and reported as unavailable with Cloudflare's own answer when the dataset has no such field |
+| `by_prefix` | Only with `--prefixes`: operations whose object name starts with each literal prefix |
+| `storage` | The bucket's latest object count, pending multipart uploads and stored bytes |
+
+What Cloudflare offers, as its documentation stood on 2026-12-05
+([R2 metrics and analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/),
+[R2 pricing](https://developers.cloudflare.com/r2/pricing/)):
+
+- The operations dataset documents the call type, the outcome, the response
+  status code, the bucket, the object name and the time. Classes follow the
+  pricing page; a call type it does not list is counted as `unknown_class`.
+- **No breakdown by key prefix is offered.** There is no prefix dimension.
+  `--prefixes` filters on the object name instead, and a listing may carry no
+  object name, so `class_a_not_under_any_prefix` is reported next to the rows.
+- **No storage-class and no hourly dimension are documented.** The read asks
+  for both. If the hourly one is refused it reads each hour with its own time
+  filter (`hourly.method` says which), for periods of up to 7 days; if the
+  storage-class one is refused the section says so. A rate limit or a server
+  fault is reported as such and is never retried that way.
+- Cloudflare answers at most 31 days per read.
+- The sections after `by_action` are read at once, within 24 seconds in all. A
+  section that does not answer in time says so in its `detail`; the others are
+  returned.
+- Counts include failed requests. Cloudflare bills some failures and not
+  others, so an invoice can be lower than `class_a`.
+
+| Flag | Description |
+|------|-------------|
+| `--days` | Days to read, ending at the last whole UTC hour (default 7, at most 31) |
+| `--since`, `--until` | The period as RFC 3339 instants, instead of `--days` |
+| `--prefixes` | Literal key prefixes, comma-separated, at most 12; `%`, `_` and `\` are refused, and so are prefixes that overlap (they would count the same operations twice) |
+
+The read authenticates with a read-only token that Switchyard mints and keeps
+in Vault itself, never with the token it provisions with. Until that token
+exists the answer is `adapter_unconfigured`; provision it once with
+[`enclii ops secrets provision-cloudflare-analytics`](ops.md#ops-secrets-provision-cloudflare-analytics).
 
 ## Cloudflare credential readiness
 

@@ -30,6 +30,38 @@ When closing a gap, remove the row and link the PR that added the adapter.
 
 ## Progress log
 
+### 2026-12-05 — R2 usage and the Longhorn backup store are readable through Enclii
+
+Three gaps, found while asking why the object-storage bill kept growing, closed
+in one change:
+
+- `enclii providers cloudflare r2` answered `adapter_unconfigured`: the read
+  adapter had no credential and no implementation. It now reads R2 usage for a
+  bucket or the account from Cloudflare's GraphQL Analytics API: operations by
+  call type and billing class, the hourly shape, status codes, storage
+  (`apps/switchyard-api/internal/r2analytics`). Cloudflare's dataset offers no
+  breakdown by key prefix; the read says so.
+- No intake target or mint existed for a read-only Cloudflare analytics
+  credential. `enclii ops secrets provision-cloudflare-analytics` mints one
+  server-side (only `Account Analytics Read`), proves it can read, and merges
+  it into Vault under the new intake target `enclii/cloudflare-analytics-read`;
+  plan-hash guarded, audited, never returned. Same pattern as
+  `ops addons backup-credential`.
+- Nothing read Longhorn's backup settings or the backup volumes in the store
+  (`ops storage longhorn` returns volumes; `settings-apply` covers CPU settings
+  only). `enclii ops storage backup-target` reads the settings with the poll
+  interval, the BackupTarget, every backup volume with its backup count and
+  stored blocks, and the recurring jobs, read-only. RBAC: `get`, `list`,
+  `watch` on `backuptargets`, `backupvolumes`, `backups` and `recurringjobs`
+  of `longhorn.io`, and no write verb.
+
+Still open: deleting a backup volume's off-site backups, or a detached volume's
+backups, has no Enclii operation. It deletes off-site data, so it stays a
+decision of the owner before it becomes an adapter.
+
+Procedure: [`cli/commands/providers.md`](cli/commands/providers.md#cloudflare-r2-usage),
+[`cli/commands/ops.md`](cli/commands/ops.md#ops-storage-backup-target).
+
 ### 2026-11-02 — Full sync clears completed Argo operation state atomically
 
 Boundary checkpoint: platform engineering; public source behavior only. Runtime

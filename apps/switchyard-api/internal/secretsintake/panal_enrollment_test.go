@@ -70,44 +70,135 @@ func TestPanalProducerEnrollment(t *testing.T) {
 	}
 }
 
-func TestDhanamPanalEnrollmentRequiresScopedDistinctRecipientPairs(t *testing.T) {
+const fixturePanalSecret = "jns_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" // pragma: allowlist secret -- synthetic shape-only fixture
+
+func TestDhanamPanalPilotEnrollmentRequiresScopedDistinctRecipients(t *testing.T) {
 	const subject = `{"userId":"local-user","januaSubject":"janua-subject"}`
 	const space = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	pilot := fmt.Sprintf(`{"spaceId":%q,"januaOrganizationId":%q,"recipients":[%s]}`, space, fixturePanalOrg, subject)
-	values := map[string]interface{}{
-		"nauta_payment_alert_pilot":         pilot,
-		"nauta_payment_alert_client_id":     fixturePanalID,
-		"nauta_payment_alert_client_secret": "jns_" + strings.Repeat("x", 64), // pragma: allowlist secret -- synthetic shape-only fixture
-	}
-	require.NoError(t, ValidatePanalEnrollment(dhanamPanalPilot, values))
+	require.NoError(t, ValidatePanalEnrollment(dhanamPanalPilot, map[string]interface{}{"nauta_payment_alert_pilot": pilot}))
 	for _, raw := range []string{
 		strings.Replace(pilot, space, "bad-space", 1),
 		strings.Replace(pilot, subject, subject+`,{"userId":"local-user","januaSubject":"another-subject"}`, 1),
 		strings.Replace(pilot, subject, subject+`,{"userId":"another-user","januaSubject":"janua-subject"}`, 1),
 		strings.Replace(pilot, subject, `{"userId":"local-user","januaSubject":"janua-subject","email":"placeholder"}`, 1),
 		strings.Replace(pilot, subject, `{"userId":"local-user","userId":"another-user","januaSubject":"janua-subject"}`, 1),
+		pilot + `{}`,
 	} {
-		values["nauta_payment_alert_pilot"] = raw
-		require.Error(t, ValidatePanalEnrollment(dhanamPanalPilot, values))
+		require.EqualError(t, ValidatePanalEnrollment(dhanamPanalPilot, map[string]interface{}{"nauta_payment_alert_pilot": raw}), "invalid Dhanam Panal pilot binding")
 	}
-	values["nauta_payment_alert_pilot"] = pilot
-	delete(values, "nauta_payment_alert_client_id")
-	require.Error(t, ValidatePanalEnrollment(dhanamPanalPilot, values))
+	errorText := "invalid Dhanam Panal pilot binding"
+	// The pair belongs to dhanam/nauta-panal-client: a pilot write carrying it,
+	// or carrying only the pair, or an extra key, is refused.
+	require.EqualError(t, ValidatePanalEnrollment(dhanamPanalPilot, map[string]interface{}{
+		"nauta_payment_alert_pilot":         pilot,
+		"nauta_payment_alert_client_id":     fixturePanalID,
+		"nauta_payment_alert_client_secret": fixturePanalSecret,
+	}), errorText)
+	require.EqualError(t, ValidatePanalEnrollment(dhanamPanalPilot, map[string]interface{}{
+		"nauta_payment_alert_client_id":     fixturePanalID,
+		"nauta_payment_alert_client_secret": fixturePanalSecret,
+	}), errorText)
+	require.EqualError(t, ValidatePanalEnrollment(dhanamPanalPilot, map[string]interface{}{
+		"nauta_payment_alert_pilot": pilot,
+		"unexpected_key":            "x",
+	}), errorText)
 }
 
-func TestAvalaPanalEnrollmentRequiresMatchingPilotAndPair(t *testing.T) {
+func TestDhanamPanalClientIntakeRequiresTheCompletePair(t *testing.T) {
+	pilot := fmt.Sprintf(`{"spaceId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","januaOrganizationId":%q,"recipients":[{"userId":"u","januaSubject":"s"}]}`, fixturePanalOrg)
+	assertPanalClientTarget(t, dhanamPanalClient, "nauta_payment_alert_client_id", "nauta_payment_alert_client_secret",
+		"nauta_payment_alert_pilot", pilot, "Dhanam Panal credentials require one complete Janua client pair")
+}
+
+func TestAvalaPanalPilotEnrollment(t *testing.T) {
 	pilot := fmt.Sprintf(`{"janua_organization_id":%q,"client_id":%q,"recipients":["janua-subject"]}`, fixturePanalOrg, fixturePanalID)
-	values := map[string]interface{}{
+	require.NoError(t, ValidatePanalEnrollment(avalaPanalPilot, map[string]interface{}{"nauta_panal_pilot": pilot}))
+	errorText := "invalid Avala Panal pilot binding"
+	for _, raw := range []string{
+		strings.Replace(pilot, `"janua-subject"`, `"janua-subject","janua-subject"`, 1),
+		strings.Replace(pilot, `"janua-subject"`, `"*"`, 1),
+		strings.Replace(pilot, `"janua-subject"`, "", 1),
+		strings.Replace(pilot, fixturePanalID, "arbitrary-client", 1),
+		strings.Replace(pilot, fixturePanalOrg, "00000000-0000-0000-0000-000000000000", 1),
+		strings.Replace(pilot, "{", `{"rfc":"ZZZ010101AA0",`, 1),
+		pilot + `{}`,
+	} {
+		require.EqualError(t, ValidatePanalEnrollment(avalaPanalPilot, map[string]interface{}{"nauta_panal_pilot": raw}), errorText)
+	}
+	// The pair belongs to avala/nauta-panal-client. The pilot/pair client_id
+	// equality is enforced by Avala's publisher at run time, not here.
+	require.EqualError(t, ValidatePanalEnrollment(avalaPanalPilot, map[string]interface{}{
 		"nauta_panal_pilot":         pilot,
 		"nauta_panal_client_id":     fixturePanalID,
-		"nauta_panal_client_secret": "jns_" + strings.Repeat("x", 64), // pragma: allowlist secret -- synthetic shape-only fixture
+		"nauta_panal_client_secret": fixturePanalSecret,
+	}), errorText)
+	require.EqualError(t, ValidatePanalEnrollment(avalaPanalPilot, map[string]interface{}{
+		"nauta_panal_client_id":     fixturePanalID,
+		"nauta_panal_client_secret": fixturePanalSecret,
+	}), errorText)
+	require.EqualError(t, ValidatePanalEnrollment(avalaPanalPilot, map[string]interface{}{
+		"nauta_panal_pilot": pilot,
+		"unexpected_key":    "x",
+	}), errorText)
+}
+
+func TestAvalaPanalClientIntakeRequiresTheCompletePair(t *testing.T) {
+	pilot := fmt.Sprintf(`{"janua_organization_id":%q,"client_id":%q,"recipients":["janua-subject"]}`, fixturePanalOrg, fixturePanalID)
+	assertPanalClientTarget(t, avalaPanalClient, "nauta_panal_client_id", "nauta_panal_client_secret",
+		"nauta_panal_pilot", pilot, "Avala Panal credentials require one complete Janua client pair")
+}
+
+// assertPanalClientTarget pins a client-pair target: one complete pair is
+// accepted; a half pair, a malformed id or secret, a pilot (alone or with the
+// pair) and an extra key are refused with the target's error.
+func assertPanalClientTarget(t *testing.T, target, idKey, secretKey, pilotKey, pilot, errorText string) {
+	t.Helper()
+	pair := func() map[string]interface{} {
+		return map[string]interface{}{idKey: fixturePanalID, secretKey: fixturePanalSecret}
 	}
-	require.NoError(t, ValidatePanalEnrollment(avalaPanalPilot, values))
-	values["nauta_panal_client_id"] = "jnc_different_fixture"
-	require.Error(t, ValidatePanalEnrollment(avalaPanalPilot, values))
-	values["nauta_panal_client_id"] = fixturePanalID
-	values["nauta_panal_pilot"] = strings.Replace(pilot, `"janua-subject"`, `"janua-subject","janua-subject"`, 1)
-	require.Error(t, ValidatePanalEnrollment(avalaPanalPilot, values))
+	require.NoError(t, ValidatePanalEnrollment(target, pair()))
+	for label, mutate := range map[string]func(map[string]interface{}){
+		"missing id":        func(v map[string]interface{}) { delete(v, idKey) },
+		"missing secret":    func(v map[string]interface{}) { delete(v, secretKey) },
+		"malformed id":      func(v map[string]interface{}) { v[idKey] = "arbitrary-client" },
+		"malformed secret":  func(v map[string]interface{}) { v[secretKey] = "different-issuer" },
+		"short secret":      func(v map[string]interface{}) { v[secretKey] = "jns_" + strings.Repeat("x", 63) },
+		"non-string secret": func(v map[string]interface{}) { v[secretKey] = 42 },
+		"pilot with pair":   func(v map[string]interface{}) { v[pilotKey] = pilot },
+		"pilot instead":     func(v map[string]interface{}) { delete(v, secretKey); v[pilotKey] = pilot },
+		"pilot only":        func(v map[string]interface{}) { delete(v, idKey); delete(v, secretKey); v[pilotKey] = pilot },
+		"extra key":         func(v map[string]interface{}) { v["unexpected_key"] = "x" },
+		"empty submission":  func(v map[string]interface{}) { delete(v, idKey); delete(v, secretKey) },
+	} {
+		t.Run(label, func(t *testing.T) {
+			values := pair()
+			mutate(values)
+			require.EqualError(t, ValidatePanalEnrollment(target, values), errorText)
+		})
+	}
+}
+
+func TestPanalCombinedTargetsAreRetired(t *testing.T) {
+	registry, err := LoadRegistry()
+	require.NoError(t, err)
+	for _, retired := range []string{"avala/nauta-panal", "dhanam/nauta-panal"} {
+		require.NotContains(t, registry, retired)
+		require.NotContains(t, panalEnrollmentTargets, retired)
+		_, err := GetTarget(retired)
+		require.Error(t, err)
+	}
+	// Both halves of each split write the same Vault path through the same
+	// ExternalSecret, with disjoint keys, so the consumers see no change.
+	for _, split := range [][2]string{{avalaPanalPilot, avalaPanalClient}, {dhanamPanalPilot, dhanamPanalClient}} {
+		pilot, client := registry[split[0]], registry[split[1]]
+		require.Equal(t, pilot.VaultPath, client.VaultPath)
+		require.Equal(t, pilot.Namespace, client.Namespace)
+		require.Equal(t, pilot.ExternalSecret, client.ExternalSecret)
+		require.Len(t, pilot.Keys, 1)
+		require.Len(t, client.Keys, 2)
+		require.NotContains(t, client.Keys, pilot.Keys[0])
+	}
 }
 
 func TestKarafielPanalPilotEnrollment(t *testing.T) {
@@ -130,7 +221,7 @@ func TestKarafielPanalPilotEnrollment(t *testing.T) {
 func TestKarafielPanalClientIntakeRequiresTheCompletePair(t *testing.T) {
 	values := map[string]interface{}{
 		"nauta_panal_client_id":     fixturePanalID,
-		"nauta_panal_client_secret": "jns_" + strings.Repeat("x", 64), // pragma: allowlist secret -- synthetic shape-only fixture
+		"nauta_panal_client_secret": fixturePanalSecret,
 	}
 	require.NoError(t, ValidatePanalEnrollment(karafielPanalClient, values))
 	delete(values, "nauta_panal_client_id")

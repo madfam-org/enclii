@@ -20,10 +20,40 @@ reports/exceptions, and ARC runner-scale-set inventory. If an
 adapter is missing, the API returns `adapter_unconfigured` instead of
 encouraging direct `kubectl`.
 
+## Worker capacity
+
+`enclii ops capacity` uses the [read-only topology adapter](../../runbooks/DISPATCH_TOPOLOGY.md) with the current platform operator session. One request models one workload. The command never schedules pods or changes reservations.
+
+```bash
+enclii ops capacity
+enclii ops capacity --cpu-m 100 --memory-mib 256 --reserve-percent 25 --surge 1 --json
+```
+
+The second example shows the defaults. Use `--require-effective` in automation to reject legacy servers. The JSON includes the observation time, assumptions, exclusions, byte counts, millicores and cluster-wide pending count. Treat node names and all output as private.
+
+- With current topology fields, count effective requests on every bound nonterminal pod, including assigned pending pods. Switchyard uses the Kubernetes resource helper to account for init stages, restartable sidecars, pod-level requests, resizing and overhead. Cordoned workers are excluded. Unassigned requests across all roles appear separately because their placement is unknown.
+- With a legacy response, `effective_requests_available` is false and `unassigned_requests` is null. Only regular-container requests of Running pods are available. Cordon state is unknown. Mixed versions within one response, incomplete required counters and inconsistent running counts fail the read.
+- For each eligible worker, apply the reserve to allocatable CPU, memory and slots. Subtract requests and round each resource's fit down. Sum the smallest whole fit per worker and subtract the surge once, with a floor of zero. Negative balances remain visible. Builders, control planes, tainted workers and unhealthy workers contribute no new capacity.
+
+The `worker_loss` array models losing each eligible worker in turn. Retain all existing worker requests, including node-local pods and requests on excluded workers. Compare that demand with the remaining eligible workers, before and after the reserve. A negative value is a shortfall under those assumptions. This stress case ignores proposed new demand, surge and unassigned pods. A nonnegative aggregate can still fail because of placement rules, storage, fragmentation or usage peaks. Never add alternative scenarios together.
+
+Check the observation time and pending demand. Compare [service samples](observe.md#resources), peak history and storage separately before proposing a rollout.
+
+## Replica placement
+
+```bash
+enclii ops storage replica-placement --json
+```
+
+One platform inventory read groups volumes by state, target replica count and distinct hosts. A target of zero means unknown. Each host-loss case counts attached volumes that would lose their last observed running host and detached volumes that would lose their last recorded assignment. Distinct replicas on one host share a failure domain. Stopped replicas are expected on detached volumes. Review missing placement evidence and other states separately.
+
+The attachment node is where a workload mounts a volume. Storage hosts can be different, including hosts dedicated to builds. A running replica alone cannot prove readable data, free disk, rebuild placement or recovery time. Check independent backups and tested restores before maintenance. This command has no write mode.
+
 ## Commands
 
 | Command | Purpose |
 |---------|---------|
+| `enclii ops capacity` | Model incremental worker fit using requests and a rollout reserve |
 | `enclii ops capabilities` | List server-supported operator capabilities |
 | `enclii ops apps status|sync|sync-sweep|diff|retire|rollback` | Argo app inspection and remediation |
 | `enclii ops apps tracking` | Declare Argo CD's annotation tracking default once in `argocd-cm` ([below](#argo-tracking-declaration)) |
@@ -33,10 +63,13 @@ encouraging direct `kubectl`.
 | `enclii ops pods restart` | Audited rollout restart of a Deployment, StatefulSet or DaemonSet, or recreation of one controller-owned pod; in project namespaces, of one CloudNativePG instance pod ([below](#ops-pods-restart)) |
 | `enclii ops jobs list|trigger|suspend` | CronJob inspection, audited triggers and durable service-job holds; independent verified-target Jobs use the [closed API request](../../runbooks/ENCLII_VERIFIED_TARGET_JOBS.md) |
 | `enclii ops storage volumes|pvc|longhorn|repair-plan|settings-apply|prune-detached|storageclass-apply|r2-audit` | PVC/PV/Longhorn inspection, repair planning, CPU settings (O-5), orphan prune (O-4), StorageClass reconcile, R2 credential audit (incomplete, shared, or mismatched buckets) |
+| `enclii ops storage replica-placement` | Count replica hosts and model one host offline |
+| `enclii ops storage backup-target` | Read-only: Longhorn's backup settings (the poll interval among them), the backup volumes held in the off-site store with their backup counts, and the recurring jobs ([below](#ops-storage-backup-target)) |
 | `enclii ops secrets external|vault|refresh|sync|sync-sweep|rotate|vault-backfill` | ExternalSecrets and Vault readiness workflows |
 | `enclii ops addons backup-credential` | Server-side provisioning of the addon backup bucket and its bucket-scoped R2 credential into Vault; no human holds it ([below](#ops-addons-backup-credential)) |
 | `enclii ops addons cpu-request` | Lower one existing managed-Postgres addon's CPU request to the 100m default, keeping its plan CPU as the limit; CNPG restarts the instance ([below](#ops-addons-cpu-request)) |
 | `enclii ops secrets provision-kalya-feed` | Server-side kalya standing-feed credential provisioning ([below](#ops-secrets-provision-kalya-feed)) |
+| `enclii ops secrets provision-cloudflare-analytics` | Server-side mint of the read-only Cloudflare analytics token that `providers cloudflare r2` reads with; no human holds it ([below](#ops-secrets-provision-cloudflare-analytics)) |
 | `enclii ops domains reconcile` | Declared-vs-live hostname reconcile for a service ([below](#ops-domains-reconcile)) |
 | `enclii secrets intake` | Chat-safe operator credential handoff into Vault ([secrets.md](./secrets.md#enclii-secrets-intake)) |
 | `enclii ops policy violations|exceptions|waiver-plan|cosign-enable` | Kyverno policy visibility, waivers, cosign namespace enforce (O-11) |
@@ -52,6 +85,7 @@ enclii ops secrets external example-externalsecret -n example --json
 enclii ops apps retire legacy-app -n argocd --apply --reason "retire reviewed legacy Argo application"
 enclii ops jobs list -n forgesight --json
 enclii ops jobs trigger forgesight-mexico-wave-seed -n forgesight --apply --reason "populate verified market data"
+enclii ops storage backup-target --json
 enclii ops storage settings-apply
 enclii ops storage settings-apply --apply --reason "GA O-5 Longhorn CPU"
 enclii ops storage prune-detached
@@ -79,6 +113,24 @@ enclii secrets vault-backfill enclii-secrets --namespace enclii --vault-path sec
 ./scripts/wave1-ga-ops.sh --apply --backup-drill --reason "GA Wave 1"
 ```
 
+## Telesia web Secret ownership
+
+The authenticated Switchyard API read `GET /v1/ops/secrets/telesia-web-custody`
+requires platform operator authority and access to the existing Telesia
+project. It accepts no query or body and observes the fixed Telesia browser
+session Secret through Kubernetes metadata-only requests.
+
+| `ownership` | Meaning |
+|---|---|
+| `absent` | Kubernetes confirmed the named Secret does not exist. |
+| `unowned` | The named Secret exists with no owner references. |
+| `external_secret_owned` | Its sole controller reference matches the current ExternalSecret. |
+| `other_owner` | Its owner references differ from the expected current controller. |
+
+An unavailable or unverified read returns an error. The response contains
+the ownership class alone. Credential custody, ESO readiness and any
+ownership transition require their separate operator evidence.
+
 ## Ops logging delivery
 
 `enclii ops logging delivery --json` reads a fixed Prometheus query through
@@ -90,9 +142,23 @@ Compare the returned pods with `enclii ops pods diagnose fluent-bit -n logging
 --json`. Require a recent `scrapedAtUnix` value and `scrapeUp: 1` for every
 expected forwarder. Take two readings to check that processed records advance
 and drops or terminal retry failures stay flat. Verify continuity when a pod
-changes or a counter resets. `filesystemChunks` counts buffered chunks present
-on disk when the storage series is scraped. Missing samples, stale samples, and
-an empty result are insufficient evidence to replace a logging pod.
+changes or a counter resets.
+
+`filesystemChunks` counts chunks currently on disk, including chunks also
+in memory. It comes from the separate, restricted Fluent Bit v2 metrics
+scrape. `filesystemScrapedAtUnix` is its own sample timestamp.
+Require a recent storage sample for every expected forwarder before using the
+counts for a rollout decision. An absent sample does not represent a measured
+zero. The pinned image serves this gauge with the existing agent settings.
+The v1 delivery scrape continues feeding the delivery counters and alerts.
+
+Run `python3 scripts/prove-fluent-bit-buffer.py` with a local Docker engine
+and PyYAML to exercise the exact pinned image with disposable log input. The
+fixture verifies an observed filesystem backlog after a synthetic output
+failure and recovery when a replacement process receives the original state.
+Production uses a pod-local `emptyDir`. Replacing a production pod removes
+its buffered chunks and saved offsets, so the fixture is not a production
+continuity receipt.
 
 For a named ExternalSecret, `projectionCounts` shows the live counts of
 `spec.data` and `spec.dataFrom`. Compare them with the rendered manifest when
@@ -169,6 +235,35 @@ source registration, native binding, secret, DNS or authority grant. Private
 actor/reason and upstream response bodies are not printed. See the
 [held preregistration contract](../../runbooks/JANUA_STAGING_PREREGISTRATION_DESIGN.md)
 for immutable replay, custody and remaining dependency gates.
+
+## Held inert Janua staging operation reads
+
+`ops apps staging-inert` reads one inert materialization operation. It requires
+an existing platform-operator login, the fixed `--project janua` and one canonical
+lowercase operation UUID. The original operator of the operation must run it. All
+three verbs send one `GET` with no query and no body, and they never write:
+
+```bash
+enclii ops apps staging-inert status <operation-uuid> --project janua --json
+enclii ops apps staging-inert diagnostic <operation-uuid> --project janua --json
+enclii ops apps staging-inert retirement-preflight <operation-uuid> --project janua --json
+```
+
+- `status` re-verifies a confirmed operation's six held objects. It returns the
+  retained authority with activation held and `runtime_qualified=false`.
+- `diagnostic` shows the journal state (`prepared` or `confirmed`) and one
+  closed observation for each of the six objects.
+- `retirement-preflight` returns read-only retirement evidence in the fixed
+  retirement order, with counts, closed reason codes, `ready` and one
+  `fingerprint_sha256`. It always reports `retirement_authorized=false` and
+  `delete_capability=false`. It expires ten minutes after `observed_at`.
+
+`--json` prints only the fields of the closed response. A server response
+that claims retirement authority or a delete capability, or that breaks the
+fixed order, is refused. `404`, `409` and `503` map to short fixed errors.
+Server and proxy bodies are not printed. See the
+[inert materialization runbook](../../runbooks/JANUA_INERT_MATERIALIZATION.md) and the
+[retirement preflight runbook](../../runbooks/JANUA_STAGING_RETIREMENT.md).
 
 ## Service-job suspension
 
@@ -454,7 +549,16 @@ enclii ops addons backup-credential --rotate              # plan a rotation
   an audit row before any mutation and a result row after.
 - A Cloudflare refusal is `blocked` (HTTP 424) and names the permission the
   switchyard-api token lacks; nothing is written to Vault.
-- A failed Vault write revokes the newly minted token.
+- A failed Vault write revokes the newly minted token, unless Vault turns out
+  to hold it (a write can commit and still report an error): then it is kept
+  and the answer carries a warning.
+- Once it has started, the apply no longer follows the request. A caller that
+  times out or disconnects after the mint does not leave a token that is
+  neither stored nor revoked.
+- Just before the Vault write the apply reads the stored credential again. If
+  another apply of the same plan got there first (switchyard-api runs more
+  than one replica), this one revokes its own token and answers `409`; run the
+  dry run again.
 - Running instances pick up the new credential within one backup sweep
   (about 10 minutes): the sweep replaces each addon namespace's copy and
   annotates the Cluster `enclii.dev/backup-credential-version`, because CNPG
@@ -511,6 +615,25 @@ refused as ambiguous; pass `--project <slug>` (or `scope.project`) to choose.
 junction in the project and can rewrite unrelated backends, a scoped reconcile
 touches exactly the hostname named. A hostname the manifest does not declare
 plans nothing rather than falling back to all of them.
+
+**Which port the tunnel rule targets.** A domain's `port:` wins, then
+`runtime.port`, then the port the live Service publishes. `runtime.port` is the
+container port: when the Service publishes a different port in front of it (a
+repository that ships its own Service, `80 → 5800`), the rule targets the
+Service port that forwards to it. A named `targetPort` (`http`) is resolved
+through the Service's EndpointSlices. A port nothing maps onto is refused with
+the ports the Service does publish.
+
+**After a rule is written, the canary checks it from cloudflared's side.** In
+production switchyard asks cloudflared-probe, which runs in `cloudflare-tunnel`
+under cloudflared's NetworkPolicy identity, whether the backend answers
+(`ENCLII_TUNNEL_CANARY_PROBE_URL`). A tenant that admits only
+`cloudflare-tunnel` therefore keeps its rule. A rule nothing answers is withdrawn
+(or reverted to the previous one), and so is a rule the probe could not check:
+"could not check" is never "fine". Read why on `enclii domains status`:
+`nothing answered at … from cloudflare-tunnel (cloudflared's side)` is the
+backend; `the canary could not check this route from cloudflared's side` is the
+probe ([its README](../../../infra/cloudflared-probe/README.md#on-demand-checks)).
 
 `enclii domains reconcile` is an alias for the same operation.
 
@@ -580,6 +703,79 @@ to replace a live token.
 It also takes the shared contract flags listed under [Required Mutation Flags](#required-mutation-flags).
 
 `enclii secrets provision kalya-feed` is an alias for the same operation.
+
+## `ops secrets provision-cloudflare-analytics`
+
+Mints the read-only Cloudflare analytics token that
+[`enclii providers cloudflare r2`](providers.md#cloudflare-r2-usage) reads R2
+usage with, entirely server-side. Platform rank.
+
+```bash
+enclii ops secrets provision-cloudflare-analytics
+enclii ops secrets provision-cloudflare-analytics --apply --expect-plan <plan_hash> \
+  --idempotency-key <key> --reason "read R2 operations by call type"
+```
+
+The dry run prints the plan (mint, rotate or keep; the Vault path and keys) and
+a `plan_hash`, and writes nothing. The apply, bound to that hash:
+
+1. writes an audit row (it refuses to continue without one);
+2. mints an account-owned Cloudflare token that holds only `Account Analytics
+   Read` on the platform account. It can change nothing at Cloudflare;
+3. proves the new token can read the R2 analytics dataset. A token that cannot
+   is revoked and nothing is stored;
+4. merges the token id and value into the Vault path of the intake target
+   `enclii/cloudflare-analytics-read`. If the write fails the token is revoked;
+5. on `--rotate`, revokes the previous token once the new one is stored.
+
+Once it has started, the apply no longer follows the request: a caller that
+times out or disconnects after the mint does not leave a token that is neither
+stored nor revoked. Just before the Vault write it looks at the stored
+credential again, so when two applies of the same plan run on different
+replicas, the second revokes its own token and answers `409`.
+
+The token is never returned, logged or printed; the token id (its revocation
+handle) is. When Vault already holds the credential the plan is `keep` and an
+apply writes nothing. No ExternalSecret is involved: Switchyard reads the token
+from Vault on each read, so nothing is projected into a namespace and nothing
+restarts.
+
+If Cloudflare refuses the mint, the answer is `blocked` and names what the
+switchyard-api token lacks: `API Tokens Write` and `Account Analytics Read` (a
+token cannot grant a permission it does not itself hold).
+
+| Flag | Description |
+|------|-------------|
+| `--expect-plan` | `plan_hash` of the reviewed dry run; required with `--apply` |
+| `--rotate` | Mint a new token even though Vault holds one (pass it to the dry run and the apply) |
+
+## `ops storage backup-target`
+
+Read-only. Returns what Longhorn does against its off-site backup store:
+
+```bash
+enclii ops storage backup-target --json
+```
+
+| Field | What it holds |
+|-------|---------------|
+| `settings`, `poll_interval` | The backup settings as they are live, `backupstore-poll-interval` among them (seconds; Longhorn's default is 300; 0 disables polling). `backup-target-credential-secret` is the name of a Secret, never its content |
+| `backup_targets` | The `BackupTarget` resource: URL, poll interval, whether it is available, when it last synced |
+| `backup_volumes` | Every backup volume in the store: its number of backups, the data it stores (and the same in 2 MiB blocks), its last backup, and whether its volume is `attached`, `detached` or `absent` from the cluster |
+| `recurring_jobs` | Each job's task, cron, retention and groups, and how many attached volumes it selects today |
+| `estimate` | Listings per poll and per day computed from the above, and, per backup job, the listings one run's retention deletes make. Estimates from Longhorn v1.7.2's source, not readings: compare them with `providers cloudflare r2` |
+
+Why the estimate exists: an object store bills listings, and Longhorn lists in
+two places. Every poll it makes about `6 + L1 + L2 + 3N` listings for `N`
+backup volumes (attached or not) spread over `L1` and `L2` hashed directories.
+And every time `retain` deletes a backup, it lists the volume's whole block
+tree, one listing per directory, so a volume with tens of gigabytes stored
+costs tens of thousands of listings per deletion.
+
+The read lists custom resources in `longhorn-system` and changes nothing, in
+the cluster or in the store. If a resource cannot be read the status is
+`partial` and `data.unreadable` names it. Changing the poll interval is a
+GitOps change to the Longhorn Helm values, not an operation of this command.
 
 ## `ops secrets sync` and `refresh`
 

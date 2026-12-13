@@ -5,7 +5,9 @@ The Helm values under [`../../../helm/arc/`](../../../helm/arc/) are the
 inputs; the `rendered.yaml` files here are what ArgoCD syncs. **Keep both in
 agreement** — the one time they drifted, a `maxRunners` raise lived only in
 the rendered manifest and the next Helm-path deploy would have silently
-halved capacity.
+halved capacity. Since 2026-12 the values write the whole runner pod template
+and differ from the rendered runner manifests only in the image digest pins
+(and the comments); `tests/scripts/test_arc_runner_requests.py` checks it.
 
 ## What is here
 
@@ -87,6 +89,33 @@ refuses requests below the approved floor and limits below the measured
 peaks. Moving either is a capacity decision made with new measurements; see
 the ARC items in the
 [engineering backlog](../../../../ROADMAP.md#engineering-backlog-platform-and-fleet-wide).
+
+## Job container MTU
+
+dockerd gives every bridge an MTU of 1500 unless told otherwise, and the pod
+network carries less. On 2026-12-05 the "Network preflight" step of horai's
+CI, a `container:` job on the blue pool, printed `eth0_mtu=1500` inside the
+job container and `path_mtu=1450` towards github.com; the same day two
+checkouts from a job container hung in `git fetch` and ended in a connection
+reset while non-container jobs on the pool passed. The mismatch is the likely cause, not a
+proven one. Both pools' dind sidecars now start with `--mtu=1400` (the default
+bridge: `docker run`, `docker build`) and
+`--default-network-opt=bridge=com.docker.network.driver.mtu=1400` (every
+network created afterwards, which is what the runner does for `container:` and
+`services:` jobs). 1400 is 50 bytes under the one path measured, so a second
+path a little narrower still fits; the cost is about 3.5% more packets on bulk
+transfers. The pinned `docker:dind` is Engine 29.5.2 and the option exists
+since 24.0.0. Chart 0.14.0 cannot set dind args from values in `dind` mode, so
+the Helm values leave `containerMode` unset and write the whole pod template,
+dind included; `tests/scripts/test_arc_runner_requests.py` keeps the values
+and both `rendered.yaml` files equal in everything but the digest pins, so a
+Helm-path deploy and the green standby get the flags too. Verified on
+2026-12-05 after the rollout: the same preflight step, on a blue runner
+created after the sync, printed `eth0_mtu=1400` and `path_mtu=1400`, and the
+checkout passed. Read it there again after any change to these flags or to
+the pod network. Nothing prints it on the deploy pool, which gets the same
+flags. To roll back, revert the commit; runner pods are ephemeral, so the
+next pods start without the flags.
 
 ## Capacity recovery without cancelling jobs
 

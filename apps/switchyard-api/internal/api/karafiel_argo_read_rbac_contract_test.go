@@ -255,7 +255,7 @@ func namedArgoReadValidate(objects, expected []map[string]any) error {
 }
 func TestKarafielAndArgoReadRBACExactContract(t *testing.T) {
 	config := namedArgoReadDocs(t, "infra/k8s/cross-namespace-rbac/kustomization.yaml")
-	want := map[string]any{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": []string{"rbac.yaml", "janua-staging.yaml"}}
+	want := map[string]any{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": []string{"rbac.yaml", "janua-staging.yaml", "janua-appproject-admission.yaml"}}
 	if len(config) != 1 || namedArgoReadJSON(config[0]) != namedArgoReadJSON(want) {
 		t.Fatal("cross-namespace RBAC render must stay flat with no namespace rewrite")
 	}

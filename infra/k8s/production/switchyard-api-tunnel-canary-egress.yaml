@@ -1,0 +1,35 @@
+# Switchyard API -> cloudflared-probe's on-demand check (cloudflare-tunnel, 8081).
+#
+# After the domain provisioner writes a tunnel rule, its canary asks
+# cloudflared-probe whether the backend answers from cloudflared's namespace
+# (apps/switchyard-api/internal/api/domain_tunnel_canary_vantage.go,
+# infra/cloudflared-probe/reach.py). switchyard-api-egress allows nothing on
+# 8081, so without this object every check would be dropped at the CNI and
+# the canary would withdraw every new rule as "could not check".
+#
+# A separate object, like switchyard-api-logging-delivery-egress: policies are
+# additive. A bare namespaceSelector on one port: k3s's netpol controller
+# renders a combined namespaceSelector+podSelector peer as deny-everything.
+# This widens nothing on the tenant side; no tenant NetworkPolicy changes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: switchyard-api-tunnel-canary-egress
+  labels:
+    app.kubernetes.io/name: switchyard-api
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: enclii
+spec:
+  podSelector:
+    matchLabels:
+      app: switchyard-api
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: cloudflare-tunnel
+    ports:
+    - protocol: TCP
+      port: 8081

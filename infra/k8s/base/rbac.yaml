@@ -150,6 +150,13 @@ rules:
 - apiGroups: ["longhorn.io"]
   resources: ["settings"]
   verbs: ["get", "list", "watch", "patch"]
+# Longhorn backup store, read-only (2026-12-05): `ops storage backup-target`
+# lists the BackupTarget, the backup volumes held in the off-site store, their
+# backups and the recurring jobs, to show what drives the store's listings.
+# No write verb: deleting a BackupVolume or a Backup deletes off-site data.
+- apiGroups: ["longhorn.io"]
+  resources: ["backuptargets", "backupvolumes", "backups", "recurringjobs"]
+  verbs: ["get", "list", "watch"]
 # Policy reports and exceptions: read-only governance diagnostics for Enclii ops
 - apiGroups: ["wgpolicyk8s.io"]
   resources: ["policyreports"]
