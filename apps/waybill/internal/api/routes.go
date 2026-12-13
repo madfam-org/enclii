@@ -160,9 +160,8 @@ func apiKeyAuth(apiKey string, logger *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := c.GetHeader("X-API-Key")
 		if key == "" {
-			key = c.GetHeader("Authorization")
-			if len(key) > 7 && key[:7] == "Bearer " {
-				key = key[7:]
+			if token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer "); ok {
+				key = token
 			}
 		}
 
