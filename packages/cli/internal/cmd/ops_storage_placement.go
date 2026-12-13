@@ -17,7 +17,7 @@ import (
 	"github.com/madfam-org/enclii/packages/cli/internal/config"
 )
 
-const placementBasis = "Longhorn replica records by distinct host. Target 0 means unknown. Each host counts attached volumes with running replicas and detached volumes with assignments. Isolation counts only volumes losing their last such host, excluding incomplete evidence. Running does not establish readable data, rebuild capacity or recovery."
+const placementBasis = "Longhorn replica records by distinct host. Target 0 means unknown. Each host counts attached volumes with running replicas and detached volumes with assignments. Isolation counts only volumes losing their last such host, excluding incomplete evidence. Logical bytes count each exposed volume once per host, including isolated volumes. Raw observed free space on other hosts includes reservations and ignores placement. Neither metric proves recovery or rebuild capacity."
 
 // Ignore consumer attachments and tenant metadata. Replica hosts come from
 // replica.spec.nodeID, independently of which node mounted the volume.
@@ -26,9 +26,11 @@ type placementInput struct {
 	Data   struct {
 		At      time.Time `json:"synced_at"`
 		Summary struct{ Total *int }
+		Disk    *placementDiskInput `json:"disk_observation"`
 		Volumes []struct {
 			Name, State string
-			Target      *int `json:"replica_count_target"`
+			Size        int64 `json:"size_bytes"`
+			Target      *int  `json:"replica_count_target"`
 			Replicas    []struct {
 				Name    string
 				Node    *string
@@ -62,6 +64,9 @@ type placementReport struct {
 	Other           int              `json:"other_states"`
 	Groups          []placementGroup `json:"groups"`
 	Loss            []placementLoss  `json:"host_loss"`
+	Recovery        []hostRecovery   `json:"recovery"`
+	DiskStatus      string           `json:"disk_status"`
+	OldestSample    *time.Time       `json:"oldest_disk_sample_at,omitempty"`
 }
 
 func newOpsStorageReplicaPlacementCommand(cfg *config.Config) *cobra.Command {
@@ -94,6 +99,14 @@ func newOpsStorageReplicaPlacementCommand(cfg *config.Config) *cobra.Command {
 			for _, l := range report.Loss {
 				fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\n", l.Host, l.AttachedHere, l.DetachedHere, l.Attached, l.Detached)
 			}
+			fmt.Fprintln(table, "\nLOST HOST\tATTACHED LOGICAL B\tDETACHED LOGICAL B\tUNKNOWN SIZES\tOBSERVED FREE B ELSEWHERE\tLARGEST DISK FREE B ELSEWHERE")
+			for _, h := range report.Recovery {
+				fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%s\t%s\n", h.Host, h.AttachedBytes, h.DetachedBytes, h.UnknownSizes, displayBytes(h.Free), displayBytes(h.Largest))
+			}
+			fmt.Fprintln(table, "Disk observations:", report.DiskStatus)
+			if report.OldestSample != nil {
+				fmt.Fprintln(table, "Oldest sample:", report.OldestSample.UTC().Format(time.RFC3339))
+			}
 			return table.Flush()
 		},
 	}
@@ -111,6 +124,7 @@ func summarizePlacement(reply placementInput) (placementReport, error) {
 	volumes, replicas := map[string]bool{}, map[string]bool{}
 	groups := map[placementGroup]int{}
 	hosts := map[string]*placementLoss{}
+	exposure := map[string]*hostRecovery{}
 	for _, v := range d.Volumes {
 		if v.Name == "" || volumes[v.Name] || v.State == "" || v.Target == nil || *v.Target < 0 || v.Replicas == nil {
 			return placementReport{}, invalid
@@ -135,6 +149,7 @@ func summarizePlacement(reply placementInput) (placementReport, error) {
 			}
 			if hosts[host] == nil {
 				hosts[host] = &placementLoss{Host: host}
+				exposure[host] = &hostRecovery{Host: host}
 			}
 			assigned[host] = true
 			if *r.Running {
@@ -151,6 +166,9 @@ func summarizePlacement(reply placementInput) (placementReport, error) {
 			}
 			for h := range running {
 				hosts[h].AttachedHere++
+				if !exposure[h].addSize(&exposure[h].AttachedBytes, v.Size) {
+					return placementReport{}, invalid
+				}
 				if !runningUnplaced && len(running) == 1 {
 					hosts[h].Attached++
 				}
@@ -161,6 +179,9 @@ func summarizePlacement(reply placementInput) (placementReport, error) {
 			}
 			for h := range assigned {
 				hosts[h].DetachedHere++
+				if !exposure[h].addSize(&exposure[h].DetachedBytes, v.Size) {
+					return placementReport{}, invalid
+				}
 				if g.Unplaced == 0 && len(assigned) == 1 {
 					hosts[h].Detached++
 				}
@@ -178,7 +199,17 @@ func summarizePlacement(reply placementInput) (placementReport, error) {
 	slices.SortFunc(result.Groups, func(a, b placementGroup) int {
 		return cmp.Or(cmp.Compare(a.State, b.State), cmp.Compare(a.Target, b.Target), cmp.Compare(a.Assigned, b.Assigned), cmp.Compare(a.Running, b.Running), cmp.Compare(a.Unplaced, b.Unplaced))
 	})
+	result.DiskStatus = "unknown"
+	result.Recovery = []hostRecovery{}
+	if d.Disk.valid(d.At, hosts) {
+		result.DiskStatus = "observed"
+		result.OldestSample = &d.Disk.At
+	}
 	for _, h := range slices.Sorted(maps.Keys(hosts)) {
+		if result.DiskStatus == "observed" {
+			exposure[h].observe(d.Disk)
+		}
+		result.Recovery = append(result.Recovery, *exposure[h])
 		result.Loss = append(result.Loss, *hosts[h])
 	}
 	return result, nil

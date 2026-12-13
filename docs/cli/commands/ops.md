@@ -47,6 +47,12 @@ enclii ops storage replica-placement --json
 
 One platform inventory read groups volumes by state, target replica count and distinct hosts. A target of zero means unknown. Each host-loss case counts attached volumes that would lose their last observed running host and detached volumes that would lose their last recorded assignment. Distinct replicas on one host share a failure domain. Stopped replicas are expected on detached volumes. Review missing placement evidence and other states separately.
 
+Each row in `recovery` counts the logical size of each exposed volume once on that host. Attached and detached totals use the same criteria as the host counts, including isolated volumes. `unknown_sizes` counts missing or zero sizes excluded from the sums. Keep these separate from volumes with unknown placement and other states. These totals describe exposure. They cannot predict how many bytes a rebuild will copy.
+
+With the default storage namespace, the API adds one fixed, bounded Prometheus query to the inventory read. `disk_observation` reports capacity, usage, reservation and raw free bytes per observed disk. The CLI sums free bytes on other known replica hosts and reports the largest such disk by free space. Disks outside the observed replica host set are excluded. `disk_status` is `unknown` and the free-space fields are null on older servers, missing host coverage, failed scrapes, stale samples or inconsistent gauges. The inventory remains usable. Check `oldest_disk_sample_at` before using a saved report.
+
+Raw free space includes reservations. It does not account for placement rules, scheduling limits, competing rebuilds or a missing data source. A complete set of gauges for observed disks cannot prove that all disks are represented. Never subtract logical exposure from free bytes to declare a host safe to remove.
+
 The attachment node is where a workload mounts a volume. Storage hosts can be different, including hosts dedicated to builds. A running replica alone cannot prove readable data, free disk, rebuild placement or recovery time. Check independent backups and tested restores before maintenance. This command has no write mode.
 
 ## Commands
@@ -764,6 +770,18 @@ enclii ops storage backup-target --json
 | `backup_volumes` | Every backup volume in the store: its number of backups, the data it stores (and the same in 2 MiB blocks), its last backup, and whether its volume is `attached`, `detached` or `absent` from the cluster |
 | `recurring_jobs` | Each job's task, cron, retention and groups, and how many attached volumes it selects today |
 | `estimate` | Listings per poll and per day computed from the above, and, per backup job, the listings one run's retention deletes make. Estimates from Longhorn v1.7.2's source, not readings: compare them with `providers cloudflare r2` |
+
+For each row in `backup_volumes.rows`, `completed_backups` counts non-deleting
+Longhorn Backup records with `status.state` equal to `Completed`. Zero means
+the list showed no completions. A failed list returns `null` for both completion
+fields. Conflicting volume identities make both fields unknown for the affected
+volumes. An unbound completion makes them unknown for every row.
+
+`last_completed_at` reports the latest `status.backupCreatedAt` in UTC. It is
+`null` when there are no completions or any completion lacks a valid, nonzero
+timestamp at or before the read. The volume's `last_backup_at` stays separate.
+These fields describe records in Longhorn. Verify restore readiness separately
+before changing retention, replica counts or capacity.
 
 Why the estimate exists: an object store bills listings, and Longhorn lists in
 two places. Every poll it makes about `6 + L1 + L2 + 3N` listings for `N`

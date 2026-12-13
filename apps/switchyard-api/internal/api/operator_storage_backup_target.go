@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -70,14 +71,19 @@ var longhornBackupSettings = []string{
 }
 
 type longhornBackupVolumeRow struct {
-	Name            string   `json:"name"`
-	Backups         int      `json:"backups"`
-	LastBackupAt    string   `json:"last_backup_at,omitempty"`
-	LastSyncedAt    string   `json:"last_synced_at,omitempty"`
-	DataStoredBytes int64    `json:"data_stored_bytes"`
-	Blocks          int64    `json:"blocks"`
-	VolumeState     string   `json:"volume_state"` // attached | detached | absent | <other Longhorn state>
-	RecurringGroups []string `json:"recurring_groups,omitempty"`
+	Name    string `json:"name"`
+	Backups int    `json:"backups"`
+	// Completion evidence comes from non-deleting Backup CRs. Null means
+	// unknown. A count of zero means no observed completed backup. Even a
+	// dated completion is not a restore test.
+	CompletedBackups *int       `json:"completed_backups"`
+	LastCompletedAt  *time.Time `json:"last_completed_at"`
+	LastBackupAt     string     `json:"last_backup_at,omitempty"`
+	LastSyncedAt     string     `json:"last_synced_at,omitempty"`
+	DataStoredBytes  int64      `json:"data_stored_bytes"`
+	Blocks           int64      `json:"blocks"`
+	VolumeState      string     `json:"volume_state"` // attached | detached | absent | <other Longhorn state>
+	RecurringGroups  []string   `json:"recurring_groups,omitempty"`
 }
 
 type longhornRecurringJobRow struct {
@@ -177,24 +183,24 @@ func (h *Handler) readLonghornBackupTarget(ctx context.Context, operation, domai
 		return operatorReadUnavailable(operation, domain, action, "kubernetes dynamic client is not configured on switchyard-api")
 	}
 	var unreadable []gin.H
-	read := func(name string, gvr schema.GroupVersionResource) []unstructured.Unstructured {
+	read := func(name string, gvr schema.GroupVersionResource) ([]unstructured.Unstructured, bool) {
 		items, err := h.listLonghorn(ctx, gvr)
 		if err != nil {
 			unreadable = append(unreadable, gin.H{"resource": name, "error": err.Error()})
-			return nil
+			return nil, false
 		}
-		return items
+		return items, true
 	}
 
 	settingValues, settingsErr := h.loadLonghornSettingValues(ctx)
 	if settingsErr != nil {
 		unreadable = append(unreadable, gin.H{"resource": "settings", "error": settingsErr.Error()})
 	}
-	targets := read("backuptargets", longhornBackupTargetGVR)
-	backupVolumes := read("backupvolumes", longhornBackupVolumeGVR)
-	backups := read("backups", longhornBackupGVR)
-	jobs := read("recurringjobs", longhornRecurringJobGVR)
-	volumes := read("volumes", longhornVolumeGVR)
+	targets, _ := read("backuptargets", longhornBackupTargetGVR)
+	backupVolumes, _ := read("backupvolumes", longhornBackupVolumeGVR)
+	backups, backupsReadable := read("backups", longhornBackupGVR)
+	jobs, _ := read("recurringjobs", longhornRecurringJobGVR)
+	volumes, _ := read("volumes", longhornVolumeGVR)
 	if len(unreadable) == 6 {
 		return operatorReadFailed(operation, domain, action, fmt.Errorf("no Longhorn resource could be read: %v", unreadable[0]["error"]))
 	}
@@ -249,13 +255,41 @@ func (h *Handler) readLonghornBackupTarget(ctx context.Context, operation, domai
 	// Backups per backup volume.
 	backupCount := map[string]int{}
 	backupStates := map[string]int{}
+	type completionSummary struct {
+		count       int
+		latest      time.Time
+		missingTime bool
+	}
+	completed := map[string]completionSummary{}
+	ambiguous := map[string]bool{}
+	now := time.Now()
 	for _, item := range backups {
 		volume := item.GetLabels()[longhornBackupVolumeLabel]
+		statusVolume := nestedStringOr(item.Object, "", "status", "volumeName")
 		if volume == "" {
-			volume = nestedStringOr(item.Object, "", "status", "volumeName")
+			volume = statusVolume
 		}
 		backupCount[volume]++
-		backupStates[nestedStringOr(item.Object, "unknown", "status", "state")]++
+		state := nestedStringOr(item.Object, "unknown", "status", "state")
+		backupStates[state]++
+		if state != "Completed" || item.GetDeletionTimestamp() != nil {
+			continue
+		}
+		// Preserve the legacy listing estimate above. Conflicting identities
+		// prevent us from attributing a completion to either volume.
+		if volume == "" || (statusVolume != "" && statusVolume != volume) {
+			ambiguous[volume], ambiguous[statusVolume] = true, true
+			continue
+		}
+		c := completed[volume]
+		c.count++
+		at, err := time.Parse(time.RFC3339Nano, nestedStringOr(item.Object, "", "status", "backupCreatedAt"))
+		if err != nil || at.IsZero() || at.After(now) {
+			c.missingTime = true
+		} else if at.After(c.latest) {
+			c.latest = at.UTC()
+		}
+		completed[volume] = c
 	}
 
 	rows := make([]longhornBackupVolumeRow, 0, len(backupVolumes))
@@ -275,6 +309,15 @@ func (h *Handler) readLonghornBackupTarget(ctx context.Context, operation, domai
 			DataStoredBytes: stored,
 			Blocks:          stored / longhornBackupBlockBytes,
 			VolumeState:     "absent",
+		}
+		// An unbound completion could belong to any row. A single undated
+		// completion makes the latest instant unknowable for its volume.
+		if backupsReadable && !ambiguous[""] && !ambiguous[name] {
+			c := completed[name]
+			row.CompletedBackups = &c.count
+			if c.count > 0 && !c.missingTime {
+				row.LastCompletedAt = &c.latest
+			}
 		}
 		if v, ok := cluster[name]; ok {
 			row.VolumeState, row.RecurringGroups = v.state, v.groups
