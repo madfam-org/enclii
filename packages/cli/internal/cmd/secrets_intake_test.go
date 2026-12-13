@@ -102,6 +102,12 @@ func TestParseKeyValueLines(t *testing.T) {
 	_, err = parseKeyValueLines([]string{"not-a-pair"})
 	require.Error(t, err)
 
+	// A raw value without its KEY= prefix must never be echoed back.
+	_, err = parseKeyValueLines([]string{"# header", "raw-value-from-clipboard"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "raw-value-from-clipboard")
+	assert.Contains(t, err.Error(), "line 2")
+
 	_, err = parseKeyValueLines([]string{"", "# only comments"})
 	require.Error(t, err)
 }

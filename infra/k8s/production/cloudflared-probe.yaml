@@ -16,6 +16,11 @@
 #     fault is upstream (origin app, tunnel routes). When this probe sees 0,
 #     fault is in-cluster (NetworkPolicy, CNI, missing Service, etc.).
 #
+# It also answers on-demand checks (port 8081, POST /v1/reach) for
+# switchyard-api's post-write tunnel-route canary, so the canary learns what
+# cloudflared would see rather than what switchyard's namespace sees. See
+# infra/cloudflared-probe/README.md, "On-demand checks".
+#
 # Image is built and pinned by the standard CI flow (.github/workflows/
 # build-publish-probe.yml). The `newTag` placeholder below is rewritten by
 # `kustomize edit set image` after the digest is published.
@@ -171,6 +176,43 @@ roleRef:
   name: cloudflared-probe-service-reader
 
 ---
+# TokenReview for the on-demand check (reach.py). The probe verifies the
+# caller's audience-bound ServiceAccount token before it dials anything, and
+# only switchyard-api's ServiceAccount is allowed (CHECK_ALLOWED_SUBJECTS).
+# `create` on `tokenreviews` reads nothing and writes nothing: it is the
+# question "who holds this token?", the same grant system:auth-delegator gives.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloudflared-probe-token-reviewer
+  labels:
+    app.kubernetes.io/name: cloudflared-probe
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: enclii
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloudflared-probe-token-reviewer
+  labels:
+    app.kubernetes.io/name: cloudflared-probe
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: enclii
+subjects:
+  - kind: ServiceAccount
+    name: cloudflared-probe
+    namespace: cloudflare-tunnel
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cloudflared-probe-token-reviewer
+
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -220,7 +262,10 @@ spec:
           # CI rewrites this to a digest-pinned image. The `newTag` is also
           # acceptable but Kyverno disallows :latest, so the placeholder is
           # the commit SHA rather than the tag string.
-          image: ghcr.io/madfam-org/enclii/cloudflared-probe@sha256:5ef1adb365ba0f963869272361a7d8bedfc4fc0b63a39ba717e8c960dcf670d9
+          # 2026-12-07: built from enclii#1062 (workflow_dispatch run
+          # 47918064311, cosign keyless) so the probe gains POST /v1/reach in
+          # the same merge that points switchyard's canary at it.
+          image: ghcr.io/madfam-org/enclii/cloudflared-probe@sha256:484b1c3b99eb370868628708dd9f1a8f7367bfff03ba67e34d2c1b7d9552e500
           imagePullPolicy: IfNotPresent
           env:
             - name: PROBE_INTERVAL_SECONDS
@@ -242,9 +287,24 @@ spec:
               value: "true"
             - name: SERVICE_CACHE_TTL_SECONDS
               value: "300"
+            # On-demand check for switchyard-api's post-write tunnel-route
+            # canary (reach.py): POST /v1/reach dials one backend from here,
+            # cloudflared's NetworkPolicy identity. Only callers whose token
+            # passes a TokenReview for CHECK_TOKEN_AUDIENCE and whose username
+            # is listed below are served; with no list the server does not
+            # start.
+            - name: CHECK_PORT
+              value: "8081"
+            - name: CHECK_TOKEN_AUDIENCE
+              value: cloudflared-probe
+            - name: CHECK_ALLOWED_SUBJECTS
+              value: system:serviceaccount:enclii:switchyard-api
           ports:
             - containerPort: 9090
               name: metrics
+              protocol: TCP
+            - containerPort: 8081
+              name: reach
               protocol: TCP
           startupProbe:
             httpGet:
@@ -315,6 +375,68 @@ spec:
       name: metrics
   selector:
     app: cloudflared-probe
+
+---
+# The on-demand check's address for switchyard-api
+# (ENCLII_TUNNEL_CANARY_PROBE_URL in infra/k8s/production/environment-patch.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloudflared-probe-reach
+  namespace: cloudflare-tunnel
+  labels:
+    app: cloudflared-probe
+    app.kubernetes.io/name: cloudflared-probe
+    app.kubernetes.io/component: ingress
+spec:
+  ports:
+    - port: 8081
+      targetPort: 8081
+      name: reach
+  selector:
+    app: cloudflared-probe
+
+---
+# Who may reach the probe pod at all. Selects only `app: cloudflared-probe`,
+# so cloudflared's own pods (`app: cloudflared`) are untouched. The token check
+# in reach.py is the real gate; this keeps the check port to the control plane:
+#   - enclii on 8081: switchyard-api's canary (its egress side is
+#     switchyard-api-tunnel-canary-egress in the enclii kustomization);
+#   - monitoring on 9090: Prometheus scrapes /metrics.
+# Kubelet probes come from the node and are admitted by the netpol controller.
+# Bare namespaceSelectors: k3s's controller renders a combined
+# namespaceSelector+podSelector peer as deny-everything.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloudflared-probe-ingress
+  namespace: cloudflare-tunnel
+  labels:
+    app: cloudflared-probe
+    app.kubernetes.io/name: cloudflared-probe
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: enclii
+spec:
+  podSelector:
+    matchLabels:
+      app: cloudflared-probe
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: enclii
+      ports:
+        - protocol: TCP
+          port: 8081
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
 
 # The PrometheusRule (cloudflared-probe-rules) that used to live here was
 # removed 2026-08-26 (availability remediation Tier 0.3): it was never

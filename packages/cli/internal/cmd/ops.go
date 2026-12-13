@@ -23,6 +23,7 @@ Mutating commands are dry-run by default. Add --apply --reason "..." to execute
 once the server-side adapter supports the operation.`,
 	}
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
+	cmd.AddCommand(newOpsCapacityCommand(cfg))
 	cmd.AddCommand(newOpsAppsCommand(cfg))
 	cmd.AddCommand(newOpsPodsCommand(cfg))
 	cmd.AddCommand(newOpsLoggingCommand(cfg))
@@ -118,6 +119,7 @@ func newOpsAppsCommand(cfg *config.Config) *cobra.Command {
 	cmd.AddCommand(newOpsActionCommand(cfg, "apps", "rollback", "Rollback an application to a known revision"))
 	cmd.AddCommand(newOpsAppsTrackingCommand(cfg))
 	cmd.AddCommand(newJanuaStagingIntentCommand(cfg))
+	cmd.AddCommand(newJanuaStagingInertCommand(cfg))
 	return cmd
 }
 
@@ -191,8 +193,10 @@ func newOpsJobsCommand(cfg *config.Config) *cobra.Command {
 func newOpsStorageCommand(cfg *config.Config) *cobra.Command {
 	cmd := &cobra.Command{Use: "storage", Short: "PVC, PV, Longhorn, and object-storage workflows"}
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "volumes", "List storage volumes and health"))
+	cmd.AddCommand(newOpsStorageReplicaPlacementCommand(cfg))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "pvc", "Inspect PVC/PV binding and attach state"))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "longhorn", "Inspect Longhorn volume health and scheduling"))
+	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "backup-target", "Read Longhorn's backup settings (poll interval), the backup volumes in the off-site store and the recurring jobs"))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "r2-audit", "Audit R2 credentials: incomplete, shared, or mismatched buckets"))
 	cmd.AddCommand(newOpsActionCommand(cfg, "storage", "repair-plan", "Generate or apply a storage repair plan"))
 	cmd.AddCommand(newOpsActionCommand(cfg, "storage", "settings-apply", "Apply Longhorn CPU settings from helm values (GA O-5)"))
@@ -211,6 +215,7 @@ func newOpsSecretsCommand(cfg *config.Config) *cobra.Command {
 	cmd.AddCommand(newOpsActionCommand(cfg, "secrets", "rotate", "Request an ExternalSecret rotation cutover"))
 	cmd.AddCommand(newOpsSecretsVaultBackfillCommand(cfg))
 	cmd.AddCommand(newOpsSecretsProvisionKalyaFeedCommand(cfg))
+	cmd.AddCommand(newOpsSecretsProvisionCloudflareAnalyticsCommand(cfg))
 	return cmd
 }
 

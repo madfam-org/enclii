@@ -265,7 +265,7 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
   2.59.1 in the init container, sidecar and drill (#785, live 2026-10-18);
   `tests/scripts/test_pgbackrest_version_parity.py` keeps the pins together.
 - switchyard-api and roundhouse build cosign v3.1.3 from source with one set
-  of `go get` dependency floors (x/net v0.62.0, x/text v0.43.0, x/mod v0.41.0,
+  of `go get` dependency floors (x/net v0.64.0, x/text v0.44.0, x/mod v0.42.0,
   grpc v1.83.2, klauspost/compress v1.20.2, go-jose/v4 v4.1.6);
   `tests/scripts/test_bundled_cosign_floors.py` keeps the two Dockerfiles
   identical and every floor at or above its fixed version.
@@ -278,6 +278,34 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
 - Service names resolve within one project (#793): an ambiguous bare name asks
   for `--project`. Domain changes reconcile on a detached, strict 2-minute
   context (#796).
+
+## Native MCP for the cost ledger (RFC 0051, 2026-11-06)
+
+- `POST /mcp` lives on switchyard-api (`api.enclii.dev`), Enclii's API host,
+  because Waybill has no public route and verifies no Janua token. Each tool
+  calls the Waybill route it covers in-cluster, with the billing proxy's base
+  URL and service key, so Waybill's handler is the one implementation.
+- Off by default: `ENCLII_MCP_ENABLED` (owner only, RFC 0051 M6). Also
+  unmounted without a valid `ENCLII_MCP_READ_CLIENTS` list, the external Janua JWKS or
+  `ENCLII_WAYBILL_BASE_URL` and `ENCLII_WAYBILL_INTERNAL_API_KEY`.
+- The route verifies the Janua signature, expiration, issuer, audience,
+  canonical machine identity, exact client-to-organization binding and
+  `enclii-cogs:read` scope. Browser origins are refused and each client has
+  its own rate limit.
+- Tools: `usage_resource_daily(from, to, namespace?, cluster?)` and
+  `usage_node_daily(from, to, cluster?)`, titled with the RFC names
+  `usage.resource_daily` / `usage.node_daily`. Outputs are projections of
+  Waybill's JSON by their output schemas. Answers over 4 MiB are refused as a
+  tool error (narrow the range).
+- Audit: one `mcp.call` log line per request (client id, org, method, tool,
+  outcome, latency, `args_sha256`; never arguments or tokens) and
+  `enclii_mcp_calls_total` / `enclii_mcp_call_duration_seconds`.
+- Drift guard: `apps/switchyard-api/internal/waybillmcp/coverage_test.go`
+  classifies every Waybill route (from `apps/waybill/http-routes.json`, which
+  Waybill's tests keep equal to its router) and every switchyard
+  usage/billing/cost route as COVERED or EXEMPTED. It also checks tool
+  arguments and output fields against what Waybill publishes.
+- Full contract and owner steps: `docs/operations/NATIVE_MCP.md`.
 
 ## Boundary
 

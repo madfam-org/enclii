@@ -97,8 +97,24 @@ reader checks the exact GitOps owner and permitted resource kinds. A Janua
 equivalent would also need to retain the reviewed AppProject UID before any
 inert writes.
 
-For custody, review one receipt before running the next command and refuse
-existing, partial or concurrent groups:
+For custody, first use the authenticated platform-operator and project-scoped
+`GET /v1/admin/projects/janua/environments/staging/custody-readiness` without
+query parameters or a request body. It returns only the `crypto` and `redis`
+states from one bounded read under the existing staging Vault writer identity.
+
+- `absent` means the live KV version contains none of that group's properties.
+- `partial` means one or more properties exist and the group fails the fixed
+  initialization profile's presence or format checks.
+- `complete` means the group matches that profile, including the crypto key
+  pair and the Redis password and staging service URL. It establishes neither
+  original custody nor delivery, rotation history, or runtime readiness.
+- `unverified` means no current valid snapshot could be established, including
+  a missing or tombstoned path. A failed or conflicted read never reports absent.
+
+No key names, values, upstream error details or joined intake receipts are
+returned. The check does not authorize retrying after an initialization conflict.
+Review one intake receipt before running the next command and refuse existing,
+partial or concurrent groups:
 
 ```sh
 enclii secrets intake submit janua-staging/runtime-crypto \

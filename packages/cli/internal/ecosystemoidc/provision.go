@@ -97,8 +97,13 @@ func (e *KeychainDeliveryError) Error() string {
 	if !errors.As(e.Err, &writeErr) || len(writeErr.States) == 0 {
 		b.WriteString("What the Keychain holds was not checked. ")
 	}
-	fmt.Fprintf(&b, "Recover with the owner-run scripts/deliver-ops-agents-keychain.sh %s (it overwrites both items), "+
-		"or re-run with --rotate-secret --keychain (this rotates the client secret)", e.PlatformID)
+	switch e.PlatformID {
+	case "ops-agents-karafiel-cogs", "ops-agents-dhanam-cogs":
+		fmt.Fprintf(&b, "Recover with the owner-run scripts/deliver-ops-agents-keychain.sh %s (it overwrites both items), "+
+			"or re-run with --rotate-secret --keychain (this rotates the client secret)", e.PlatformID)
+	default:
+		b.WriteString("Keep the intake receipt for owner-managed Keychain recovery")
+	}
 	if e.Grace != nil {
 		fmt.Fprintf(&b, ". Also: %v", e.Grace)
 	}

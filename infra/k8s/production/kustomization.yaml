@@ -11,6 +11,7 @@ resources:
 - enclii-resend-api-key.externalsecret.yaml
 - enclii-db-backup-credentials.externalsecret.yaml
 - switchyard-api-logging-delivery-egress.yaml
+- switchyard-api-tunnel-canary-egress.yaml
 - switchyard-api-signature-policyexception.yaml
 - roundhouse-waybill-signature-policyexception.yaml
 - docs-site-signature-policyexception.yaml
@@ -58,28 +59,28 @@ configMapGenerator:
 # (commit-digests runs `kustomize edit set image roundhouse-worker=...`,
 # which rewrites both newName and digest). Do not hand-edit.
 images:
-- digest: sha256:cc3b7148d84c6f5215a7154890ddcb1804de4ff200df12e867dc7f7064af46e3
+- digest: sha256:8d08b10c2a05433189da7f3b75648f8bea1c03aac4a66f88ddac66b6269efb4e
   name: docs-site
   newName: ghcr.io/madfam-org/enclii/docs-site
 - digest: sha256:3e9e1bae3c29bbd5a1b37bf04a0cfd381b9bd7f39c0ba2ae992c677faddbb11e
   name: landing-page
   newName: ghcr.io/madfam-org/enclii/landing-page
-- digest: sha256:25ea1e39f0f8dec2feac60d1e576aaa42b79f95caafaddc319872f82711381a6
+- digest: sha256:12b57af46063343573e333922e4b130a4003ba75bdcadfe85634929926b636a5
   name: roundhouse
   newName: ghcr.io/madfam-org/enclii/roundhouse
-- digest: sha256:8f1de30bc16d7ce93c9f3d6e624d227464eff1e439740ce89d6ed7c23e54ea66
+- digest: sha256:522fcf6b6156a705419a28517373b8f681d2750509b275b39dff4283295c30c4
   name: roundhouse-worker
   newName: ghcr.io/madfam-org/enclii/roundhouse-worker
-- digest: sha256:9308f884e4464b31a3c4104ad29f547062f7789531c25bf2f66293dbac726ad3
+- digest: sha256:3f293d44a94fa1a05a8702bc2e3db4b7e37610304bbca50e3946707b7878936f
   name: switchyard-api
   newName: ghcr.io/madfam-org/enclii/switchyard-api
-- digest: sha256:aadde8c408f3b928b5818dd33ff8160f252857649a6ca58de716178b452a1424
+- digest: sha256:771f7a789d3ff6a3d3db0f9a5ad803e15799a82f65156dbc36a869c70764a3b4
   name: switchyard-ui
   newName: ghcr.io/madfam-org/enclii/switchyard-ui
-- digest: sha256:0d112d90841cf8ffcbf93810e1284d079f1b48d63196e58b7d60bd728300eaec
+- digest: sha256:1be03f557783fb02469ef1dd7f838a49dfc679afb173ace8ef60f1532a91a929
   name: waybill
   newName: ghcr.io/madfam-org/enclii/waybill
-- digest: sha256:11fd3645854958acf2d03e2f7b9f48ffaa29ed77d8e8fd1e9b8a5326dd074266
+- digest: sha256:5c78e1a3d7af89dd2ff6fbe6cd3125713437828d2eeb2954f78ef3b73e51dfa9
   name: waybill-aggregator
   newName: ghcr.io/madfam-org/enclii/waybill-aggregator
 # Note: commonLabels removed - it adds to selectors which are immutable.

@@ -20,7 +20,8 @@ func TestLoggingDeliveryProjectsOnlyFixedSamples(t *testing.T) {
 		{"metric":{"pod":"fluent-bit-a","enclii_signal":"scrapeUp"},"value":[10,"1"]},
 		{"metric":{"pod":"fluent-bit-a","enclii_signal":"scrapedAtUnix"},"value":[10,"9.2"]},
 		{"metric":{"pod":"fluent-bit-a","enclii_signal":"processedRecordsTotal"},"value":[10,"42"]},
-		{"metric":{"pod":"fluent-bit-a","enclii_signal":"filesystemChunks"},"value":[10,"0"]}
+		{"metric":{"pod":"fluent-bit-a","enclii_signal":"filesystemChunks"},"value":[10,"0"]},
+		{"metric":{"pod":"fluent-bit-a","enclii_signal":"filesystemScrapedAtUnix"},"value":[10,"8.7"]}
 	]}}`
 	prometheus := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
@@ -28,6 +29,8 @@ func TestLoggingDeliveryProjectsOnlyFixedSamples(t *testing.T) {
 		query := r.URL.Query().Get("query")
 		assert.Contains(t, query, `timestamp(up{job="fluent-bit",namespace="logging"})`)
 		assert.Contains(t, query, `fluentbit_output_proc_records_total{job="fluent-bit",namespace="logging",name=~"loki[.][0-9]+"}`)
+		assert.Contains(t, query, `fluentbit_storage_fs_chunks{job="fluent-bit-storage",namespace="logging"}`)
+		assert.Contains(t, query, `timestamp(fluentbit_storage_fs_chunks{job="fluent-bit-storage",namespace="logging"})`)
 		assert.Equal(t, "4s", r.URL.Query().Get("timeout"))
 		assert.NotEmpty(t, r.URL.Query().Get("time"))
 		fmt.Fprint(w, body)
@@ -44,7 +47,7 @@ func TestLoggingDeliveryProjectsOnlyFixedSamples(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Body.String(), `"status":"succeeded"`)
 	require.NotContains(t, w.Body.String(), "private-address-sentinel")
-	require.Contains(t, w.Body.String(), `"pod":"fluent-bit-a","samples":{"filesystemChunks":0,"processedRecordsTotal":42,"scrapeUp":1,"scrapedAtUnix":9.2}`)
+	require.Contains(t, w.Body.String(), `"pod":"fluent-bit-a","samples":{"filesystemChunks":0,"filesystemScrapedAtUnix":8.7,"processedRecordsTotal":42,"scrapeUp":1,"scrapedAtUnix":9.2}`)
 	require.Contains(t, w.Body.String(), `"pod":"fluent-bit-z","samples":{"scrapeUp":0}`)
 
 	w = httptest.NewRecorder()

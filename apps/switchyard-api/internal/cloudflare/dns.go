@@ -44,7 +44,14 @@ func (c *Client) ListDNSRecordsForZone(ctx context.Context, zoneID string) ([]DN
 
 		allRecords = append(allRecords, resp.Result...)
 
-		if resp.ResultInfo == nil || page >= resp.ResultInfo.TotalPages {
+		// A full page with no pagination metadata is refused rather than read
+		// as the end of the list: callers plan from this listing, and a
+		// truncated zone must not read as a complete one.
+		done, err := lastPage(resp.ResultInfo, page, perPage, len(resp.Result), "DNS record listing")
+		if err != nil {
+			return nil, err
+		}
+		if done {
 			break
 		}
 		page++

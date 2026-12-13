@@ -30,6 +30,15 @@ spec:
           backupTargetCredentialSecret: longhorn-backup-secret
           # Keep offsite backups serialized; R2 resets were aborting long runs.
           backupConcurrentLimit: 1
+          # Seconds between polls of the backup store (Longhorn's default: 300).
+          # Each poll lists every backup volume in the store, attached or not,
+          # and the object store bills each listing. One hour keeps Longhorn's
+          # view of offsite backups at most an hour old; a backup made by this
+          # cluster still refreshes its own entry when it completes. Read the
+          # live value with `enclii ops storage backup-target`. Keep in step
+          # with infra/helm/longhorn/values.yaml (guarded by
+          # longhorn_backup_store_contract_test.go in switchyard-api).
+          backupstorePollInterval: 3600
           autoSalvage: true
           replicaAutoBalance: best-effort
           # Right-sized from 12% (1440m) to 3% (360m) — actual usage ~91m

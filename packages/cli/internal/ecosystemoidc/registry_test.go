@@ -72,7 +72,9 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 	require.NoError(t, err, "switchyard intake registry must be readable from the CLI package")
 
 	var intake struct {
-		Targets map[string]struct{} `yaml:"targets"`
+		Targets map[string]struct {
+			Keys []string `yaml:"keys"`
+		} `yaml:"targets"`
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &intake))
 	require.NotEmpty(t, intake.Targets, "read zero intake targets — the join is not being checked")
@@ -89,6 +91,20 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 			"platform %q points at intake target %q, which switchyard does not define — "+
 				"`enclii secrets provision oidc --platform %s` would fail after login",
 			id, p.IntakeTarget, id)
+		// The pair must land on exactly the target's keys: the intake refuses
+		// an undeclared key, and a declared key the provisioner never writes
+		// leaves the consumer's ExternalSecret without that property.
+		if target, ok := intake.Targets[p.IntakeTarget]; ok {
+			written := []string{"OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_ISSUER"}
+			if len(p.IntakeKeyMap) > 0 {
+				written = mapKeys(p.IntakeKeyMap)
+			}
+			sort.Strings(written)
+			declared := append([]string(nil), target.Keys...)
+			sort.Strings(declared)
+			assert.Equal(t, declared, written,
+				"platform %q intake_key_map must name exactly the keys of intake target %q", id, p.IntakeTarget)
+		}
 		if p.SessionIntakeTarget != "" {
 			assert.Contains(t, intake.Targets, p.SessionIntakeTarget,
 				"platform %q session_intake_target %q is not defined in switchyard", id, p.SessionIntakeTarget)
@@ -233,8 +249,7 @@ func TestRegistry_humanCopyMatchesEmbedded(t *testing.T) {
 // all-or-nothing per ExternalSecret, so a case drift here syncs zero keys and
 // telesia-web starts with no environment at all.
 //
-// client_id is deliberately NOT asserted: the client is not registered on Janua
-// yet, and pinning its jnc_… id here later must not break this test.
+// The existing production client ID must be pinned so provisioning reconciles it.
 func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -255,6 +270,7 @@ func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, "Telesia", jc.Name)
 	assert.Equal(t, "telesia-api", jc.ClientKey)
+	assert.Regexp(t, `^jnc_[A-Za-z0-9_-]{8,56}$`, jc.ClientID)
 	assert.Equal(t, "telesia-api", jc.Audience)
 	assert.Equal(t, "https://app.telesia.quest", jc.WebsiteURL)
 	assert.True(t, jc.confidential(), "the dashboard client must be confidential")
@@ -287,6 +303,7 @@ func TestLoadRegistry_nautaPortalCallbacks(t *testing.T) {
 		"https://crea.madfam.io/api/auth/callback",
 		"https://crea.madfam.io/api/auth/callback/janua",
 		"https://ensayo.madfam.io/api/auth/callback/janua",
+		"https://erp.alaonline.com.mx/api/auth/callback/janua",
 		"https://erp.creatumundo.mx/api/auth/callback",
 		"https://erp.creatumundo.mx/api/auth/callback/janua",
 		"https://erp.madfam.io/api/auth/callback",
@@ -956,6 +973,7 @@ func TestLoadRegistry_dhanamMachineEdgesSorted(t *testing.T) {
 		"karafiel-dhanam-bank-ledger",
 		"karafiel-dhanam-cost-events",
 		"karafiel-dhanam-scheduled-payments",
+		"nauta-dhanam-cogs",
 		"ops-agents-dhanam-cogs",
 		"pravara-dhanam-cost-events",
 		"routecraft-billing-relay",
@@ -1000,11 +1018,14 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 			jc := p.JanuaClient
 			assert.Equal(t, id, jc.Name)
 			assert.Equal(t, id, jc.ClientKey)
-			// Pinned after the first provision run (2026-11-22); every other
-			// consumer stays unpinned until its own provision prints its id.
+			// Pin verified IDs after their initial provisioning.
 			if pinned, ok := map[string]string{
-				"ops-agents-karafiel-cogs": "jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I",
-				"ops-agents-dhanam-cogs":   "jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d",
+				"ops-agents-karafiel-cogs":      "jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I",
+				"ops-agents-dhanam-cogs":        "jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d",
+				"ops-agents-converge-dash-cogs": "jnc_mU1-6V-BWN9ad4yZPphUniBJjsPo5Kli",
+				"ops-agents-enclii-cogs":        "jnc_hTJSc4NDSUh7WHMfD9r-9mBoPksUXe-I",
+				"ops-agents-nauta-cogs":         "jnc_fu_dDC-YbL7oqb50xc-peWMCp0srVPuD",
+				"ops-agents-pravara-cogs":       "jnc_Pw1ql214qOzQMgM_ag2ndEAObwC7p17l",
 			}[id]; ok {
 				assert.Equal(t, pinned, jc.ClientID,
 					"%s: pinned after the first provision; an unpinned re-run registers a duplicate", id)
@@ -1050,7 +1071,7 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, "ops-agents-selva-cogs", jc.Name)
 	assert.Equal(t, "ops-agents-selva-cogs", jc.ClientKey)
-	assert.Empty(t, jc.ClientID, "not pinned until the first provision prints it")
+	assert.Equal(t, "jnc_u1NrhzofsbhAGL4sefW6WmmOh7lp_tR2", jc.ClientID)
 	assert.Equal(t, "selva-office", jc.Audience, "nexus-api verify_jwt checks aud = JANUA_CLIENT_ID = selva-office")
 	assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 		"Selva's MCP refuses a machine token without org_id")
@@ -1081,6 +1102,9 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
+		"nauta-converge-dash-cogs",
+		"nauta-dhanam-cogs",
+		"nauta-karafiel-cogs",
 		"ops-agents-converge-dash-cogs",
 		"ops-agents-dhanam-cogs",
 		"ops-agents-enclii-cogs",
@@ -1114,7 +1138,7 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 		}
 	}
 	require.Equal(t, 28, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
-	require.Equal(t, 42, machines) // Includes the CEQ CPU worker (RFC 0061). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 48, machines) // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()

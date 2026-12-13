@@ -115,6 +115,8 @@ server-side adapter is wired. Wired surfaces include `secrets sync`,
 `providers cloudflare zone-add-apply` (create the zone for a new apex),
 `providers cloudflare zone-settings-apply` (Enclii HTTPS posture),
 `providers cloudflare dns-apply` (zone-owned DNS create/update/no-op),
+`providers cloudflare redirect-apply` (one host's edge Redirect Rule, planned
+against the zone's existing rules),
 `providers cloudflare tunnels-apply --project <slug>` (junction tunnel route
 reconcile, with a repoint guard), `ops junctions rebind` (correct a junction's
 service and environment), `ops storage storageclass-apply`, and `ops policy cosign-enable`. DNS apply
