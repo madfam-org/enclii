@@ -279,3 +279,89 @@ func TestOpsStorageBackupTargetReportsAnUnsetOrDisabledPoll(t *testing.T) {
 	assert.Equal(t, false, poll["polling_enabled"])
 	assert.EqualValues(t, 0, data["estimate"].(map[string]any)["listings_per_day_polled"])
 }
+
+func TestOpsStorageBackupTargetCompletionEvidence(t *testing.T) {
+	f := newBackupTargetFixture(t)
+	add := func(obj *unstructured.Unstructured) {
+		t.Helper()
+		require.NoError(t, f.dyn.Tracker().Add(obj))
+	}
+	backup := func(name, label, volume, state, at string) *unstructured.Unstructured {
+		return longhornObject("longhorn.io/v1beta2", "Backup", name,
+			map[string]string{longhornBackupVolumeLabel: label}, map[string]any{
+				"status": map[string]any{"volumeName": volume, "state": state, "backupCreatedAt": at},
+			})
+	}
+	for _, name := range []string{"dated", "empty", "mixed", "future"} {
+		add(longhornObject("longhorn.io/v1beta2", "BackupVolume", name, nil, nil))
+	}
+	const earlier = "2020-02-01T13:00:00Z"
+	add(backup("a", "dated", "", "Completed", "2020-02-01T08:00:00.5-05:00"))
+	add(backup("b", "", "dated", "Completed", earlier))
+	for _, state := range []string{"Error", "InProgress", "Unknown", "Pending"} {
+		add(backup("other-"+state, "dated", "dated", state, "2020-02-02T13:00:00Z"))
+	}
+	deleting := backup("deleting", "dated", "", "Completed", "2020-02-02T13:00:00Z")
+	now := metav1.Now()
+	deleting.SetDeletionTimestamp(&now)
+	add(deleting)
+	add(backup("valid", "mixed", "", "Completed", earlier))
+	add(backup("invalid", "mixed", "", "Completed", "bad-date"))
+	add(backup("future", "future", "", "Completed", "9999-01-01T00:00:00Z"))
+
+	rows := func() map[string]map[string]any {
+		t.Helper()
+		resp, data := f.read(t)
+		require.Equal(t, "succeeded", resp["status"])
+		byName := map[string]map[string]any{}
+		for _, raw := range data["backup_volumes"].(map[string]any)["rows"].([]any) {
+			row := raw.(map[string]any)
+			require.Contains(t, row, "completed_backups")
+			require.Contains(t, row, "last_completed_at")
+			byName[row["name"].(string)] = row
+		}
+		return byName
+	}
+	got := rows()
+	assert.EqualValues(t, 7, got["dated"]["backups"], "listing estimate still counts every CR")
+	assert.EqualValues(t, 2, got["dated"]["completed_backups"])
+	assert.Equal(t, "2020-02-01T13:00:00.5Z", got["dated"]["last_completed_at"])
+	for name, count := range map[string]int{"empty": 0, "mixed": 2, "future": 1, "pvc-app": 7} {
+		assert.EqualValues(t, count, got[name]["completed_backups"], name)
+		assert.Nil(t, got[name]["last_completed_at"], name)
+	}
+	assert.NotEmpty(t, got["pvc-app"]["last_backup_at"], "volume timestamp is separate")
+	require.Len(t, f.dyn.Actions(), 6)
+	for _, action := range f.dyn.Actions() {
+		assert.Equal(t, "list", action.GetVerb())
+		assert.Equal(t, longhornSystemNamespace, action.GetNamespace())
+	}
+
+	add(backup("conflict", "dated", "empty", "Completed", earlier))
+	got = rows()
+	for _, name := range []string{"dated", "empty"} {
+		assert.Nil(t, got[name]["completed_backups"])
+		assert.Nil(t, got[name]["last_completed_at"])
+	}
+	assert.EqualValues(t, 7, got["pvc-app"]["completed_backups"])
+	add(backup("unbound", "", "", "Completed", earlier))
+	assert.Nil(t, rows()["pvc-app"]["completed_backups"])
+}
+
+func TestOpsStorageBackupTargetUnreadableBackupsAreUnknown(t *testing.T) {
+	f := newBackupTargetFixture(t)
+	f.dyn.PrependReactor("list", "backups", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("denied")
+	})
+	resp, data := f.read(t)
+	require.Equal(t, "partial", resp["status"])
+	rows := data["backup_volumes"].(map[string]any)["rows"].([]any)
+	require.NotEmpty(t, rows)
+	for _, raw := range rows {
+		row := raw.(map[string]any)
+		for _, key := range []string{"completed_backups", "last_completed_at"} {
+			require.Contains(t, row, key)
+			assert.Nil(t, row[key])
+		}
+	}
+}
