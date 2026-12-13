@@ -20,10 +20,40 @@ reports/exceptions, and ARC runner-scale-set inventory. If an
 adapter is missing, the API returns `adapter_unconfigured` instead of
 encouraging direct `kubectl`.
 
+## Worker capacity
+
+`enclii ops capacity` uses the [read-only topology adapter](../../runbooks/DISPATCH_TOPOLOGY.md) with the current platform operator session. One request models one workload. The command never schedules pods or changes reservations.
+
+```bash
+enclii ops capacity
+enclii ops capacity --cpu-m 100 --memory-mib 256 --reserve-percent 25 --surge 1 --json
+```
+
+The second example shows the defaults. Use `--require-effective` in automation to reject legacy servers. The JSON includes the observation time, assumptions, exclusions, byte counts, millicores and cluster-wide pending count. Treat node names and all output as private.
+
+- With current topology fields, count effective requests on every bound nonterminal pod, including assigned pending pods. Switchyard uses the Kubernetes resource helper to account for init stages, restartable sidecars, pod-level requests, resizing and overhead. Cordoned workers are excluded. Unassigned requests across all roles appear separately because their placement is unknown.
+- With a legacy response, `effective_requests_available` is false and `unassigned_requests` is null. Only regular-container requests of Running pods are available. Cordon state is unknown. Mixed versions within one response, incomplete required counters and inconsistent running counts fail the read.
+- For each eligible worker, apply the reserve to allocatable CPU, memory and slots. Subtract requests and round each resource's fit down. Sum the smallest whole fit per worker and subtract the surge once, with a floor of zero. Negative balances remain visible. Builders, control planes, tainted workers and unhealthy workers contribute no new capacity.
+
+The `worker_loss` array models losing each eligible worker in turn. Retain all existing worker requests, including node-local pods and requests on excluded workers. Compare that demand with the remaining eligible workers, before and after the reserve. A negative value is a shortfall under those assumptions. This stress case ignores proposed new demand, surge and unassigned pods. A nonnegative aggregate can still fail because of placement rules, storage, fragmentation or usage peaks. Never add alternative scenarios together.
+
+Check the observation time and pending demand. Compare [service samples](observe.md#resources), peak history and storage separately before proposing a rollout.
+
+## Replica placement
+
+```bash
+enclii ops storage replica-placement --json
+```
+
+One platform inventory read groups volumes by state, target replica count and distinct hosts. A target of zero means unknown. Each host-loss case counts attached volumes that would lose their last observed running host and detached volumes that would lose their last recorded assignment. Distinct replicas on one host share a failure domain. Stopped replicas are expected on detached volumes. Review missing placement evidence and other states separately.
+
+The attachment node is where a workload mounts a volume. Storage hosts can be different, including hosts dedicated to builds. A running replica alone cannot prove readable data, free disk, rebuild placement or recovery time. Check independent backups and tested restores before maintenance. This command has no write mode.
+
 ## Commands
 
 | Command | Purpose |
 |---------|---------|
+| `enclii ops capacity` | Model incremental worker fit using requests and a rollout reserve |
 | `enclii ops capabilities` | List server-supported operator capabilities |
 | `enclii ops apps status|sync|sync-sweep|diff|retire|rollback` | Argo app inspection and remediation |
 | `enclii ops apps tracking` | Declare Argo CD's annotation tracking default once in `argocd-cm` ([below](#argo-tracking-declaration)) |
@@ -33,6 +63,7 @@ encouraging direct `kubectl`.
 | `enclii ops pods restart` | Audited rollout restart of a Deployment, StatefulSet or DaemonSet, or recreation of one controller-owned pod; in project namespaces, of one CloudNativePG instance pod ([below](#ops-pods-restart)) |
 | `enclii ops jobs list|trigger|suspend` | CronJob inspection, audited triggers and durable service-job holds; independent verified-target Jobs use the [closed API request](../../runbooks/ENCLII_VERIFIED_TARGET_JOBS.md) |
 | `enclii ops storage volumes|pvc|longhorn|repair-plan|settings-apply|prune-detached|storageclass-apply|r2-audit` | PVC/PV/Longhorn inspection, repair planning, CPU settings (O-5), orphan prune (O-4), StorageClass reconcile, R2 credential audit (incomplete, shared, or mismatched buckets) |
+| `enclii ops storage replica-placement` | Count replica hosts and model one host offline |
 | `enclii ops storage backup-target` | Read-only: Longhorn's backup settings (the poll interval among them), the backup volumes held in the off-site store with their backup counts, and the recurring jobs ([below](#ops-storage-backup-target)) |
 | `enclii ops secrets external|vault|refresh|sync|sync-sweep|rotate|vault-backfill` | ExternalSecrets and Vault readiness workflows |
 | `enclii ops addons backup-credential` | Server-side provisioning of the addon backup bucket and its bucket-scoped R2 credential into Vault; no human holds it ([below](#ops-addons-backup-credential)) |
