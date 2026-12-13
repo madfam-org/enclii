@@ -49,8 +49,9 @@ type secretIntakeStatus struct {
 }
 
 type secretIntakeSubmitRequest struct {
-	Target string            `json:"target"`
-	Values map[string]string `json:"values"`
+	WaybillInitialize bool              `json:"waybill_initialize,omitempty"`
+	Target            string            `json:"target"`
+	Values            map[string]string `json:"values"`
 	// Generate names keys Switchyard should mint itself with crypto/rand. The
 	// value is written to Vault and never returned, logged, or echoed — the
 	// point is that a strong shared key can exist without any human, agent or
@@ -68,13 +69,14 @@ func (h *Handler) ListSecretIntakeTargets(c *gin.Context) {
 	}
 	// Public-safe fields only
 	type row struct {
-		ID          string                        `json:"id"`
-		Label       string                        `json:"label"`
-		Description string                        `json:"description"`
-		VaultPath   string                        `json:"vault_path"`
-		Namespace   string                        `json:"namespace"`
-		Keys        []string                      `json:"keys"`
-		Generation  *secretsintake.GeneratePolicy `json:"generation,omitempty"`
+		InitializationOnly bool                          `json:"initialization_only,omitempty"`
+		ID                 string                        `json:"id"`
+		Label              string                        `json:"label"`
+		Description        string                        `json:"description"`
+		VaultPath          string                        `json:"vault_path"`
+		Namespace          string                        `json:"namespace"`
+		Keys               []string                      `json:"keys"`
+		Generation         *secretsintake.GeneratePolicy `json:"generation,omitempty"`
 	}
 	groups, err := secretsintake.ListGroups()
 	if err != nil {
@@ -84,13 +86,14 @@ func (h *Handler) ListSecretIntakeTargets(c *gin.Context) {
 	out := make([]row, 0, len(targets))
 	for _, t := range targets {
 		out = append(out, row{
-			ID:          t.ID,
-			Label:       t.Label,
-			Description: t.Description,
-			VaultPath:   t.VaultPath,
-			Namespace:   t.Namespace,
-			Keys:        t.Keys,
-			Generation:  t.Generate,
+			InitializationOnly: t.ID == waybillIntakeTarget,
+			ID:                 t.ID,
+			Label:              t.Label,
+			Description:        t.Description,
+			VaultPath:          t.VaultPath,
+			Namespace:          t.Namespace,
+			Keys:               t.Keys,
+			Generation:         t.Generate,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"targets": out, "groups": groups})
@@ -116,6 +119,17 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	if req.Target == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "message": "target is required"})
 		return
+	}
+	// Older servers reject this dedicated request because it intentionally
+	// omits the generic values and generate fields. Older clients cannot
+	// accidentally initialize or rotate this target on an upgraded server.
+	waybill := req.Target == waybillIntakeTarget
+	if waybill != req.WaybillInitialize || (waybill && (len(req.Values) != 0 || len(req.Generate) != 0)) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_waybill_initialization", "message": "Use the dedicated Waybill initialization request without values or generate."})
+		return
+	}
+	if waybill {
+		req.Generate = []string{"waybill_internal_api_key"}
 	}
 	if len(req.Values) == 0 && len(req.Generate) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "message": "values or generate is required"})
@@ -175,7 +189,15 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	var vaultVersion int
 	signingAuthority := target.ID == "karafiel/hcm-signing-bindings" || target.ID == "symbiosis-hcm/signing-bindings"
 	telesiaSessionBootstrap := target.ID == "telesia/web-session" && len(keysGenerated) == 1
-	if signingAuthority || telesiaSessionBootstrap || (target.Generate != nil && target.Generate.Profile != "") {
+	var projectionVersion string
+	if waybill {
+		projectionVersion = h.waybillProjectionVersion(ctx, target)
+		if projectionVersion == "" {
+			c.JSON(http.StatusPreconditionFailed, gin.H{"error": "waybill_projection_unverified", "message": "verify the dedicated projection before initializing Waybill"})
+			return
+		}
+	}
+	if waybill || signingAuthority || telesiaSessionBootstrap || (target.Generate != nil && target.Generate.Profile != "") {
 		initializer, ok := h.vaultClient.(vaultSecretInitializer)
 		if !ok {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initializer_disabled", "message": "atomic secret initialization is unavailable"})
@@ -191,6 +213,10 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, lockbox.ErrSecretInitializationConflict) {
+			if waybill {
+				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Waybill custody exists or changed. Inspect the existing binding before proceeding. No rotation was attempted."})
+				return
+			}
 			if signingAuthority {
 				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "signing authority already exists or changed; inspect and review the existing binding, do not retry blindly"})
 				return
@@ -210,7 +236,7 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	intakeID := fmt.Sprintf("int_%d", now.UnixNano())
 	refreshed := false
 	if target.ExternalSecret != "" && target.Namespace != "" && h.k8sClient != nil && h.k8sClient.DynamicClient != nil {
-		_, refreshErr := h.patchExternalSecretOpsAnnotations(ctx, target.Namespace, target.ExternalSecret, map[string]string{
+		_, refreshErr := h.patchExternalSecretAnnotationsAtVersion(ctx, target.Namespace, target.ExternalSecret, map[string]string{
 			"force-sync":                      fmt.Sprintf("%d", now.Unix()),
 			"enclii.dev/last-ops-operation":   "ops.secrets.intake",
 			"enclii.dev/last-ops-reason":      req.Reason,
@@ -218,7 +244,7 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 			"enclii.dev/secret-intake-id":     intakeID,
 			"enclii.dev/secret-intake-target": target.ID,
 			"enclii.dev/secret-intake-source": intakeSourceLabel(keysWritten, keysGenerated),
-		}, "")
+		}, projectionVersion)
 		refreshed = refreshErr == nil
 	}
 
@@ -244,9 +270,18 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 		Message:                 intakeStatusMessage(keysGenerated),
 	}
 
+	if waybill {
+		// This receipt is immutable. Even a successful patch only requests sync.
+		status.Status = "initialized"
+		status.Message = "Waybill custody initialized. Verify a fresh Ready=True and SecretSynced before caller rollout. Do not resubmit."
+	}
 	if err := h.saveIntakeStatus(ctx, status); err != nil {
 		// Vault write succeeded; status cache failure is non-fatal
-		status.Message = "Secret merged into Vault; status cache unavailable"
+		if waybill {
+			status.Message += " Status cache unavailable."
+		} else {
+			status.Message = "Secret merged into Vault; status cache unavailable"
+		}
 	}
 
 	c.JSON(http.StatusAccepted, status)
