@@ -436,7 +436,7 @@ The `node-maintenance` CronJob (daily 2:30 AM UTC) now exports Prometheus metric
 
 | PVC | Namespace | StorageClass | Size | Status |
 |-----|-----------|--------------|------|--------|
-| postgres-pvc | enclii | longhorn | 10Gi | ✅ Bound |
+| postgres-pvc | enclii | longhorn | 40Gi | ✅ Bound |
 | redis-pvc | enclii | longhorn | 5Gi | ✅ Bound |
 | prometheus-data | monitoring | longhorn | 20Gi | ✅ Bound |
 | alertmanager-data | monitoring | longhorn | 2Gi | ✅ Bound |
@@ -456,7 +456,7 @@ The `node-maintenance` CronJob (daily 2:30 AM UTC) now exports Prometheus metric
 | prometheus-data | attached | ✅ healthy | 20Gi |
 | alertmanager-data | attached | ✅ healthy | 2Gi |
 | grafana-data | attached | ✅ healthy | 5Gi |
-| postgres-pvc | attached | ✅ healthy | 10Gi |
+| postgres-pvc | attached | ✅ healthy | 40Gi |
 | redis-pvc | attached | ✅ healthy | 5Gi |
 
 ---
