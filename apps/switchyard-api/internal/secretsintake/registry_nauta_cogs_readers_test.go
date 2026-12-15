@@ -73,6 +73,7 @@ func TestNautaCogsReaderTargets(t *testing.T) {
 	sort.Strings(onNauta)
 	assert.Equal(t, []string{
 		"nauta/converge-dash-cogs-client",
+		"nauta/converge-dash-estate-client",
 		"nauta/dhanam-cogs-client",
 		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",

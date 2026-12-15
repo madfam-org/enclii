@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-07
+**Last Updated:** 2026-12-15
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -152,6 +152,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
 | `tulana/dhanam-cogs-client` | `secret/tulana` | `dhanam_cogs_client_id`, `dhanam_cogs_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform tulana-dhanam-cogs`; see [Tulana → Dhanam COGS MCP reader](#tulana--dhanam-cogs-mcp-reader-2026-11-17)) |
 | `nauta/<platform>-cogs-client` (three: `dhanam`, `karafiel`, `converge-dash`) | `secret/nauta` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_cogs_*`): **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-<platform>-cogs`; see [Nauta → COGS MCP readers for MADFAM's Lean Canvas](#nauta--cogs-mcp-readers-for-madfams-lean-canvas-2026-12-07)) |
+| `nauta/converge-dash-estate-client` | `secret/nauta` | `converge_dash_estate_client_id`, `converge_dash_estate_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-converge-dash-estate`, only after Janua reserves `converge-dash-estate:read`; see [Nauta → converge-dash estate census reader](#nauta--converge-dash-estate-census-reader-2026-12-15)) |
 | `nauta/international-bank-details` | `secret/nauta` | `international_bank_details`, supplied only, no projection. See [Nauta international receiving instructions](#nauta-international-receiving-instructions). |
 | `nauta/kalya-feed-tokens` | `secret/nauta` | `kalya_feed_tokens` |
 | `nauta/symbiosis-hcm-token` | `secret/nauta` | `symbiosis_hcm_token` |
@@ -1395,6 +1396,52 @@ registry copies: `nauta-dhanam-cogs` = `jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i`,
 3. converge-dash: nothing to list; `DASH_MCP_ENABLED` must be `true`.
 4. nauta adds the three ExternalSecrets, each as an optional `envFrom` on the
    web Deployment, and confirms each reports `SecretSynced`.
+
+### Nauta → converge-dash estate census reader (2026-12-15)
+
+One `client_credentials` client for Nauta's web app to read converge-dash's
+estate census (`GET /api/v1/estate/census` and `/api/v1/estate/census/:repo`,
+contract `estate.census.v1`) for the «Patrimonio de código» view on
+`erp.madfam.io` (RFC 0094 phase P4). Nauta reads the census only from
+Converge (ruling PC-6). The census names every madfam-org repository, private
+and client ones included, so Nauta shows it only on MADFAM's own workspace,
+to MADFAM staff (RFC 0094 §5, PC-8). Read only: exactly
+`converge-dash-estate:read`, never `converge-dash-cogs:read`. Confidential, no
+redirect URIs, org-bound to `madfam-ecosystem`
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`).
+
+| Platform id | Audience | Scope | Target → Vault path | ExternalSecret (namespace `nauta`, planned) | Serving-side admission |
+|---|---|---|---|---|---|
+| `nauta-converge-dash-estate` | `converge-dash` | `converge-dash-estate:read` | `nauta/converge-dash-estate-client` → `secret/nauta` | `nauta-converge-dash-estate` | audience + scope only (no client list, converge-dash#55 `decideEstateAccess`), behind `CONVERGE_ESTATE_ENABLED` |
+
+Like the COGS readers above, the pair has its own ExternalSecret, never
+`nauta-web-secrets`, and intake reports `external_secret_refreshed=false`
+until nauta applies it.
+
+**Before the first run, in order:**
+
+1. Janua reserves `converge-dash-estate:read` and deploys. Today Janua
+   reserves the audience `converge-dash` but not this scope: its namespace
+   `converge-dash-estate` is not in `RESERVED_SCOPE_NAMESPACES` and the scope
+   is in no reserved set (`apps/api/app/core/reserved_oauth_boundaries.py`).
+   Janua's doctrine reserves and deploys a new machine scope before any client
+   carrying it is provisioned.
+2. This registry is deployed (merging it redeploys switchyard-api with the new
+   intake target; `secret/nauta` is already writable).
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-converge-dash-estate --intake-profile default --reason "nauta reads the madfam estate census from converge-dash (rfc 0094 p4)"
+```
+
+Until a CLI release embeds this entry, run a CLI built from `origin/main`, as
+in the section above. The first run creates the client and prints its `jnc_…`
+id. Then:
+
+1. Pin the id in both registry copies and in
+   `registry_nauta_converge_dash_estate_test.go`.
+2. converge-dash: nothing to list; `CONVERGE_ESTATE_ENABLED` must be `true`.
+3. nauta adds the ExternalSecret `nauta-converge-dash-estate` as an optional
+   `envFrom` on the web Deployment and confirms it reports `SecretSynced`.
 
 ### Remediation wave: phynd-crm edge, crawler caller keys, Dhanam metering key (2026-11-09)
 
