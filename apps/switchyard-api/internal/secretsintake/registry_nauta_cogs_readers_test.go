@@ -76,6 +76,7 @@ func TestNautaCogsReaderTargets(t *testing.T) {
 		"nauta/dhanam-cogs-client",
 		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",
+		"nauta/international-bank-details",
 		"nauta/kalya-feed-tokens",
 		"nauta/karafiel-cogs-client",
 		"nauta/oidc-janua",

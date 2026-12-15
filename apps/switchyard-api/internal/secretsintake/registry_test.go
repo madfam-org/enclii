@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 180)
+	assert.Len(t, reg, 181)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 180)
+	require.Len(t, list, 181)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -145,6 +145,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"nauta/dhanam-cogs-client",
 		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",
+		"nauta/international-bank-details",
 		"nauta/kalya-feed-tokens",
 		"nauta/karafiel-cogs-client",
 		"nauta/oidc-janua",
