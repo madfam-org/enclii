@@ -1988,6 +1988,56 @@ platforms:
         - client_credentials
 
   # ---------------------------------------------------------------------------
+  # Nauta → converge-dash estate census reader (2026-12-15, RFC 0094 phase P4).
+  # Nauta's web app reads the estate census (estate.census.v1) ONLY from
+  # Converge (ruling PC-6): GET /api/v1/estate/census and /:repo on
+  # converge-dash's API, for the «Patrimonio de código» view on erp.madfam.io.
+  # The census names every madfam-org repository, private and client ones
+  # included, so Nauta shows it ONLY on MADFAM's own workspace and there only to
+  # MADFAM staff (RFC 0094 §5, PC-8). READ ONLY: client_credentials only,
+  # confidential, no browser leg, exactly converge-dash-estate:read (ONE
+  # colon) on converge-dash's EXISTING API audience; never
+  # converge-dash-cogs:read, the COGS readers' scope (nauta-converge-dash-cogs
+  # above).
+  #
+  # ORG-BOUND to madfam-ecosystem, like the other Nauta readers. converge-dash
+  # keeps no client list: audience converge-dash (its JANUA_AUDIENCE) plus
+  # converge-dash-estate:read is the whole gate (converge-dash#55,
+  # apps/api/src/auth/policy.ts decideEstateAccess), behind
+  # CONVERGE_ESTATE_ENABLED.
+  #
+  # The pair lands at secret/nauta (LOWERCASE keys) through its own intake
+  # target, read by its own DEDICATED, planned ExternalSecret
+  # nauta-converge-dash-estate in namespace nauta, never nauta-web-secrets.
+  #
+  # PROVISION ONLY AFTER JANUA RESERVES converge-dash-estate:read. Janua
+  # reserves the audience converge-dash but not this scope: its namespace
+  # converge-dash-estate is not in RESERVED_SCOPE_NAMESPACES and the scope is in
+  # no reserved set (apps/api/app/core/reserved_oauth_boundaries.py). A new
+  # machine scope is reserved and deployed in Janua before any client carrying
+  # it is provisioned.
+  #
+  # NOT pinned yet: the first provision run CREATES the client and prints its
+  # jnc_… id; pin it here (both copies).
+  # ---------------------------------------------------------------------------
+  nauta-converge-dash-estate:
+    intake_target: nauta/converge-dash-estate-client
+    intake_key_map:
+      converge_dash_estate_client_id: client_id
+      converge_dash_estate_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-converge-dash-estate
+      client_key: nauta-converge-dash-estate  # pragma: allowlist secret
+      audience: converge-dash
+      description: Machine client (client_credentials) for Nauta's web app to read converge-dash's estate census (GET /api/v1/estate/census and /api/v1/estate/census/:repo on its API, contract estate.census.v1) for the «Patrimonio de código» view on erp.madfam.io (RFC 0094 phase P4). Read only, scope converge-dash-estate:read only, never converge-dash-cogs:read. The census names every madfam-org repository, private and client ones included, so Nauta shows it only on MADFAM's own workspace, to MADFAM staff (RFC 0094 §5, PC-8). converge-dash admits it by audience converge-dash (its JANUA_AUDIENCE) and that scope, with no client list, behind CONVERGE_ESTATE_ENABLED. Org-bound to madfam-ecosystem.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - converge-dash-estate:read
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
   # COGS MCP consumers (2026-11-06, RFC 0051 ruling M3). Every platform serves a
   # native COGS MCP at POST /mcp on its own API host, read only in Phase A and
   # off until the owner flips its switch (M6). The first consumers are Selva's
