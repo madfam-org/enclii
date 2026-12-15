@@ -15,8 +15,7 @@ import (
 // erp.madfam.io, shown only on MADFAM's own workspace to MADFAM staff (§5,
 // PC-8). Read only: org-bound to madfam-ecosystem, exactly
 // converge-dash-estate:read on converge-dash's existing API audience,
-// client_credentials only, never a COGS scope, not pinned until the first
-// provision prints its id.
+// client_credentials only, never a COGS scope, with a pinned public client ID.
 func TestLoadRegistry_nautaConvergeDashEstateReaderMachineEdge(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -35,7 +34,7 @@ func TestLoadRegistry_nautaConvergeDashEstateReaderMachineEdge(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, platform, jc.Name)
 	assert.Equal(t, platform, jc.ClientKey)
-	assert.Empty(t, jc.ClientID, "not pinned until the first provision prints it")
+	assert.Equal(t, "jnc_q5x_9TTto5W5TqAJ_rNGYJ6gCNXs63FE", jc.ClientID)
 	assert.Equal(t, "converge-dash", jc.Audience, "converge-dash's existing API audience (its JANUA_AUDIENCE)")
 	assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 		"org-bound to madfam-ecosystem, like the other Nauta readers")

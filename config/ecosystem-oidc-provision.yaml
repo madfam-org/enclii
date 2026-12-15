@@ -2017,8 +2017,7 @@ platforms:
   # machine scope is reserved and deployed in Janua before any client carrying
   # it is provisioned.
   #
-  # NOT pinned yet: the first provision run CREATES the client and prints its
-  # jnc_… id; pin it here (both copies).
+  # Public client ID pinned after initial provisioning.
   # ---------------------------------------------------------------------------
   nauta-converge-dash-estate:
     intake_target: nauta/converge-dash-estate-client
@@ -2027,6 +2026,7 @@ platforms:
       converge_dash_estate_client_secret: client_secret  # pragma: allowlist secret
     janua_client:
       name: nauta-converge-dash-estate
+      client_id: jnc_q5x_9TTto5W5TqAJ_rNGYJ6gCNXs63FE
       client_key: nauta-converge-dash-estate  # pragma: allowlist secret
       audience: converge-dash
       description: Machine client (client_credentials) for Nauta's web app to read converge-dash's estate census (GET /api/v1/estate/census and /api/v1/estate/census/:repo on its API, contract estate.census.v1) for the «Patrimonio de código» view on erp.madfam.io (RFC 0094 phase P4). Read only, scope converge-dash-estate:read only, never converge-dash-cogs:read. The census names every madfam-org repository, private and client ones included, so Nauta shows it only on MADFAM's own workspace, to MADFAM staff (RFC 0094 §5, PC-8). converge-dash admits it by audience converge-dash (its JANUA_AUDIENCE) and that scope, with no client list, behind CONVERGE_ESTATE_ENABLED. Org-bound to madfam-ecosystem.
