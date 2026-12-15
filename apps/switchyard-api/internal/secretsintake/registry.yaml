@@ -1605,7 +1605,7 @@ targets:
   # would hold that all-or-nothing sync until these three exist.
   converge-dash/github-app:
     label: converge-dash GitHub App (estate census, read-only)
-    description: Id, installation id and private key (PEM, base64 on one line) of the GitHub App with read-only metadata, contents, pull requests and checks on madfam-org (internal-devops RFC 0094 PC-5, PC-36). Filed from GitHub's manifest conversion and installation, never typed by a person. Read only by converge-dash, through the ExternalSecret converge-dash-github-app.
+    description: Id, installation id and private key (PEM, base64 on one line) of the GitHub App with read-only metadata, contents, pull requests and checks on madfam-org (internal-devops RFC 0094 PC-5, PC-36). Filed from GitHub's manifest conversion and installation, never typed by a person; submit with --stdin or --value-file, because the masked prompt truncates long values on macOS. Read only by converge-dash, through the ExternalSecret converge-dash-github-app.
     vault_path: secret/converge-dash
     namespace: converge-dash
     external_secret: converge-dash-github-app  # pragma: allowlist secret

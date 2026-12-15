@@ -32,6 +32,7 @@ func TestConvergeGitHubAppTarget(t *testing.T) {
 	assert.True(t, tgt.Generate.Disabled, "GitHub issues these values; a random value is not an App credential")
 	assert.NotEmpty(t, tgt.Label)
 	assert.Contains(t, tgt.Description, "read-only")
+	assert.Contains(t, tgt.Description, "--stdin", "the masked prompt truncates a key this long on macOS")
 	assert.NotContains(t, strings.ToLower(tgt.Description), "write", "a read-only App")
 
 	// No other target on secret/converge-dash shares a key or this ExternalSecret.
