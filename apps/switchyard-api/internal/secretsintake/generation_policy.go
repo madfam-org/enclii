@@ -26,6 +26,14 @@ func validateGenerationPolicy(t Target) error {
 		}
 		return nil
 	}
+	if t.ID == nautaInternationalTarget {
+		if t.VaultPath != "secret/nauta" || t.Namespace != "nauta" || t.ExternalSecret != "" ||
+			!slices.Equal(t.Keys, []string{nautaInternationalKey}) ||
+			t.Generate == nil || *t.Generate != (GeneratePolicy{Disabled: true}) {
+			return fmt.Errorf("target %q requires the fixed supplied-only Nauta intake without projection", t.ID)
+		}
+		return nil
+	}
 	// Identity authority comes from reviewed operator evidence, never entropy.
 	// Keep these supplied-only destinations fixed just like staging OIDC groups.
 	for _, fixed := range []Target{

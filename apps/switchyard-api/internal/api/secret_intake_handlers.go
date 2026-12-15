@@ -303,6 +303,9 @@ func (h *Handler) GetSecretIntakeStatus(c *gin.Context) {
 }
 
 func validateIntakeValues(target secretsintake.Target, values map[string]string) (map[string]interface{}, []string, error) {
+	if err := secretsintake.ValidateNautaInternationalDetails(target.ID, values); err != nil {
+		return nil, nil, err
+	}
 	allowed := make(map[string]struct{}, len(target.Keys))
 	for _, k := range target.Keys {
 		allowed[strings.ToUpper(strings.TrimSpace(k))] = struct{}{}

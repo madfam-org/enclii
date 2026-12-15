@@ -718,6 +718,18 @@ targets:
     generate:
       disabled: true
 
+  # Nauta F4 / P-2. Owner-supplied receiving instructions only. Projection
+  # requires separate approval and a later Nauta change.
+  nauta/international-bank-details:
+    label: Nauta instrucciones de pago internacionales
+    description: Instrucciones de recepción internacional en JSON de una línea. Solo custodia, sin proyección.
+    vault_path: secret/nauta
+    namespace: nauta
+    keys:
+      - international_bank_details
+    generate:
+      disabled: true
+
   nauta/kalya-feed-tokens:
     label: Nauta tokens de feeds de kalya
     description: Tokens con los que nauta lee los feeds de kalya para las superficies de cliente

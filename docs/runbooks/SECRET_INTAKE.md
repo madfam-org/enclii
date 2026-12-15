@@ -152,6 +152,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
 | `tulana/dhanam-cogs-client` | `secret/tulana` | `dhanam_cogs_client_id`, `dhanam_cogs_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform tulana-dhanam-cogs`; see [Tulana → Dhanam COGS MCP reader](#tulana--dhanam-cogs-mcp-reader-2026-11-17)) |
 | `nauta/<platform>-cogs-client` (three: `dhanam`, `karafiel`, `converge-dash`) | `secret/nauta` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_cogs_*`): **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-<platform>-cogs`; see [Nauta → COGS MCP readers for MADFAM's Lean Canvas](#nauta--cogs-mcp-readers-for-madfams-lean-canvas-2026-12-07)) |
+| `nauta/international-bank-details` | `secret/nauta` | `international_bank_details`, supplied only, no projection. See [Nauta international receiving instructions](#nauta-international-receiving-instructions). |
 | `nauta/kalya-feed-tokens` | `secret/nauta` | `kalya_feed_tokens` |
 | `nauta/symbiosis-hcm-token` | `secret/nauta` | `symbiosis_hcm_token` |
 | `angelia/courier-producer-keys` | `secret/angelia` | `courier_producer_key_alarms`, `courier_producer_key_enclii_ops`, `courier_producer_key_tulana`, `courier_producer_key_madfam_site` |
@@ -1790,6 +1791,26 @@ listed both in `values` and `generate`).
 - [Vault Operations](./VAULT_OPERATIONS.md)
 - [CLI: secrets intake](../cli/commands/secrets.md#enclii-secrets-intake)
 - Private bridge gaps: `internal-devops/runbooks/2026-06-15-vault-bridge-gaps.md`
+
+## Nauta international receiving instructions
+
+For Nauta P-2, the owner supplies the approved instructions at an interactive
+masked prompt, after verifying this target is available. Use a generic reason.
+
+```bash
+enclii secrets intake submit nauta/international-bank-details --reason "Nauta P-2 custody"
+```
+
+Enter one line of JSON following Nauta’s `packages/services/src/bank-details.ts`
+international schema. Intake also rejects duplicate fields and inputs above
+32 KiB. Do not put details into command arguments, reasons, logs, tickets or
+source control. The checks validate structure only. The owner verifies the
+receiving account and routing independently.
+
+An accepted receipt means custody only. Retain its ID privately. Generation is
+disabled. This target requests no ExternalSecret refresh. Showing instructions
+in the portal or worker needs a separate approved Nauta projection. Do not
+enable notices or switch a client on the strength of this receipt.
 
 ## Karafiel PAC test-mode key (2026-12-01)
 
