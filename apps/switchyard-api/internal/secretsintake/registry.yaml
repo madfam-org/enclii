@@ -1594,6 +1594,28 @@ targets:
     generate:
       disabled: true
 
+  # converge-dash GitHub App (2026-12-15, internal-devops RFC 0094 phase P2,
+  # rulings PC-5 and PC-36): the read-only App whose installation token
+  # converge-dash alone uses to read the madfam-org estate (PC-6). The values
+  # come from GitHub, not from randomness: the App id and private key from the
+  # manifest conversion, the installation id from installing it. Generation is
+  # therefore disabled. The private key is the PEM base64-encoded on one line,
+  # because intake values are single trimmed strings. It has its own
+  # ExternalSecret, converge-dash-github-app: joining converge-dash-secrets
+  # would hold that all-or-nothing sync until these three exist.
+  converge-dash/github-app:
+    label: converge-dash GitHub App (estate census, read-only)
+    description: Id, installation id and private key (PEM, base64 on one line) of the GitHub App with read-only metadata, contents, pull requests and checks on madfam-org (internal-devops RFC 0094 PC-5, PC-36). Filed from GitHub's manifest conversion and installation, never typed by a person. Read only by converge-dash, through the ExternalSecret converge-dash-github-app.
+    vault_path: secret/converge-dash
+    namespace: converge-dash
+    external_secret: converge-dash-github-app  # pragma: allowlist secret
+    keys:
+      - github_app_id
+      - github_app_installation_id
+      - github_app_private_key_b64
+    generate:
+      disabled: true
+
   # phynd-crm convergence read API bearer (2026-11-04, phynd-crm#123): the one
   # value that converge-dash (dash.madfam.io) presents to phynd-crm's
   # GET /api/v1/convergence/* routes. phynd-crm verifies it, so its canonical
