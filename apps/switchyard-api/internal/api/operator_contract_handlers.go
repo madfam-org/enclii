@@ -250,6 +250,9 @@ func (h *Handler) handleApplyOperatorDryRun(ctx context.Context, prefix, domain,
 		if domain == "resend" && action == "send-test-apply" {
 			return h.handleResendSendTestApplyDryRun(ctx, operation, req), true
 		}
+		if domain == "hetzner" && (action == "storage-snapshot-apply" || action == "storage-protection-apply") {
+			return h.handleHetznerStorageApplyDryRun(ctx, action, operation, req), true
+		}
 		return operatorOperationResponse{}, false
 	}
 	if prefix == "ops" && domain == "apps" && action == "sync-sweep" {
@@ -395,6 +398,10 @@ func (h *Handler) handleApplyOperatorOperation(ctx context.Context, prefix, doma
 	}
 	if prefix == "providers" && domain == "resend" && action == "send-test-apply" {
 		resp, statusCode := h.handleResendSendTestApply(ctx, operation, req)
+		return resp, statusCode, true
+	}
+	if prefix == "providers" && domain == "hetzner" && (action == "storage-snapshot-apply" || action == "storage-protection-apply") {
+		resp, statusCode := h.handleHetznerStorageApply(ctx, action, operation, req)
 		return resp, statusCode, true
 	}
 	if prefix == "ops" && domain == "apps" && action == "sync-sweep" && h.k8sClient != nil && h.k8sClient.DynamicClient != nil {

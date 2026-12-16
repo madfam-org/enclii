@@ -37,6 +37,7 @@ export function ProvidersOverview() {
     cloudflare: '/providers/cloudflare',
     github: '/providers/github',
     porkbun: '/providers/porkbun',
+    hetzner: '/providers/hetzner',
     secrets: '/providers/secrets',
   }
 
@@ -50,7 +51,7 @@ export function ProvidersOverview() {
           <div>
             <h2 className="text-lg font-semibold">Provider Hub</h2>
             <p className="text-sm text-muted-foreground">
-              Enclii-first operator console for Resend, Cloudflare, GitHub, and secrets
+              Enclii-first operator console for Resend, Cloudflare, GitHub, Porkbun, Hetzner, and secrets
             </p>
           </div>
         </div>

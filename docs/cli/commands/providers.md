@@ -30,8 +30,11 @@ renewal reads, Porkbun credential/ping checks, Porkbun auto-renew apply, and
 Porkbun nameserver apply (against MADFAM's registrar account or, with
 `--tenant`/`--project`, a client's own), and R2 usage reads (operations by
 call type, hourly shape, storage; see [Cloudflare R2 usage](#cloudflare-r2-usage)).
-Hetzner and Cloudflare Access remain contract surfaces until their adapters
-are wired; missing coverage returns `adapter_unconfigured`.
+Hetzner Storage Box reads and two Storage Box operations (a manual snapshot,
+delete protection) are wired for tenant zero only; see
+[Hetzner Storage Boxes](#hetzner-storage-boxes). The other Hetzner surfaces and
+Cloudflare Access remain contract surfaces until their adapters are wired;
+missing coverage returns `adapter_unconfigured`.
 
 ## Commands
 
@@ -41,7 +44,7 @@ are wired; missing coverage returns `adapter_unconfigured`.
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
 | `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
-| `enclii providers hetzner nodes|lb|vswitch|storage|firewall` | Robot/Cloud nodes, DR LB, vSwitch, storage boxes, firewall |
+| `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
 
 ## Examples
@@ -132,7 +135,8 @@ Command-specific flags: `porkbun dns-apply` takes `--domain`, `--name` (both der
 - Porkbun domain `renew` is deliberately not wired: it spends account credit and
   requires the caller to pass the exact current price, so it stays a dashboard
   action. `auto-renew-apply` covers the case that actually causes outages.
-- Hetzner surfaces are declared but not yet backed by clients.
+- Hetzner nodes, load balancers, vSwitch and firewall are declared but not yet
+  backed by clients. Storage Boxes are.
 
 ## Cloudflare tunnels-apply: operator procedure
 
@@ -412,6 +416,67 @@ The read authenticates with a read-only token that Switchyard mints and keeps
 in Vault itself, never with the token it provisions with. Until that token
 exists the answer is `adapter_unconfigured`; provision it once with
 [`enclii ops secrets provision-cloudflare-analytics`](ops.md#ops-secrets-provision-cloudflare-analytics).
+
+## Hetzner Storage Boxes
+
+The hetzner provider is the operating organization's own estate, so the
+server answers it to **tenant zero only**: the caller needs the platform rank
+and membership of the team that `ENCLII_TENANT_ZERO_TEAM_ID` names. With that
+variable unset every hetzner call is refused, and the Provider Hub catalog
+does not list the provider to anyone else. Dispatch shows the same data at
+`/providers/hetzner` and one page per box at
+`/providers/hetzner/storage-boxes/<id>`.
+
+```bash
+enclii providers hetzner storage --json            # every box the token's project holds
+enclii providers hetzner storage <box-id> --json   # one box, section by section
+```
+
+| Section of `data` (one box) | What it holds |
+|-----------------------------|---------------|
+| `storage_box` | Type, location, status, access settings, snapshot plan, delete protection, as Hetzner returns them |
+| `usage` | Bytes used (data and snapshots) against the type's quota, and the share used |
+| `snapshots` | Every snapshot, manual and automatic, with counts against each limit and the latest one's age |
+| `subaccounts` | Each subaccount, its home directory and access settings, against the limit |
+| `folders` | The top-level folder names (Hetzner returns names only, no sizes or times) |
+| `streams` | Per backup stream (`pgbackrest`, `longhorn`, `cluster-state`, `secrets-backup`): whether its folder is on the box, whether a writer Enclii can see points at the box (the pgBackRest repositories in `data/pgbackrest-config`, the Longhorn backup targets), and its freshness: `no_writer`, `unmeasured` (a writer points here but reports no last write Enclii reads) or `unknown` |
+| `ssh_keys` | Not readable: the Hetzner API cannot list or change a box's authorized keys once it exists |
+
+A section that cannot be read is reported in place with its error; the others
+are returned. A folder on the box that no writer refreshes is named in a
+warning.
+
+### Operations
+
+Both are dry runs unless `--apply`, take the box id as the target, and execute
+only the reviewed plan: the apply is refused without `--expect-plan` set to
+the dry run's `plan_fingerprint`, and refused again if the box changed since.
+
+```bash
+enclii providers hetzner storage-snapshot-apply <box-id> --description "before the restore drill"
+enclii providers hetzner storage-snapshot-apply <box-id> --description "before the restore drill" \
+  --apply --expect-plan <plan_fingerprint> --reason "..."
+
+enclii providers hetzner storage-protection-apply <box-id> --delete-protection on
+enclii providers hetzner storage-protection-apply <box-id> --delete-protection on \
+  --apply --expect-plan <plan_fingerprint> --reason "..."
+```
+
+A snapshot is refused when the box already holds its type's manual-snapshot
+limit; Enclii never deletes snapshots. Turning protection on when it is on is
+a `noop`.
+
+### Credentials
+
+Two Vault-held Hetzner Console API tokens, read at request time and never
+returned: `enclii/hetzner-storage-read` (Console permission "Read") for every
+read and every dry run, and `enclii/hetzner-storage-write` ("Read & Write")
+used only at apply time. Hetzner has no API that mints a Console token, so
+neither can be generated by Enclii: the account holder creates each once in
+the Hetzner Console project that holds the box and enters it with
+`enclii secrets intake <target>`, which writes it straight to Vault. Until a
+token exists, the operations that need it answer `adapter_unconfigured` and
+name the intake target.
 
 ## Cloudflare credential readiness
 

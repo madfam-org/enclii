@@ -121,9 +121,9 @@ var providerCapabilities = []operatorCapability{
 	},
 	{
 		Name:        "hetzner",
-		Status:      "contract",
-		Description: "Robot/Cloud nodes, load balancers, vSwitch, Storage Boxes, and firewall ops",
-		Actions:     []string{"nodes", "lb", "vswitch", "storage", "firewall"},
+		Status:      "partial",
+		Description: "The operating organization's own estate, answering to tenant zero only (platform rank and membership of the operating team). storage reads the Storage Boxes of the token's project, or one box by id (usage against quota, snapshots, subaccounts, top-level folders, and per backup stream whether a writer points at the box), with a read-only Hetzner token from Vault; storage-snapshot-apply takes a manual snapshot and storage-protection-apply turns delete protection on or off, each plan-fingerprint guarded and run with a separate read-and-write token. Robot/Cloud nodes, load balancers, vSwitch and firewall ops are contract-first",
+		Actions:     []string{"nodes", "lb", "vswitch", "storage", "storage-snapshot-apply", "storage-protection-apply", "firewall"},
 		Scopes:      []string{"target"},
 	},
 }

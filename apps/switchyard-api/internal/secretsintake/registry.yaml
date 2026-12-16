@@ -366,6 +366,39 @@ targets:
     generate:
       disabled: true
 
+  # Hetzner Storage Box tokens (2026-12-16). Read by the hetzner provider
+  # (`enclii providers hetzner storage` and the Storage Box page in Dispatch),
+  # which answers to tenant zero only. Switchyard reads them from Vault at
+  # request time; projected nowhere, so no ExternalSecret and no restart.
+  #
+  # NOT GENERATED, AND NOT MINTABLE BY ENCLII. Hetzner offers no API that
+  # creates a Console API token: the account holder creates each one in the
+  # Hetzner Console project that holds the box, once, and enters it with
+  # `enclii secrets intake <target>`, which writes it straight to Vault. Two
+  # tokens so that the page never holds a credential that can change the box:
+  # the read token has the Console's "Read" permission, the write token "Read
+  # & Write" and is used only by the *-apply operations. Same Vault path as
+  # the other enclii targets (the write is a merge).
+  enclii/hetzner-storage-read:
+    label: Hetzner Storage Box (read-only Console API token)
+    description: Hetzner Console API token with Read permission on the project that holds the Storage Box. Created once in the Hetzner Console by the account holder (Hetzner has no API that mints one) and entered here; read by `enclii providers hetzner storage` from Vault at request time; projected nowhere.
+    vault_path: secret/enclii
+    namespace: enclii
+    keys:
+      - hetzner_storage_read_token
+    generate:
+      disabled: true
+
+  enclii/hetzner-storage-write:
+    label: Hetzner Storage Box (read-and-write Console API token)
+    description: Hetzner Console API token with Read & Write permission on the project that holds the Storage Box, used only by `enclii providers hetzner storage-snapshot-apply` and `storage-protection-apply` at apply time. Created once in the Hetzner Console by the account holder and entered here; projected nowhere.
+    vault_path: secret/enclii
+    namespace: enclii
+    keys:
+      - hetzner_storage_write_token
+    generate:
+      disabled: true
+
   enclii/internal-api-key:
     label: Enclii internal API key
     description: Switchyard ↔ Roundhouse internal auth
