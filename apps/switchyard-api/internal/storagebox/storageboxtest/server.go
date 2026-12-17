@@ -57,7 +57,7 @@ func New(t testing.TB, user, password string) *Box {
 	if err != nil {
 		t.Fatal(err)
 	}
-	box := &Box{User: user, password: password, HostKeys: []ssh.Signer{edSigner, ecSigner}, listener: listener}
+	box := &Box{User: user, password: password, HostKeys: []ssh.Signer{edSigner, ecSigner}, listener: listener} // pragma: allowlist secret -- a test fake's field, not a credential
 	t.Cleanup(func() { _ = listener.Close() })
 	go box.serve()
 	return box
@@ -68,7 +68,7 @@ func New(t testing.TB, user, password string) *Box {
 func (b *Box) SetPassword(password string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.password = password
+	b.password = password // pragma: allowlist secret -- a variable or object name, not a credential
 }
 
 // SetUser changes the username the box accepts.

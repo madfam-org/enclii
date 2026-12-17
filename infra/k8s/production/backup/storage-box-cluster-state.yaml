@@ -54,13 +54,13 @@ spec:
   # Explicit entries, not a template over `dataFrom`: a missing property must
   # fail the sync (see platform-infra/pgbackrest-repo2.externalsecret.yaml).
   data:
-    - secretKey: host
+    - secretKey: host  # pragma: allowlist secret -- Secret key or object name, not a credential
       remoteRef: {key: secret/enclii, property: storage_box_cluster_state_host}
-    - secretKey: username
+    - secretKey: username  # pragma: allowlist secret -- Secret key or object name, not a credential
       remoteRef: {key: secret/enclii, property: storage_box_cluster_state_username}
     - secretKey: id_ed25519  # pragma: allowlist secret -- Secret key name, not a credential
       remoteRef: {key: secret/enclii, property: storage_box_cluster_state_private_key}
-    - secretKey: known_hosts
+    - secretKey: known_hosts  # pragma: allowlist secret -- Secret key or object name, not a credential
       remoteRef: {key: secret/enclii, property: storage_box_cluster_state_known_hosts}
 ---
 apiVersion: v1
@@ -279,12 +279,12 @@ spec:
             # Empty until enrollment (optional).
             - name: box
               secret:
-                secretName: storage-box-cluster-state
+                secretName: storage-box-cluster-state  # pragma: allowlist secret -- Secret key or object name, not a credential
                 optional: true
                 defaultMode: 0440
             - name: box-host
               secret:
-                secretName: storage-box-cluster-state
+                secretName: storage-box-cluster-state  # pragma: allowlist secret -- Secret object name, not a credential
                 optional: true
                 defaultMode: 0440
                 items:
