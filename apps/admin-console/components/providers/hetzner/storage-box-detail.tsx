@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Archive, Camera, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Archive, CalendarClock, Camera, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Button } from '@enclii/ui-components/button'
 import { Badge } from '@enclii/ui-components/badge'
 import { providerApi } from '@/lib/provider-api'
 import { OperationPlanDialog } from '@/components/providers/operation-plan-dialog'
 import type { OperatorResponse } from '@/types/providers'
-import type { HetznerAccessSettings, HetznerSnapshotPlan, StorageBoxDetail } from '@/types/hetzner'
+import type { HetznerAccessSettings, StorageBoxDetail } from '@/types/hetzner'
 import {
   BoxStatusBadge,
   ErrorPanel,
@@ -20,17 +20,14 @@ import {
   UsageMeter,
   WarningsPanel,
 } from '@/components/providers/hetzner/parts'
-
-const WEEKDAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-
-function describePlan(plan: HetznerSnapshotPlan | null): string {
-  if (!plan) return 'None: no automatic snapshots'
-  const at = `${String(plan.hour).padStart(2, '0')}:${String(plan.minute).padStart(2, '0')} UTC`
-  let when = `Daily at ${at}`
-  if (plan.day_of_month) when = `Monthly on day ${plan.day_of_month} at ${at}`
-  else if (plan.day_of_week) when = `Weekly on ${WEEKDAYS[plan.day_of_week] ?? `day ${plan.day_of_week}`} at ${at}`
-  return `${when}, keeps ${plan.max_snapshots}`
-}
+import {
+  describePlan,
+  draftFromPlan,
+  draftProblems,
+  draftToArgs,
+  SnapshotPlanForm,
+  type SnapshotPlanDraft,
+} from '@/components/providers/hetzner/snapshot-plan-form'
 
 function describeAccess(access: HetznerAccessSettings): string {
   const on = [
@@ -47,13 +44,14 @@ function countOf(count: number | undefined, limit: number | null | undefined): s
   return limit === null || limit === undefined ? String(count) : `${count} of ${limit}`
 }
 
-type Operation = 'snapshot' | 'protection'
+type Operation = 'snapshot' | 'protection' | 'snapshot-plan'
 
 export function StorageBoxDetailView({ boxId }: { boxId: string }) {
   const [response, setResponse] = useState<OperatorResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [operation, setOperation] = useState<Operation | null>(null)
+  const [planDraft, setPlanDraft] = useState<SnapshotPlanDraft | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -73,6 +71,13 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
 
   const data = response?.status === 'succeeded' ? (response.data as unknown as StorageBoxDetail) : null
   const box = data?.storage_box
+  const automaticLimit = box?.storage_box_type.automatic_snapshot_limit ?? null
+
+  const startOperation = (next: Operation) => {
+    if (next === 'snapshot-plan' && box) setPlanDraft(draftFromPlan(box.snapshot_plan, automaticLimit))
+    setOperation(next)
+  }
+  const planArgs = planDraft ? draftToArgs(planDraft) : {}
 
   return (
     <div className="space-y-6">
@@ -134,7 +139,7 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
               <SubaccountsSection data={data} />
             </div>
             <aside className="space-y-6">
-              <OperationsPanel data={data} onOperation={setOperation} />
+              <OperationsPanel data={data} onOperation={startOperation} />
               <FoldersAndKeys data={data} />
             </aside>
           </div>
@@ -175,6 +180,30 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
             })}
             onSuccess={() => load()}
           />
+          <OperationPlanDialog
+            open={operation === 'snapshot-plan'}
+            onOpenChange={(open) => !open && setOperation(null)}
+            title={box.snapshot_plan ? 'Change the snapshot plan' : 'Enable automatic snapshots'}
+            description={`Hetzner keeps one plan per box and runs it in UTC. Current plan: ${describePlan(box.snapshot_plan)}.`}
+            provider="hetzner"
+            action="storage-snapshot-plan-apply"
+            requestBody={{ args: { target: String(box.id), ...planArgs } }}
+            canPlan={planDraft !== null && draftProblems(planDraft, automaticLimit).length === 0}
+            canApply={(plan) => plan.status === 'ready_to_apply'}
+            applyBodyFromPlan={(plan) => ({
+              args: { target: String(box.id), ...planArgs, expect_plan: String(plan.data?.plan_fingerprint ?? '') },
+            })}
+            onSuccess={() => load()}
+          >
+            {planDraft && (
+              <SnapshotPlanForm
+                draft={planDraft}
+                onChange={setPlanDraft}
+                automaticLimit={automaticLimit}
+                automaticCount={data.snapshots.automatic_count}
+              />
+            )}
+          </OperationPlanDialog>
         </>
       )}
     </div>
@@ -390,6 +419,15 @@ function OperationsPanel({ data, onOperation }: { data: StorageBoxDetail; onOper
         >
           <ShieldCheck className="size-4" />
           {box.protection.delete ? 'Turn delete protection off' : 'Turn delete protection on'}
+        </Button>
+        <Button
+          variant="outline"
+          className="w-full justify-start gap-2"
+          disabled={!writeReady || box.status !== 'active'}
+          onClick={() => onOperation('snapshot-plan')}
+        >
+          <CalendarClock className="size-4" />
+          {box.snapshot_plan ? 'Change the snapshot plan' : 'Enable automatic snapshots'}
         </Button>
       </div>
       {!writeReady && (

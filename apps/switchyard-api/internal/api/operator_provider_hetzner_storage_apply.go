@@ -16,10 +16,26 @@ import (
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/hetzner"
 )
 
-// The two Storage Box applies: providers.hetzner.storage-snapshot-apply and
-// providers.hetzner.storage-protection-apply. See
+// The Storage Box applies: providers.hetzner.storage-snapshot-apply,
+// providers.hetzner.storage-protection-apply and
+// providers.hetzner.storage-snapshot-plan-apply. See
 // operator_provider_hetzner_storage.go for the read, the credentials and the
-// tenant-zero rule that covers both.
+// tenant-zero rule that covers them all.
+//
+// What Enclii may change on a box is the owner's ruling IR-5 of internal-devops
+// RFC 0102 (2026-12-16): a manual snapshot, delete protection, and enabling or
+// changing the automatic snapshot plan. Never a rollback, a snapshot delete, a
+// type change, access settings or a box delete; those stay in the Hetzner
+// Console as break-glass.
+
+// hetznerStorageApplies are the apply actions the hetzner provider serves.
+var hetznerStorageApplies = map[string]bool{
+	"storage-snapshot-apply":      true,
+	"storage-protection-apply":    true,
+	"storage-snapshot-plan-apply": true,
+}
+
+func isHetznerStorageApply(action string) bool { return hetznerStorageApplies[action] }
 
 // hetznerStoragePlan is one reading of a box and the change planned from it.
 // The dry run and the apply both build it, so the apply executes exactly the
@@ -29,9 +45,11 @@ type hetznerStoragePlan struct {
 	box         *hetzner.StorageBox
 	data        gin.H
 	fingerprint string
-	mutation    string // "create", "enable", "disable" or "noop"
+	mutation    string // "create", "enable", "disable", "change" or "noop"
 	description string
 	protect     bool
+	// schedule is the snapshot plan storage-snapshot-plan-apply sets.
+	schedule *hetzner.SnapshotPlan
 }
 
 func hetznerFingerprint(parts ...string) string {
@@ -92,6 +110,15 @@ func (h *Handler) hetznerStorageLoad(ctx context.Context, action, operation stri
 			return fail("invalid_request", "hetzner.storage-protection-apply requires args.delete_protection, on or off", http.StatusBadRequest, []string{"args.delete_protection must be on or off"}, nil)
 		}
 		data["desired_delete_protection"] = plan.protect
+	case "storage-snapshot-plan-apply":
+		schedule, problems := parseSnapshotPlanArgs(req)
+		if len(problems) > 0 {
+			return fail("invalid_request", "hetzner.storage-snapshot-plan-apply rejected the plan", http.StatusBadRequest, problems,
+				[]string{"pass max_snapshots, hour and minute (UTC), and at most one of day_of_week (1 Monday to 7 Sunday) or day_of_month (1 to 31); neither means every day"})
+		}
+		plan.schedule = schedule
+		data["desired_snapshot_plan"] = schedule
+		data["desired_snapshot_plan_text"] = describeSnapshotPlan(schedule)
 	}
 
 	token, err := h.hetznerToken(ctx, hetznerStorageReadIntakeTarget)
@@ -155,6 +182,52 @@ func (h *Handler) hetznerStorageLoad(ctx context.Context, action, operation stri
 			plan.mutation = "disable"
 		}
 		plan.fingerprint = hetznerFingerprint(strconv.FormatInt(id, 10), "protection", strconv.FormatBool(box.Protection.Delete), strconv.FormatBool(plan.protect))
+	case "storage-snapshot-plan-apply":
+		data["current_snapshot_plan"] = box.SnapshotPlan
+		data["current_snapshot_plan_text"] = describeSnapshotPlan(box.SnapshotPlan)
+		limit := box.StorageBoxType.AutomaticSnapshotLimit
+		data["automatic_snapshot_limit"] = limit
+		if limit != nil && plan.schedule.MaxSnapshots > *limit {
+			return fail("invalid_request", fmt.Sprintf("max_snapshots %d is above the %d automatic snapshots a %s box keeps; nothing was planned", plan.schedule.MaxSnapshots, *limit, box.StorageBoxType.Name),
+				http.StatusBadRequest, []string{fmt.Sprintf("args.max_snapshots must be between 1 and %d for this box", *limit)}, nil)
+		}
+		snapshots, err := client.ListSnapshots(ctx, id)
+		if err != nil {
+			return fail("provider_read_failed", fmt.Sprintf("the snapshots of Storage Box %d could not be read, so what the plan would rotate out is unknown and nothing was planned", id),
+				http.StatusBadGateway, []string{err.Error()}, nil)
+		}
+		automatic := 0
+		for _, snap := range snapshots {
+			if snap.IsAutomatic {
+				automatic++
+			}
+		}
+		data["automatic_snapshots"] = automatic
+		// A plan keeps the newest max_snapshots automatic snapshots and
+		// Hetzner deletes the rest. One that keeps fewer than the box already
+		// holds would delete snapshots that exist today because of this
+		// change, and Enclii never deletes snapshots (IR-5).
+		if int64(automatic) > plan.schedule.MaxSnapshots {
+			data["refusal"] = "would_delete_snapshots"
+			excess := int64(automatic) - plan.schedule.MaxSnapshots
+			return fail("would_delete_snapshots",
+				fmt.Sprintf("Storage Box %d holds %d automatic snapshots; a plan that keeps %d would make Hetzner delete the oldest %d, and Enclii never deletes snapshots. Nothing was planned",
+					id, automatic, plan.schedule.MaxSnapshots, excess),
+				http.StatusConflict, nil, []string{
+					fmt.Sprintf("keep max_snapshots at %d or more, then rerun the dry run", automatic),
+					"or lower it in the Hetzner Console, where deleting those snapshots is a person's decision",
+				})
+		}
+		switch {
+		case box.SnapshotPlan == nil:
+			plan.mutation = "enable"
+		case sameSnapshotPlan(*box.SnapshotPlan, *plan.schedule):
+			plan.mutation = "noop"
+		default:
+			plan.mutation = "change"
+		}
+		plan.fingerprint = hetznerFingerprint(strconv.FormatInt(id, 10), "snapshot-plan",
+			snapshotPlanKey(box.SnapshotPlan), snapshotPlanKey(plan.schedule), strconv.Itoa(automatic))
 	}
 	steps[2].Status = "completed"
 	data["mutation"] = plan.mutation
@@ -189,18 +262,24 @@ func (h *Handler) handleHetznerStorageApplyDryRun(ctx context.Context, action, o
 	write, err := h.hetznerToken(ctx, hetznerStorageWriteIntakeTarget)
 	writeConfigured := err == nil && write != ""
 	plan.data["write_configured"] = writeConfigured
-	switch plan.mutation {
-	case "create":
+	switch {
+	case plan.mutation == "noop":
+		resp.Status = "noop"
+		resp.Summary = hetznerNoopSummary(plan, "nothing to apply")
+		return resp
+	case action == "storage-snapshot-plan-apply" && plan.mutation == "enable":
+		resp.Summary = fmt.Sprintf("will enable automatic snapshots on %s: %s", plan.box.Name, describeSnapshotPlan(plan.schedule))
+		resp.Warnings = append(resp.Warnings, snapshotPlanWarnings(plan)...)
+	case action == "storage-snapshot-plan-apply":
+		resp.Summary = fmt.Sprintf("will change the snapshot plan of %s from %s to %s", plan.box.Name, describeSnapshotPlan(plan.box.SnapshotPlan), describeSnapshotPlan(plan.schedule))
+		resp.Warnings = append(resp.Warnings, snapshotPlanWarnings(plan)...)
+	case plan.mutation == "create":
 		resp.Summary = fmt.Sprintf("will create a manual snapshot of %s (%q)", plan.box.Name, plan.description)
-	case "enable":
+	case plan.mutation == "enable":
 		resp.Summary = fmt.Sprintf("will turn delete protection ON for %s", plan.box.Name)
-	case "disable":
+	case plan.mutation == "disable":
 		resp.Summary = fmt.Sprintf("will turn delete protection OFF for %s", plan.box.Name)
 		resp.Warnings = append(resp.Warnings, "with protection off, the box can be deleted from the Hetzner Console or API")
-	case "noop":
-		resp.Status = "noop"
-		resp.Summary = fmt.Sprintf("%s already has delete protection %s; nothing to apply", plan.box.Name, onOff(plan.protect))
-		return resp
 	}
 	if !writeConfigured {
 		resp.Warnings = append(resp.Warnings, "the read-and-write token ("+hetznerStorageWriteIntakeTarget+") has not been entered, so the apply will be refused")
@@ -241,7 +320,7 @@ func (h *Handler) handleHetznerStorageApply(ctx context.Context, action, operati
 	}
 	if plan.mutation == "noop" {
 		resp.Status = "noop"
-		resp.Summary = fmt.Sprintf("%s already has delete protection %s; nothing was applied", plan.box.Name, onOff(plan.protect))
+		resp.Summary = hetznerNoopSummary(plan, "nothing was applied")
 		steps[3].Status = "skipped"
 		return resp, http.StatusOK
 	}
@@ -270,8 +349,15 @@ func (h *Handler) handleHetznerStorageApply(ctx context.Context, action, operati
 		return resp, http.StatusBadGateway
 	}
 
-	switch plan.mutation {
-	case "create":
+	switch {
+	case action == "storage-snapshot-plan-apply":
+		hAction, err := client.EnableSnapshotPlan(ctx, plan.id, *plan.schedule)
+		if err != nil {
+			return applyFailed(err)
+		}
+		plan.data["hetzner_action"] = hAction
+		resp.Summary = fmt.Sprintf("snapshot plan of %s set through Enclii: %s", plan.box.Name, describeSnapshotPlan(plan.schedule))
+	case plan.mutation == "create":
 		labels := map[string]string{"managed-by": "enclii"}
 		snapshot, hAction, err := client.CreateSnapshot(ctx, plan.id, plan.description, labels)
 		if err != nil {
@@ -280,7 +366,7 @@ func (h *Handler) handleHetznerStorageApply(ctx context.Context, action, operati
 		plan.data["snapshot"] = snapshot
 		plan.data["hetzner_action"] = hAction
 		resp.Summary = fmt.Sprintf("snapshot of %s requested through Enclii", plan.box.Name)
-	case "enable", "disable":
+	case plan.mutation == "enable" || plan.mutation == "disable":
 		hAction, err := client.ChangeProtection(ctx, plan.id, plan.protect)
 		if err != nil {
 			return applyFailed(err)

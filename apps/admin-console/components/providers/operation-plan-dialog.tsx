@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -34,6 +34,14 @@ type OperationPlanDialogProps = {
   applyBodyFromPlan?: (plan: OperatorResponse) => Record<string, unknown>
   /** Whether the reviewed plan can be applied. Omitted: always. */
   canApply?: (plan: OperatorResponse) => boolean
+  /**
+   * Inputs the plan is built from (requestBody follows them). They are locked
+   * once a plan exists, so the apply sends exactly what was reviewed; "Edit
+   * inputs" discards the plan and unlocks them.
+   */
+  children?: ReactNode
+  /** Whether the inputs are complete enough to plan. Omitted: always. */
+  canPlan?: boolean
 }
 
 export function OperationPlanDialog({
@@ -48,6 +56,8 @@ export function OperationPlanDialog({
   onSuccess,
   applyBodyFromPlan,
   canApply,
+  children,
+  canPlan = true,
 }: OperationPlanDialogProps) {
   const [phase, setPhase] = useState<'idle' | 'planning' | 'planned' | 'applying' | 'done'>('idle')
   const [plan, setPlan] = useState<OperatorResponse | null>(null)
@@ -59,6 +69,13 @@ export function OperationPlanDialog({
     setPhase('idle')
     setPlan(null)
     setResult(null)
+    setReason('')
+    setError(null)
+  }
+
+  const editInputs = () => {
+    setPhase('idle')
+    setPlan(null)
     setReason('')
     setError(null)
   }
@@ -128,7 +145,17 @@ export function OperationPlanDialog({
           </div>
         )}
 
-        {phase === 'idle' && (
+        {children && (
+          <fieldset
+            disabled={phase !== 'idle'}
+            aria-label="Inputs"
+            className="min-w-0 space-y-4 disabled:opacity-70"
+          >
+            {children}
+          </fieldset>
+        )}
+
+        {phase === 'idle' && !children && (
           <p className="text-sm text-muted-foreground">
             Run a dry-run plan first. Review steps, then apply with an audit reason.
           </p>
@@ -179,8 +206,13 @@ export function OperationPlanDialog({
 
         <DialogFooter className="gap-2">
           {phase === 'idle' && (
-            <Button onClick={runPlan} className="gap-2">
+            <Button onClick={runPlan} disabled={!canPlan} className="gap-2">
               Dry-run plan
+            </Button>
+          )}
+          {phase === 'planned' && children && (
+            <Button variant="ghost" onClick={editInputs}>
+              Edit inputs
             </Button>
           )}
           {phase === 'planned' && !applicable && (

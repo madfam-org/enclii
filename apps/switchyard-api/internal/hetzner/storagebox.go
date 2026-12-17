@@ -2,7 +2,8 @@
 // API (https://api.hetzner.com/v1, the API that replaced the Robot webservice
 // for Storage Boxes). It covers only what Enclii's Storage Box page and its
 // operations use: reading a box, its snapshots, subaccounts and folders,
-// creating a manual snapshot, and changing delete protection.
+// creating a manual snapshot, changing delete protection, and enabling or
+// changing the automatic snapshot plan.
 //
 // Authentication is a Hetzner Console project API token. Hetzner offers no
 // API that mints such a token, so the client never creates one; callers read
@@ -358,6 +359,22 @@ func (c *Client) CreateSnapshot(ctx context.Context, id int64, description strin
 		return nil, nil, err
 	}
 	return resp.Snapshot, resp.Action, nil
+}
+
+// EnableSnapshotPlan sets the box's automatic snapshot plan. A box has at most
+// one plan: Hetzner deletes the existing plan before it sets up this one, so
+// the same call enables a plan or changes it. DayOfWeek and DayOfMonth are
+// sent as null when nil (every day). Snapshots already taken are not touched
+// by the call itself, but once the plan runs Hetzner deletes the oldest
+// automatic snapshots beyond MaxSnapshots.
+func (c *Client) EnableSnapshotPlan(ctx context.Context, id int64, plan SnapshotPlan) (*Action, error) {
+	var resp struct {
+		Action *Action `json:"action"`
+	}
+	if err := c.do(ctx, http.MethodPost, fmt.Sprintf("/storage_boxes/%d/actions/enable_snapshot_plan", id), nil, plan, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Action, nil
 }
 
 // ChangeProtection turns delete protection on or off.

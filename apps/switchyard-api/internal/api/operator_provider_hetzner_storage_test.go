@@ -58,6 +58,9 @@ type hetznerFake struct {
 	postBodies  []map[string]any
 	authSeen    []string
 	snapLimit   int
+	// plan is the box's snapshot_plan as JSON ("null" for none).
+	plan      string
+	autoSnaps int
 }
 
 func (f *hetznerFake) handler(t *testing.T) http.Handler {
@@ -71,7 +74,7 @@ func (f *hetznerFake) handler(t *testing.T) http.Handler {
 				"location":{"name":"loc-a","city":"City A"},"protection":{"delete":` + boolStr(f.protection) + `},
 				"access_settings":{"ssh_enabled":false,"samba_enabled":false,"webdav_enabled":false,"reachable_externally":true},
 				"server":"` + hetznerFixtureServer + `","username":"u000","stats":{"size":250,"size_data":200,"size_snapshots":50},
-				"snapshot_plan":{"max_snapshots":10,"minute":0,"hour":3,"day_of_week":null,"day_of_month":null},
+				"snapshot_plan":` + f.plan + `,
 				"created":"2026-05-04T00:00:00+00:00"}`
 		}
 		switch {
@@ -83,7 +86,10 @@ func (f *hetznerFake) handler(t *testing.T) http.Handler {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":{"code":"not_found","message":"Storage Box not found"}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/storage_boxes/42/snapshots":
-			items := []string{`{"id":900,"name":"auto","is_automatic":true,"created":"2026-12-16T03:00:00+00:00","stats":{"size":10}}`}
+			var items []string
+			for i := 0; i < f.autoSnaps; i++ {
+				items = append(items, `{"id":`+hetznerItoa(900+i)+`,"name":"auto","is_automatic":true,"created":"2026-12-1`+hetznerItoa(6-i%7)+`T03:00:00+00:00","stats":{"size":10}}`)
+			}
 			for i := 0; i < f.manualSnaps; i++ {
 				items = append(items, `{"id":`+hetznerItoa(100+i)+`,"name":"manual","is_automatic":false,"created":"2026-12-01T00:00:00+00:00","stats":{"size":5}}`)
 			}
@@ -98,6 +104,12 @@ func (f *hetznerFake) handler(t *testing.T) http.Handler {
 			f.posts = append(f.posts, r.URL.Path)
 			f.postBodies = append(f.postBodies, body)
 			w.WriteHeader(http.StatusCreated)
+			if strings.HasSuffix(r.URL.Path, "/enable_snapshot_plan") {
+				raw, _ := json.Marshal(body)
+				f.plan = string(raw)
+				_, _ = io.WriteString(w, `{"action":{"id":3,"command":"enable_snapshot_plan","status":"running"}}`)
+				return
+			}
 			if strings.HasSuffix(r.URL.Path, "/snapshots") {
 				f.manualSnaps++
 				_, _ = io.WriteString(w, `{"snapshot":{"id":555},"action":{"id":1,"command":"create_snapshot","status":"running"}}`)
@@ -136,7 +148,8 @@ func pgbackrestConfigMap(conf string) *corev1.ConfigMap {
 func newHetznerFixture(t *testing.T, readToken, writeToken, pgbackrestConf string) *hetznerFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	fake := &hetznerFake{manualSnaps: 1, snapLimit: 10}
+	fake := &hetznerFake{manualSnaps: 1, snapLimit: 10, autoSnaps: 1,
+		plan: `{"max_snapshots":10,"minute":0,"hour":3,"day_of_week":null,"day_of_month":null}`}
 	srv := httptest.NewServer(fake.handler(t))
 	t.Cleanup(srv.Close)
 	vault := &hetznerVault{data: map[string]map[string]any{"secret/enclii": {}}}
@@ -354,6 +367,8 @@ func TestHetznerIsAPartialProviderWithItsApplies(t *testing.T) {
 		require.True(t, operationSupported("hetzner", "storage", providerCapabilities))
 		require.True(t, operationSupported("hetzner", "storage-snapshot-apply", providerCapabilities))
 		require.True(t, operationSupported("hetzner", "storage-protection-apply", providerCapabilities))
+		require.True(t, operationSupported("hetzner", "storage-snapshot-plan-apply", providerCapabilities))
+		require.False(t, isReadOnlyOperatorAction("providers", "hetzner", "storage-snapshot-plan-apply"))
 		require.True(t, isReadOnlyOperatorAction("providers", "hetzner", "storage"))
 		require.False(t, isReadOnlyOperatorAction("providers", "hetzner", "storage-snapshot-apply"))
 		return

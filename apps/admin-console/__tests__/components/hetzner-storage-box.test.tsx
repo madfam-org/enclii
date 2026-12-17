@@ -21,7 +21,7 @@ jest.mock('lucide-react', () => {
     Component.displayName = name
     return Component
   }
-  const names = ['Archive', 'ArrowLeft', 'Camera', 'KeyRound', 'RefreshCw', 'ShieldCheck', 'ShieldOff',
+  const names = ['Archive', 'ArrowLeft', 'CalendarClock', 'Camera', 'KeyRound', 'RefreshCw', 'ShieldCheck', 'ShieldOff',
     'Loader2', 'CheckCircle2', 'AlertTriangle', 'X']
   return Object.fromEntries(names.map((name) => [name, icon(name)]))
 })
@@ -192,6 +192,64 @@ describe('StorageBoxDetailView', () => {
       'storage-snapshot-apply',
       { dry_run: false, reason: 'before the drill', args: { target: '42', expect_plan: 'plan-fixture-1' } },
     ])
+  })
+
+  it('plans and applies a snapshot plan from the form, sending what was reviewed', async () => {
+    mocked.hetznerStorage.mockResolvedValue(detailResponse())
+    mocked.operation
+      .mockResolvedValueOnce({
+        operation: 'providers.hetzner.storage-snapshot-plan-apply',
+        status: 'ready_to_apply',
+        dry_run: true,
+        summary: 'will change the snapshot plan of backups',
+        data: { plan_fingerprint: 'plan-fixture-3' },
+      })
+      .mockResolvedValueOnce({
+        operation: 'providers.hetzner.storage-snapshot-plan-apply',
+        status: 'succeeded',
+        dry_run: false,
+        summary: 'snapshot plan of backups set through Enclii',
+      })
+    render(<StorageBoxDetailView boxId="42" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Change the snapshot plan/ }))
+
+    // Prefilled from the current plan: daily at 03:00, keeping 10.
+    expect(screen.getByLabelText('Automatic snapshots to keep')).toHaveValue('10')
+    expect(screen.getByRole('radio', { name: 'Daily' })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Weekly' }))
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '7' } })
+    fireEvent.change(screen.getByLabelText('Hour (UTC)'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Minute'), { target: { value: '30' } })
+    fireEvent.change(screen.getByLabelText('Automatic snapshots to keep'), { target: { value: '4' } })
+    expect(screen.getByText('Weekly on Sunday at 02:30 UTC, keeps 4')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dry-run plan' }))
+    expect(await screen.findByText('will change the snapshot plan of backups')).toBeInTheDocument()
+    expect(screen.getByLabelText('Automatic snapshots to keep')).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Audit reason'), { target: { value: 'weekly is enough' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(mocked.operation).toHaveBeenCalledTimes(2))
+    const args = { target: '42', max_snapshots: '4', hour: '2', minute: '30', day_of_week: '7' }
+    expect(mocked.operation.mock.calls[0]).toEqual(['hetzner', 'storage-snapshot-plan-apply', { dry_run: true, args }])
+    expect(mocked.operation.mock.calls[1]).toEqual([
+      'hetzner',
+      'storage-snapshot-plan-apply',
+      { dry_run: false, reason: 'weekly is enough', args: { ...args, expect_plan: 'plan-fixture-3' } },
+    ])
+  })
+
+  it('will not plan an incomplete snapshot plan', async () => {
+    mocked.hetznerStorage.mockResolvedValue(detailResponse({ storage_box: { ...box, snapshot_plan: null } }))
+    render(<StorageBoxDetailView boxId="42" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Enable automatic snapshots/ }))
+    fireEvent.change(screen.getByLabelText('Automatic snapshots to keep'), { target: { value: '11' } })
+    expect(screen.getByText('Keep between 1 and 10 snapshots.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Automatic snapshots to keep'), { target: { value: '7' } })
+    fireEvent.change(screen.getByLabelText('Hour (UTC)'), { target: { value: '24' } })
+    expect(screen.getByText('The time is hours 0 to 23 and minutes 0 to 59, in UTC.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dry-run plan' })).toBeDisabled()
+    expect(mocked.operation).not.toHaveBeenCalled()
   })
 
   it('offers no apply when the plan is a refusal', async () => {

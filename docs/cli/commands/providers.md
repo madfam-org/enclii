@@ -44,7 +44,7 @@ missing coverage returns `adapter_unconfigured`.
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
 | `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
-| `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
+| `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|storage-snapshot-plan-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection, automatic snapshot plan); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
 
 ## Examples
@@ -448,7 +448,7 @@ warning.
 
 ### Operations
 
-Both are dry runs unless `--apply`, take the box id as the target, and execute
+Each is a dry run unless `--apply`, takes the box id as the target, and executes
 only the reviewed plan: the apply is refused without `--expect-plan` set to
 the dry run's `plan_fingerprint`, and refused again if the box changed since.
 
@@ -460,11 +460,34 @@ enclii providers hetzner storage-snapshot-apply <box-id> --description "before t
 enclii providers hetzner storage-protection-apply <box-id> --delete-protection on
 enclii providers hetzner storage-protection-apply <box-id> --delete-protection on \
   --apply --expect-plan <plan_fingerprint> --reason "..."
+
+enclii providers hetzner storage-snapshot-plan-apply <box-id> --max-snapshots 7 --hour 3 --minute 0
+enclii providers hetzner storage-snapshot-plan-apply <box-id> --max-snapshots 7 --hour 3 --minute 0 \
+  --apply --expect-plan <plan_fingerprint> --reason "..."
 ```
 
 A snapshot is refused when the box already holds its type's manual-snapshot
 limit; Enclii never deletes snapshots. Turning protection on when it is on is
 a `noop`.
+
+`storage-snapshot-plan-apply` enables the box's automatic snapshot plan or
+changes it; a box has one plan at most, and Hetzner replaces it on every
+change. The plan runs in UTC: `--hour` and `--minute` are required, with
+`--day-of-week` (1 Monday to 7 Sunday, or a weekday name) for a weekly plan or
+`--day-of-month` (1 to 31) for a monthly one, never both; neither means every
+day. Hetzner keeps the newest `--max-snapshots` automatic snapshots and deletes
+the oldest beyond that, so:
+
+- a plan that keeps fewer automatic snapshots than the box already holds is
+  refused with `would_delete_snapshots`: it would delete snapshots that exist
+  today. Lower it in the Hetzner Console if that is intended;
+- `--max-snapshots` above the box type's automatic snapshot limit is refused;
+- the same schedule as the current plan is a `noop`.
+
+What Enclii may change on a box is the owner's ruling IR-5 (internal-devops
+RFC 0102): a manual snapshot, delete protection and the snapshot plan. Never a
+rollback, a snapshot delete, a type change, access settings, disabling the
+plan or deleting the box; those stay in the Hetzner Console.
 
 ### Credentials
 

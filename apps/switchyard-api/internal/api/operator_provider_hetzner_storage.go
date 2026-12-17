@@ -18,8 +18,9 @@ import (
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/secretsintake"
 )
 
-// providers.hetzner.storage, providers.hetzner.storage-snapshot-apply and
-// providers.hetzner.storage-protection-apply
+// providers.hetzner.storage, providers.hetzner.storage-snapshot-apply,
+// providers.hetzner.storage-protection-apply and
+// providers.hetzner.storage-snapshot-plan-apply
 //
 // WHY THESE OPERATIONS EXIST
 // --------------------------
@@ -287,6 +288,7 @@ func (h *Handler) hetznerReadStorageBox(ctx context.Context, client *hetzner.Cli
 		"operations": []gin.H{
 			{"action": "storage-snapshot-apply", "label": "Take a manual snapshot", "available": writeConfigured},
 			{"action": "storage-protection-apply", "label": "Change delete protection", "available": writeConfigured},
+			{"action": "storage-snapshot-plan-apply", "label": "Set the snapshot plan", "available": writeConfigured},
 		},
 		"credential": credential,
 	}

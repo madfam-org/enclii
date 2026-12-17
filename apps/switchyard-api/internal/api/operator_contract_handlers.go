@@ -250,7 +250,7 @@ func (h *Handler) handleApplyOperatorDryRun(ctx context.Context, prefix, domain,
 		if domain == "resend" && action == "send-test-apply" {
 			return h.handleResendSendTestApplyDryRun(ctx, operation, req), true
 		}
-		if domain == "hetzner" && (action == "storage-snapshot-apply" || action == "storage-protection-apply") {
+		if domain == "hetzner" && isHetznerStorageApply(action) {
 			return h.handleHetznerStorageApplyDryRun(ctx, action, operation, req), true
 		}
 		return operatorOperationResponse{}, false
@@ -400,7 +400,7 @@ func (h *Handler) handleApplyOperatorOperation(ctx context.Context, prefix, doma
 		resp, statusCode := h.handleResendSendTestApply(ctx, operation, req)
 		return resp, statusCode, true
 	}
-	if prefix == "providers" && domain == "hetzner" && (action == "storage-snapshot-apply" || action == "storage-protection-apply") {
+	if prefix == "providers" && domain == "hetzner" && isHetznerStorageApply(action) {
 		resp, statusCode := h.handleHetznerStorageApply(ctx, action, operation, req)
 		return resp, statusCode, true
 	}
