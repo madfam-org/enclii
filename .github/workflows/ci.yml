@@ -490,6 +490,13 @@ jobs:
       - name: Run addon backup wiring tests
         run: pytest tests/scripts/test_addon_backup_wiring.py -v
 
+      # ESO 0.9.11 renders a template key missing from the provider data as
+      # "<no value>" and creates the Secret anyway, so every ExternalSecret
+      # template must read only explicit `data` entries (a missing property
+      # then fails the sync), never a `dataFrom` extract.
+      - name: Run ExternalSecret template source guard
+        run: pytest tests/scripts/test_externalsecret_template_sources.py -v
+
       # The Redpanda chart renders a limit and no request, so the request
       # defaulted to a full core per broker (3000m reserved, 80m used). The
       # request is set through statefulset.podTemplate; this keeps it in the
