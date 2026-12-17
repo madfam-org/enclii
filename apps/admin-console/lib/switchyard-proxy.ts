@@ -1,5 +1,12 @@
+import { dispatchEnforcesTenantZero } from './tenant-zero'
+
 /**
  * Server-side proxy for Switchyard provider and ops contract endpoints.
+ *
+ * Without a caller token, or when the caller's token gets 401, it falls back
+ * to SWITCHYARD_API_KEY. Once Dispatch enforces tenant zero
+ * (ENCLII_TENANT_ZERO_ENFORCE, RFC 0102 IR-3) it does not: every call is made
+ * as the caller.
  */
 
 export async function switchyardProxy(
@@ -8,7 +15,7 @@ export async function switchyardProxy(
   options?: RequestInit & { userToken?: string }
 ) {
   const { userToken, ...fetchOptions } = options || {}
-  const apiKey = process.env.SWITCHYARD_API_KEY
+  const apiKey = dispatchEnforcesTenantZero() ? undefined : process.env.SWITCHYARD_API_KEY
   const apiBase = process.env.NEXT_PUBLIC_API_URL || 'https://api.enclii.dev'
   const url = `${apiBase}/v1/${prefix}${path}`
 
