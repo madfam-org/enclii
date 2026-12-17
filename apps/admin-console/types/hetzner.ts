@@ -78,14 +78,32 @@ export type HetznerSubaccount = {
   access_settings: HetznerAccessSettings
 }
 
-export type StreamFreshness = 'no_writer' | 'unmeasured' | 'unknown'
+export type StreamFreshness = 'fresh' | 'stale' | 'no_writer' | 'unmeasured' | 'unknown'
 
 export type StorageBoxStream = {
   name: string
   folder: string
   present_on_box?: boolean
   writer: { kind: string; writes_to_box?: boolean; detail?: string }
-  freshness: { status: StreamFreshness; detail: string }
+  freshness: {
+    status: StreamFreshness
+    detail: string
+    // Measured from the writer's own report of its last successful write.
+    last_write_at?: string
+    age_hours?: number
+    max_age_hours?: number
+    wrote?: string
+    last_run?: { at: string; succeeded: boolean; skipped?: string }
+  }
+  // Present for the streams Enclii can enroll a writer for.
+  enrollment?: {
+    enrollable: boolean
+    enrolled: boolean
+    state?: string
+    detail?: string
+    enrolled_at?: string
+    subaccount?: { id: number; username: string }
+  }
 }
 
 export type HetznerCredentialState = {

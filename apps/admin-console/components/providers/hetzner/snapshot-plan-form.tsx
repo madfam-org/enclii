@@ -129,7 +129,7 @@ export function SnapshotPlanForm({ draft, onChange, automaticLimit, automaticCou
           {CADENCES.map((option) => (
             <label
               key={option.value}
-              className="has-[:checked]:bg-background has-[:checked]:text-foreground has-[:checked]:shadow-sm has-[:focus-visible]:ring-ring text-muted-foreground hover:text-foreground cursor-pointer rounded px-3 py-1.5 text-center text-sm font-medium transition-colors has-[:focus-visible]:ring-2"
+              className="has-[:checked]:bg-background has-[:checked]:text-foreground has-[:focus-visible]:ring-ring text-muted-foreground hover:text-foreground cursor-pointer rounded px-3 py-1.5 text-center text-sm font-medium transition-colors has-[:checked]:shadow-sm has-[:focus-visible]:ring-2"
             >
               <input
                 type="radio"

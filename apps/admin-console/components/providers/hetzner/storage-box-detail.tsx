@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Archive, CalendarClock, Camera, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Archive, CalendarClock, Camera, KeyRound, RefreshCw, ShieldCheck, UserPlus } from 'lucide-react'
 import { Button } from '@enclii/ui-components/button'
 import { Badge } from '@enclii/ui-components/badge'
 import { providerApi } from '@/lib/provider-api'
@@ -44,7 +44,7 @@ function countOf(count: number | undefined, limit: number | null | undefined): s
   return limit === null || limit === undefined ? String(count) : `${count} of ${limit}`
 }
 
-type Operation = 'snapshot' | 'protection' | 'snapshot-plan'
+type Operation = 'snapshot' | 'protection' | 'snapshot-plan' | 'writer'
 
 export function StorageBoxDetailView({ boxId }: { boxId: string }) {
   const [response, setResponse] = useState<OperatorResponse | null>(null)
@@ -52,6 +52,7 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [operation, setOperation] = useState<Operation | null>(null)
   const [planDraft, setPlanDraft] = useState<SnapshotPlanDraft | null>(null)
+  const [writerStream, setWriterStream] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -134,7 +135,13 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0 space-y-6">
-              <StreamsSection data={data} />
+              <StreamsSection
+                data={data}
+                onEnroll={(stream) => {
+                  setWriterStream(stream)
+                  setOperation('writer')
+                }}
+              />
               <SnapshotsSection data={data} />
               <SubaccountsSection data={data} />
             </div>
@@ -204,6 +211,20 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
               />
             )}
           </OperationPlanDialog>
+          <OperationPlanDialog
+            open={operation === 'writer' && writerStream !== null}
+            onOpenChange={(open) => !open && setOperation(null)}
+            title={`Enroll the ${writerStream ?? ''} writer`}
+            description={`Creates a subaccount whose home is the stream's folder, with a password and key Enclii generates and keeps in Vault, and installs the key on the box. Nobody sees the credentials.`}
+            provider="hetzner"
+            action="storage-writer-apply"
+            requestBody={{ args: { target: String(box.id), stream: writerStream ?? '' } }}
+            canApply={(plan) => plan.status === 'ready_to_apply'}
+            applyBodyFromPlan={(plan) => ({
+              args: { target: String(box.id), stream: writerStream ?? '', expect_plan: String(plan.data?.plan_fingerprint ?? '') },
+            })}
+            onSuccess={() => load()}
+          />
         </>
       )}
     </div>
@@ -249,7 +270,25 @@ function HealthBand({ data }: { data: StorageBoxDetail }) {
   )
 }
 
-function StreamsSection({ data }: { data: StorageBoxDetail }) {
+function StreamFreshnessCell({ stream }: { stream: StorageBoxDetail['streams'][number] }) {
+  const { freshness } = stream
+  return (
+    <div className="space-y-1">
+      <FreshnessBadge status={freshness.status} />
+      {freshness.last_write_at ? (
+        <p className="text-muted-foreground text-xs tabular-nums" title={freshness.last_write_at}>
+          Last write {formatAge(freshness.last_write_at)}
+        </p>
+      ) : null}
+      {freshness.last_run && !freshness.last_run.succeeded && (
+        <p className="text-status-warning-muted-foreground text-xs">Newest run failed</p>
+      )}
+    </div>
+  )
+}
+
+function StreamsSection({ data, onEnroll }: { data: StorageBoxDetail; onEnroll: (stream: string) => void }) {
+  const writeReady = data.credential.write_configured && data.storage_box.status === 'active'
   return (
     <section aria-labelledby="streams-heading" className="space-y-2">
       <h3 id="streams-heading" className="text-sm font-semibold">
@@ -266,21 +305,40 @@ function StreamsSection({ data }: { data: StorageBoxDetail }) {
             </tr>
           </thead>
           <tbody>
-            {data.streams.map((stream) => (
-              <tr key={stream.name} className="border-border border-t align-top">
-                <td className="p-3">
-                  <div className="font-medium">{stream.name}</div>
-                  <div className="text-muted-foreground font-mono text-xs">{stream.folder}</div>
-                </td>
-                <td className="p-3">
-                  {stream.present_on_box === undefined ? '—' : stream.present_on_box ? 'Yes' : 'No'}
-                </td>
-                <td className="text-muted-foreground max-w-sm p-3 text-xs">{stream.writer.detail ?? '—'}</td>
-                <td className="p-3">
-                  <FreshnessBadge status={stream.freshness.status} />
-                </td>
-              </tr>
-            ))}
+            {data.streams.map((stream) => {
+              const enrollment = stream.enrollment
+              const canEnroll = enrollment?.enrollable && !enrollment.enrolled
+              return (
+                <tr key={stream.name} className="border-border border-t align-top">
+                  <td className="p-3">
+                    <div className="font-medium">{stream.name}</div>
+                    <div className="text-muted-foreground font-mono text-xs">{stream.folder}</div>
+                  </td>
+                  <td className="p-3">
+                    {stream.present_on_box === undefined ? '—' : stream.present_on_box ? 'Yes' : 'No'}
+                  </td>
+                  <td className="text-muted-foreground max-w-sm space-y-2 p-3 text-xs">
+                    <p>{stream.writer.detail ?? '—'}</p>
+                    {canEnroll && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5"
+                        disabled={!writeReady}
+                        onClick={() => onEnroll(stream.name)}
+                        aria-label={`Enroll the ${stream.name} writer`}
+                      >
+                        <UserPlus className="size-3.5" />
+                        Enroll writer
+                      </Button>
+                    )}
+                  </td>
+                  <td className="p-3">
+                    <StreamFreshnessCell stream={stream} />
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

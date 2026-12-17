@@ -89,3 +89,41 @@ Examples:
   enclii providers hetzner storage-snapshot-plan-apply <box-id> --max-snapshots 4 --hour 2 --minute 30 --day-of-week sunday
   enclii providers hetzner storage-snapshot-plan-apply <box-id> --max-snapshots 4 --hour 2 --minute 30 --day-of-week sunday \
     --apply --expect-plan <plan_fingerprint> --reason "weekly snapshots of the backup box"`
+
+// writerStreams are the streams the server can enroll a writer for.
+var writerStreams = []string{"pgbackrest", "cluster-state"}
+
+func validateWriterStream(raw string) (string, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	for _, stream := range writerStreams {
+		if value == stream {
+			return value, nil
+		}
+	}
+	return "", &exitcodes.ValidationError{Err: fmt.Errorf("--stream must be %s", strings.Join(writerStreams, " or "))}
+}
+
+const writerApplyLong = `Give one backup stream of a Storage Box its own subaccount and an in-cluster
+writer (tenant zero only).
+
+The subaccount's home directory is the stream's folder, so the writer can touch
+nothing else. Enclii generates its password and the writer's SSH key (and, for
+pgbackrest, repo2's cipher passphrase) server-side and keeps them in Vault; no
+person sees them and the password is never projected into the cluster. The
+apply creates the subaccount with the read-and-write token, logs in once with
+the password over SSH (port 23) to install the key, pins the box's host keys,
+and syncs the writer's ExternalSecrets.
+
+  - The dry run plans "create", "resume" (a subaccount whose enrollment did not
+    finish; Vault holds its credential) or "noop" (already enrolled).
+  - A subaccount labelled for the stream whose password Vault does not hold is
+    refused: Enclii never resets or deletes a subaccount.
+  - cluster-state starts writing at its next run (03:15 UTC). pgbackrest repo2
+    is turned on by a separate change that restarts Postgres with it.
+
+Examples:
+  enclii providers hetzner storage-writer-apply <box-id> --stream cluster-state
+  enclii providers hetzner storage-writer-apply <box-id> --stream cluster-state \
+    --apply --expect-plan <plan_fingerprint> --reason "IR-10 cluster-state stream"
+
+Runbook: docs/runbooks/STORAGE_BOX_WRITERS.md`

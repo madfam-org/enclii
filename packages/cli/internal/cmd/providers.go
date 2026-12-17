@@ -83,6 +83,7 @@ once the server-side provider adapter supports the operation.`,
 		{name: "storage-snapshot-apply", short: "Take a manual snapshot of a Storage Box", readOnly: false},
 		{name: "storage-protection-apply", short: "Turn a Storage Box's delete protection on or off", readOnly: false},
 		{name: "storage-snapshot-plan-apply", short: "Enable or change a Storage Box's automatic snapshot plan", readOnly: false},
+		{name: "storage-writer-apply", short: "Give a backup stream its own Storage Box subaccount and in-cluster writer", readOnly: false},
 		{name: "firewall", short: "Inspect or plan firewall changes", readOnly: true},
 	}))
 	return cmd
@@ -173,6 +174,7 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var snapshotDescription string
 	var deleteProtection string
 	var snapshotPlan snapshotPlanFlags
+	var stream string
 	cmd := &cobra.Command{
 		Use:   action + " [target]",
 		Short: short,
@@ -254,6 +256,13 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 					return err
 				}
 			}
+			if provider == "hetzner" && action == "storage-writer-apply" {
+				value, err := validateWriterStream(stream)
+				if err != nil {
+					return err
+				}
+				extra["stream"] = value
+			}
 			if provider == "resend" && action == "send-test-apply" {
 				to, err := validateSendTestRecipient(recipient)
 				if err != nil {
@@ -322,6 +331,10 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	if provider == "hetzner" && action == "storage-snapshot-plan-apply" {
 		cmd.Long = snapshotPlanApplyLong
 		snapshotPlan.register(cmd)
+	}
+	if provider == "hetzner" && action == "storage-writer-apply" {
+		cmd.Long = writerApplyLong
+		cmd.Flags().StringVar(&stream, "stream", "", "Backup stream to enroll: "+strings.Join(writerStreams, " or ")+" (required)")
 	}
 	if provider == "porkbun" && action == "dns-apply" {
 		cmd.Flags().StringVar(&recordType, "type", "", "DNS record type (default: CNAME)")

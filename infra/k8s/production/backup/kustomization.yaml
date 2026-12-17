@@ -11,3 +11,6 @@ resources:
   - github-repos-backup.yaml
   - cloudflare-config-backup.yaml
   - argocd-secrets-backup.yaml
+  # The Storage Box's cluster-state stream (RFC 0102 IR-10): copies the newest
+  # k3s datastore archive to the box once Enclii has enrolled its writer.
+  - storage-box-cluster-state.yaml

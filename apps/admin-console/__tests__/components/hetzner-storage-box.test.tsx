@@ -21,7 +21,7 @@ jest.mock('lucide-react', () => {
     Component.displayName = name
     return Component
   }
-  const names = ['Archive', 'ArrowLeft', 'CalendarClock', 'Camera', 'KeyRound', 'RefreshCw', 'ShieldCheck', 'ShieldOff',
+  const names = ['Archive', 'ArrowLeft', 'CalendarClock', 'Camera', 'KeyRound', 'RefreshCw', 'ShieldCheck', 'ShieldOff', 'UserPlus',
     'Loader2', 'CheckCircle2', 'AlertTriangle', 'X']
   return Object.fromEntries(names.map((name) => [name, icon(name)]))
 })
@@ -250,6 +250,52 @@ describe('StorageBoxDetailView', () => {
     expect(screen.getByText('The time is hours 0 to 23 and minutes 0 to 59, in UTC.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dry-run plan' })).toBeDisabled()
     expect(mocked.operation).not.toHaveBeenCalled()
+  })
+
+  it('shows a measured write and enrolls a writer for a stream nobody writes', async () => {
+    const writtenAt = new Date(Date.now() - 2 * 3600_000).toISOString()
+    mocked.hetznerStorage.mockResolvedValue(
+      detailResponse({
+        streams: [
+          {
+            name: 'pgbackrest',
+            folder: '/pgbackrest',
+            present_on_box: true,
+            writer: { kind: 'storage-box-subaccount', writes_to_box: false, detail: 'no writer is enrolled for this stream on this box' },
+            freshness: { status: 'no_writer', detail: 'nothing Enclii runs writes this stream to this box' },
+            enrollment: { enrollable: true, enrolled: false },
+          },
+          {
+            name: 'cluster-state',
+            folder: '/cluster-state',
+            present_on_box: true,
+            writer: { kind: 'storage-box-subaccount', writes_to_box: true, detail: 'the CronJob writes to subaccount u000-sub2' },
+            freshness: { status: 'fresh', detail: 'the writer reported a successful write 2h ago', last_write_at: writtenAt, wrote: 'k3s-20261216.tar.gz' },
+            enrollment: { enrollable: true, enrolled: true, subaccount: { id: 2, username: 'u000-sub2' } },
+          },
+        ],
+      })
+    )
+    mocked.operation.mockResolvedValueOnce({
+      operation: 'providers.hetzner.storage-writer-apply',
+      status: 'ready_to_apply',
+      dry_run: true,
+      summary: 'will create subaccount enclii-pgbackrest on backups with home /pgbackrest and enroll the pgbackrest writer',
+      data: { plan_fingerprint: 'plan-fixture-5' },
+    })
+    render(<StorageBoxDetailView boxId="42" />)
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+    expect(screen.getByText('Last write 2 h ago')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enroll the cluster-state writer' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll the pgbackrest writer' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dry-run plan' }))
+    expect(await screen.findByText(/will create subaccount enclii-pgbackrest/)).toBeInTheDocument()
+    expect(mocked.operation.mock.calls[0]).toEqual([
+      'hetzner',
+      'storage-writer-apply',
+      { dry_run: true, args: { target: '42', stream: 'pgbackrest' } },
+    ])
   })
 
   it('offers no apply when the plan is a refusal', async () => {

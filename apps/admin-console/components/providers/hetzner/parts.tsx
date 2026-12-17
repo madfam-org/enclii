@@ -48,6 +48,8 @@ export function BoxStatusBadge({ status }: { status: string }) {
 }
 
 const freshnessCopy: Record<StreamFreshness, { label: string; tone: string }> = {
+  fresh: { label: 'Fresh', tone: 'bg-status-success-muted text-status-success-muted-foreground' },
+  stale: { label: 'Stale', tone: 'bg-status-error-muted text-status-error-muted-foreground' },
   no_writer: { label: 'No writer', tone: 'bg-status-warning-muted text-status-warning-muted-foreground' },
   unmeasured: { label: 'Writer, not measured', tone: 'bg-status-info-muted text-status-info-muted-foreground' },
   unknown: { label: 'Unknown', tone: 'bg-status-neutral-muted text-status-neutral-muted-foreground' },

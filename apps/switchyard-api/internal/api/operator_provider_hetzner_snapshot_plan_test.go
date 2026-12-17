@@ -57,32 +57,32 @@ func TestSnapshotPlanApplyEnablesAPlanOnABoxWithoutOne(t *testing.T) {
 
 func TestSnapshotPlanApplyChangesAnExistingPlanOnlyWithTheReviewedFingerprint(t *testing.T) {
 	f := newHetznerFixture(t, hetznerFixtureReadToken, hetznerFixtureWriteToken, pgbackrestR2Only)
-	args := planArgs(map[string]string{"max_snapshots": "12", "hour": "4", "minute": "15", "day_of_week": ""})
+	args := planArgs(map[string]string{"max_snapshots": "9", "hour": "4", "minute": "15", "day_of_week": ""})
 
 	_, plan, _ := f.call(t, "storage-snapshot-plan-apply", operatorOperationRequest{DryRun: true, Args: args})
 	require.Equal(t, "ready_to_apply", plan["status"], plan)
 	data := plan["data"].(map[string]any)
 	require.Equal(t, "change", data["mutation"])
-	require.Contains(t, plan["summary"], "from daily at 03:00 UTC, keeping 10 to daily at 04:15 UTC, keeping 12")
+	require.Contains(t, plan["summary"], "from daily at 03:00 UTC, keeping 10 to daily at 04:15 UTC, keeping 9")
 
-	stale := planArgs(map[string]string{"max_snapshots": "12", "hour": "4", "minute": "15", "day_of_week": "", "expect_plan": "000000000000"})
+	stale := planArgs(map[string]string{"max_snapshots": "9", "hour": "4", "minute": "15", "day_of_week": "", "expect_plan": "000000000000"})
 	code, resp, _ := f.call(t, "storage-snapshot-plan-apply", operatorOperationRequest{Reason: "r", Args: stale})
 	require.Equal(t, http.StatusConflict, code)
 	require.Equal(t, "plan_changed", resp["status"])
 	require.Empty(t, f.fake.posts)
 
 	// A different schedule than the one reviewed is a different plan.
-	other := planArgs(map[string]string{"max_snapshots": "11", "hour": "4", "minute": "15", "day_of_week": "", "expect_plan": data["plan_fingerprint"].(string)})
+	other := planArgs(map[string]string{"max_snapshots": "8", "hour": "4", "minute": "15", "day_of_week": "", "expect_plan": data["plan_fingerprint"].(string)})
 	code, resp, _ = f.call(t, "storage-snapshot-plan-apply", operatorOperationRequest{Reason: "r", Args: other})
 	require.Equal(t, http.StatusConflict, code)
 	require.Equal(t, "plan_changed", resp["status"])
 	require.Empty(t, f.fake.posts)
 
-	withPlan := planArgs(map[string]string{"max_snapshots": "12", "hour": "4", "minute": "15", "day_of_week": "", "expect_plan": data["plan_fingerprint"].(string)})
-	code, resp, _ = f.call(t, "storage-snapshot-plan-apply", operatorOperationRequest{Reason: "keep two weeks", Args: withPlan})
+	withPlan := planArgs(map[string]string{"max_snapshots": "9", "hour": "4", "minute": "15", "day_of_week": "", "expect_plan": data["plan_fingerprint"].(string)})
+	code, resp, _ = f.call(t, "storage-snapshot-plan-apply", operatorOperationRequest{Reason: "keep nine days", Args: withPlan})
 	require.Equal(t, http.StatusOK, code, resp)
 	require.Equal(t, "succeeded", resp["status"])
-	require.Equal(t, map[string]any{"max_snapshots": 12.0, "hour": 4.0, "minute": 15.0, "day_of_week": nil, "day_of_month": nil}, f.fake.postBodies[0])
+	require.Equal(t, map[string]any{"max_snapshots": 9.0, "hour": 4.0, "minute": 15.0, "day_of_week": nil, "day_of_month": nil}, f.fake.postBodies[0])
 }
 
 func TestSnapshotPlanApplyRefusesAPlanThatWouldDeleteExistingSnapshots(t *testing.T) {

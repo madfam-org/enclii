@@ -33,6 +33,7 @@ var hetznerStorageApplies = map[string]bool{
 	"storage-snapshot-apply":      true,
 	"storage-protection-apply":    true,
 	"storage-snapshot-plan-apply": true,
+	storageWriterAction:           true,
 }
 
 func isHetznerStorageApply(action string) bool { return hetznerStorageApplies[action] }
@@ -249,6 +250,9 @@ func validateSnapshotDescription(description string) string {
 }
 
 func (h *Handler) handleHetznerStorageApplyDryRun(ctx context.Context, action, operation string, req operatorOperationRequest) operatorOperationResponse {
+	if action == storageWriterAction {
+		return h.handleStorageWriterDryRun(ctx, operation, req)
+	}
 	plan, failed, _ := h.hetznerStorageLoad(ctx, action, operation, req, true)
 	if failed != nil {
 		return *failed
@@ -298,6 +302,9 @@ func onOff(v bool) string {
 }
 
 func (h *Handler) handleHetznerStorageApply(ctx context.Context, action, operation string, req operatorOperationRequest) (operatorOperationResponse, int) {
+	if action == storageWriterAction {
+		return h.handleStorageWriterApply(ctx, operation, req)
+	}
 	expected := operationArg(req, "expect_plan", "expect-plan")
 	plan, failed, code := h.hetznerStorageLoad(ctx, action, operation, req, false)
 	if failed != nil {

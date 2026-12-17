@@ -36,8 +36,23 @@ type hetznerVault struct {
 }
 
 func (v *hetznerVault) IsEnabled() bool { return true }
-func (v *hetznerVault) MergeSecretData(context.Context, string, map[string]interface{}) (int, error) {
-	return 0, nil
+func (v *hetznerVault) MergeSecretData(_ context.Context, path string, updates map[string]interface{}) (int, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.data[path] == nil {
+		v.data[path] = map[string]any{}
+	}
+	for k, val := range updates {
+		v.data[path][k] = val
+	}
+	return len(updates), nil
+}
+
+func (v *hetznerVault) get(path, key string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	value, _ := v.data[path][key].(string)
+	return value
 }
 func (v *hetznerVault) GetSecretData(_ context.Context, path string) (map[string]interface{}, error) {
 	v.mu.Lock()
@@ -61,6 +76,12 @@ type hetznerFake struct {
 	// plan is the box's snapshot_plan as JSON ("null" for none).
 	plan      string
 	autoSnaps int
+	// subs are the box's subaccounts; a created one gets id 1 + len(subs).
+	subs []map[string]any
+	// actionRunning keeps create_subaccount's action running.
+	actionRunning bool
+	// onCreate sees the password a subaccount is created with.
+	onCreate func(password string)
 }
 
 func (f *hetznerFake) handler(t *testing.T) http.Handler {
@@ -95,7 +116,24 @@ func (f *hetznerFake) handler(t *testing.T) http.Handler {
 			}
 			_, _ = io.WriteString(w, `{"snapshots":[`+strings.Join(items, ",")+`]}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/storage_boxes/42/subaccounts":
-			_, _ = io.WriteString(w, `{"subaccounts":[{"id":1,"username":"u000-sub1","home_directory":"pgbackrest","access_settings":{"readonly":false}}]}`)
+			raw, _ := json.Marshal(map[string]any{"subaccounts": f.subs})
+			_, _ = w.Write(raw)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/storage_boxes/42/subaccounts/"):
+			for _, sub := range f.subs {
+				if "/storage_boxes/42/subaccounts/"+hetznerItoa(int(sub["id"].(float64))) == r.URL.Path {
+					raw, _ := json.Marshal(map[string]any{"subaccount": sub})
+					_, _ = w.Write(raw)
+					return
+				}
+			}
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":"not_found","message":"no such subaccount"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/storage_boxes/actions/7":
+			status := "success"
+			if f.actionRunning {
+				status = "running"
+			}
+			_, _ = io.WriteString(w, `{"action":{"id":7,"command":"create_subaccount","status":"`+status+`"}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/storage_boxes/42/folders":
 			_, _ = io.WriteString(w, `{"folders":["pgbackrest","longhorn","cluster-state"]}`)
 		case r.Method == http.MethodPost:
@@ -104,6 +142,19 @@ func (f *hetznerFake) handler(t *testing.T) http.Handler {
 			f.posts = append(f.posts, r.URL.Path)
 			f.postBodies = append(f.postBodies, body)
 			w.WriteHeader(http.StatusCreated)
+			if r.URL.Path == "/storage_boxes/42/subaccounts" {
+				id := float64(1 + len(f.subs))
+				name := "u000-sub" + hetznerItoa(int(id))
+				f.subs = append(f.subs, map[string]any{
+					"id": id, "username": name, "name": body["name"], "server": name + ".box-a.example.test",
+					"home_directory": body["home_directory"], "labels": body["labels"], "access_settings": body["access_settings"],
+				})
+				if password, _ := body["password"].(string); f.onCreate != nil {
+					f.onCreate(password)
+				}
+				_, _ = io.WriteString(w, `{"subaccount":{"id":`+hetznerItoa(int(id))+`,"storage_box":42},"action":{"id":7,"command":"create_subaccount","status":"running"}}`)
+				return
+			}
 			if strings.HasSuffix(r.URL.Path, "/enable_snapshot_plan") {
 				raw, _ := json.Marshal(body)
 				f.plan = string(raw)
@@ -133,9 +184,16 @@ func boolStr(b bool) string {
 }
 
 type hetznerFixture struct {
-	router *gin.Engine
-	fake   *hetznerFake
-	vault  *hetznerVault
+	router  *gin.Engine
+	fake    *hetznerFake
+	vault   *hetznerVault
+	handler *Handler
+}
+
+func newHetznerRouter(h *Handler) *gin.Engine {
+	router := gin.New()
+	router.POST("/v1/providers/:provider/:action", h.HandleProviderOperation)
+	return router
 }
 
 func pgbackrestConfigMap(conf string) *corev1.ConfigMap {
@@ -149,7 +207,8 @@ func newHetznerFixture(t *testing.T, readToken, writeToken, pgbackrestConf strin
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	fake := &hetznerFake{manualSnaps: 1, snapLimit: 10, autoSnaps: 1,
-		plan: `{"max_snapshots":10,"minute":0,"hour":3,"day_of_week":null,"day_of_month":null}`}
+		plan: `{"max_snapshots":10,"minute":0,"hour":3,"day_of_week":null,"day_of_month":null}`,
+		subs: []map[string]any{{"id": 1.0, "username": "u000-sub1", "home_directory": "pgbackrest", "access_settings": map[string]any{"readonly": false}}}}
 	srv := httptest.NewServer(fake.handler(t))
 	t.Cleanup(srv.Close)
 	vault := &hetznerVault{data: map[string]map[string]any{"secret/enclii": {}}}
@@ -174,9 +233,7 @@ func newHetznerFixture(t *testing.T, readToken, writeToken, pgbackrestConf strin
 			DynamicClient: dyn,
 		},
 	}
-	router := gin.New()
-	router.POST("/v1/providers/:provider/:action", h.HandleProviderOperation)
-	return &hetznerFixture{router: router, fake: fake, vault: vault}
+	return &hetznerFixture{router: newHetznerRouter(h), fake: fake, vault: vault, handler: h}
 }
 
 func (f *hetznerFixture) call(t *testing.T, action string, req operatorOperationRequest) (int, map[string]any, string) {

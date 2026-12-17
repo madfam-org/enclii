@@ -24,12 +24,12 @@ func runHetznerCLI(t *testing.T, cfg *config.Config, args ...string) error {
 func TestProviderHetzner_Subcommands(t *testing.T) {
 	hetzner := findSubcommand(NewProvidersCommand(&config.Config{APIEndpoint: "https://api.test.dev"}), "hetzner")
 	require.NotNil(t, hetzner)
-	for _, want := range []string{"nodes", "lb", "vswitch", "storage", "storage-snapshot-apply", "storage-protection-apply", "storage-snapshot-plan-apply", "firewall"} {
+	for _, want := range []string{"nodes", "lb", "vswitch", "storage", "storage-snapshot-apply", "storage-protection-apply", "storage-snapshot-plan-apply", "storage-writer-apply", "firewall"} {
 		assert.NotNil(t, findSubcommand(hetzner, want), "expected providers hetzner %s", want)
 	}
 	storage := findSubcommand(hetzner, "storage")
 	assert.Nil(t, storage.Flags().Lookup("apply"), "storage is read-only")
-	for _, action := range []string{"storage-snapshot-apply", "storage-protection-apply", "storage-snapshot-plan-apply"} {
+	for _, action := range []string{"storage-snapshot-apply", "storage-protection-apply", "storage-snapshot-plan-apply", "storage-writer-apply"} {
 		cmd := findSubcommand(hetzner, action)
 		assert.NotNil(t, cmd.Flags().Lookup("apply"), action)
 		assert.NotNil(t, cmd.Flags().Lookup("expect-plan"), action)
@@ -99,4 +99,21 @@ func TestHetznerSnapshotPlanApply_RefusesAnIncompleteScheduleBeforeCallingTheAPI
 		assert.Contains(t, err.Error(), tc.want, name)
 	}
 	assert.Empty(t, *seen, "no request may be sent without a complete schedule")
+}
+
+func TestHetznerWriterApply_SendsTheStreamAndRefusesAnUnknownOne(t *testing.T) {
+	srv, seen, body := captureOperation(t, hetznerApplyReply)
+	cfg := &config.Config{APIEndpoint: srv.URL, APIToken: "tok"}
+
+	for _, args := range [][]string{{"42"}, {"42", "--stream", "longhorn"}} {
+		err := runHetznerCLI(t, cfg, append([]string{"storage-writer-apply"}, args...)...)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--stream must be pgbackrest or cluster-state")
+	}
+	assert.Empty(t, *seen, "no request without a stream Enclii can enroll")
+
+	require.NoError(t, runHetznerCLI(t, cfg, "storage-writer-apply", "42", "--stream", "Cluster-State", "--expect-plan", "plan-fixture-4"))
+	assert.Equal(t, "POST /v1/providers/hetzner/storage-writer-apply", *seen)
+	assert.True(t, body.DryRun)
+	assert.Equal(t, map[string]string{"target": "42", "stream": "cluster-state", "expect_plan": "plan-fixture-4"}, body.Args)
 }
