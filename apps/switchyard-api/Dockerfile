@@ -191,7 +191,16 @@ FROM public.ecr.aws/docker/library/alpine:3.24 AS runtime-base
 # 43328543245 included). Alpine v3.24 main publishes 2.54.1-r0; refresh the
 # cached upgrade and require that floor.
 # https://pkgs.alpinelinux.org/packages?name=git-init-template&branch=v3.24
-ARG APK_SECURITY_REFRESH=2026-11-12
+# 2026-12-17: CVE-2026-38754 (busybox, busybox-binsh and ssl_client
+# 1.37.0-r32, fixed 1.37.0-r33; heap overflow in ash's ifsbreakup()) failed
+# `Scan: switchyard-api` on #1104's push run 50165622711, so #1104 built and
+# never pinned. Alpine v3.24 main serves 1.37.0-r35 for x86_64, the
+# architecture CI builds; refreshing the cached upgrade picks it up.
+# No hard floor this time: on the same day the aarch64 index still served
+# 1.37.0-r32, so a `busybox>=1.37.0-r33` constraint would fail every arm64
+# build until Alpine publishes it there. Add the floor once it does.
+# https://secdb.alpinelinux.org/v3.24/main.json
+ARG APK_SECURITY_REFRESH=2026-12-17
 RUN echo "apk security refresh: ${APK_SECURITY_REFRESH}" && \
     apk --no-cache upgrade && \
     apk --no-cache add ca-certificates tzdata wget 'git>=2.54.1-r0' 'git-init-template>=2.54.1-r0' 'curl>=8.23.0-r0' 'libcurl>=8.23.0-r0' bash 'libexpat>=2.10.0-r0'
