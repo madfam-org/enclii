@@ -27,7 +27,7 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 // During the additive inventory rollout, existing operator routes retain
 // their original admin role guard. Inventory is new and requires platform rank
 // immediately, as do jobs suspend, apps bind-target/tracking, pods restart
-// and addons hibernate/backup-credential/cpu-request, and secrets
+// and addons hibernate/backup-credential/cpu-request/memory, and secrets
 // provision-cloudflare-analytics (it mints a provider credential), and providers
 // cloudflare r2 and redirect-apply: a tenant admin must not reach another tenant's workloads, and the
 // admin role guard cannot tell a tenant admin from a platform operator. Both
@@ -51,7 +51,7 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 			(c.Param("domain") == "apps" && (c.Param("action") == "bind-target" || c.Param("action") == "tracking" ||
 				c.Param("action") == "sync" || c.Param("action") == "sync-sweep" || c.Param("action") == "retire" || c.Param("action") == "rollback")) ||
 			(c.Param("domain") == "pods" && c.Param("action") == "restart") ||
-			(c.Param("domain") == "addons" && (c.Param("action") == "hibernate" || c.Param("action") == "backup-credential" || c.Param("action") == "cpu-request")) ||
+			(c.Param("domain") == "addons" && (c.Param("action") == "hibernate" || c.Param("action") == "backup-credential" || c.Param("action") == "cpu-request" || c.Param("action") == "memory")) ||
 			(c.Param("domain") == "secrets" && c.Param("action") == "provision-cloudflare-analytics") ||
 			(c.Param("domain") == "storage" && c.Param("action") == "prune-detached") {
 			platformOperator(c)

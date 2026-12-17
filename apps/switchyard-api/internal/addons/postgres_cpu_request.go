@@ -152,23 +152,24 @@ func PlanPostgresCPURequest(ctx context.Context, dyn dynamic.Interface, addon *t
 			plan.Blocked = fmt.Sprintf("CNPG reports «%s», not «%s»: a resources change would start a rolling update on a cluster the operator is not managing cleanly. Plan again once it is healthy", plan.Phase, cnpgHealthyPhase)
 		}
 	}
-	plan.Restart = cpuRequestRestart(*plan)
+	plan.Restart = resourcesRestart(plan.Blocked != "", plan.Done(), plan.Hibernated, plan.PrimaryUpdateStrategy, plan.Instances, "CPU")
 	plan.PlanHash = cpuRequestPlanHash(*plan)
 	return plan, nil
 }
 
-// cpuRequestRestart describes what CNPG does once the new resources land.
-func cpuRequestRestart(p CPURequestPlan) string {
+// resourcesRestart describes what CNPG does once new resources land on a
+// Cluster; what names the resource that changes ("CPU", "memory").
+func resourcesRestart(blocked, done, hibernated bool, strategy string, instances int64, what string) string {
 	switch {
-	case p.Blocked != "":
+	case blocked:
 		return "none: the apply is refused"
-	case p.Done():
-		return "none: the Cluster already carries the desired CPU"
-	case p.Hibernated:
-		return "none now: the cluster is hibernated; its instances start with the new request when it is woken"
-	case p.PrimaryUpdateStrategy == "supervised":
-		return "CNPG updates any replicas, then waits: the primary keeps the old request until an operator switches over or restarts it"
-	case p.Instances <= 1:
+	case done:
+		return "none: the Cluster already carries the desired " + what
+	case hibernated:
+		return "none now: the cluster is hibernated; its instances start with the new " + what + " when it is woken"
+	case strategy == "supervised":
+		return "CNPG updates any replicas, then waits: the primary keeps the old " + what + " until an operator switches over or restarts it"
+	case instances <= 1:
 		return "CNPG restarts the single instance on the same volume: the database is unavailable until the new pod is Ready"
 	default:
 		return "CNPG restarts the replicas one by one, then switches over to an updated replica: clients see a brief disconnect at the switchover"

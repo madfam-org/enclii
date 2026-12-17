@@ -26,6 +26,7 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		{http.MethodPost, "/v1/ops/logging/delivery"},
 		{http.MethodPost, "/v1/ops/storage/prune-detached"},
 		{http.MethodPost, "/v1/ops/addons/backup-credential"},
+		{http.MethodPost, "/v1/ops/addons/memory"},
 		{http.MethodPost, "/v1/ops/secrets/provision-cloudflare-analytics"},
 		{http.MethodPost, "/v1/ops/secrets/provision-cloudflare-%61nalytics"},
 		{http.MethodPost, "/v1/providers/cloudflare/r2"},
