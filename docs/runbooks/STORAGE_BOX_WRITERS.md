@@ -119,10 +119,13 @@ Enrolling the pgbackrest writer creates the two Secrets. `postgres.yaml` loads
 them into the Postgres pod (its `envFrom` and key mount, both optional), lets
 Postgres reach the box on port 23, has the pgBackRest sidecar run
 `stanza-create` at start, and `pgbackrest-backup-repo2` backs up to the box
-nightly. That wiring was added by madfam-org/enclii#1098. Merging that change restarts Postgres once,
-through Argo; Enclii cannot restart workloads in `data` (it is not in
-`ENCLII_OPS_RESTART_NAMESPACES`). **Merge it only after the writer is enrolled
-and both Secrets exist**, so the one restart is also the activation.
+nightly. madfam-org/enclii#1098 added that wiring, and merging it restarted
+Postgres once through Argo (Enclii cannot restart workloads in `data`; it is
+not in `ENCLII_OPS_RESTART_NAMESPACES`). It was meant to merge only after the
+writer was enrolled and both Secrets existed, so that restart was also the
+activation. If it merged earlier, repo2 takes effect at Postgres's next
+restart; until then the Storage Box page says the writer is enrolled but not
+active, and `pgbackrest-backup-repo2` fails so it shows.
 
 Never put a `repo2-*` option in `pgbackrest-config.yaml`. pgBackRest treats any
 `repo2-*` option as "repo2 exists", and a half-configured repo2 fails every
