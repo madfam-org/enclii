@@ -40,12 +40,12 @@ func TestHetznerSnapshotApply_SendsTheBoxTheDescriptionAndThePlan(t *testing.T) 
 	srv, seen, body := captureOperation(t, hetznerApplyReply)
 	cfg := &config.Config{APIEndpoint: srv.URL, APIToken: "tok"}
 
-	require.NoError(t, runHetznerCLI(t, cfg, "storage-snapshot-apply", "42", "--description", " before the drill ", "--expect-plan", "abc123def456"))
+	require.NoError(t, runHetznerCLI(t, cfg, "storage-snapshot-apply", "42", "--description", " before the drill ", "--expect-plan", "plan-fixture-1"))
 	assert.Equal(t, "POST /v1/providers/hetzner/storage-snapshot-apply", *seen)
 	assert.True(t, body.DryRun, "without --apply the request stays a dry-run")
 	assert.Equal(t, "42", body.Args["target"])
 	assert.Equal(t, "before the drill", body.Args["description"])
-	assert.Equal(t, "abc123def456", body.Args["expect_plan"])
+	assert.Equal(t, "plan-fixture-1", body.Args["expect_plan"])
 }
 
 func TestHetznerProtectionApply_RequiresOnOrOffBeforeCallingTheAPI(t *testing.T) {

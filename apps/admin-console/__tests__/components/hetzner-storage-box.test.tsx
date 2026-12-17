@@ -167,7 +167,7 @@ describe('StorageBoxDetailView', () => {
         status: 'ready_to_apply',
         dry_run: true,
         summary: 'will create a manual snapshot of backups',
-        data: { plan_fingerprint: 'abc123def456' },
+        data: { plan_fingerprint: 'plan-fixture-1' },
       })
       .mockResolvedValueOnce({
         operation: 'providers.hetzner.storage-snapshot-apply',
@@ -190,7 +190,7 @@ describe('StorageBoxDetailView', () => {
     expect(mocked.operation.mock.calls[1]).toEqual([
       'hetzner',
       'storage-snapshot-apply',
-      { dry_run: false, reason: 'before the drill', args: { target: '42', expect_plan: 'abc123def456' } },
+      { dry_run: false, reason: 'before the drill', args: { target: '42', expect_plan: 'plan-fixture-1' } },
     ])
   })
 
