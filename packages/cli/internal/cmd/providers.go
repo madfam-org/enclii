@@ -86,6 +86,8 @@ once the server-side provider adapter supports the operation.`,
 		{name: "storage", short: "List Storage Boxes, or read one by id: usage, snapshots, subaccounts, folders, backup streams", readOnly: true},
 		{name: "storage-snapshot-apply", short: "Take a manual snapshot of a Storage Box", readOnly: false},
 		{name: "storage-protection-apply", short: "Turn a Storage Box's delete protection on or off", readOnly: false},
+		{name: "storage-snapshot-plan-apply", short: "Enable or change a Storage Box's automatic snapshot plan", readOnly: false},
+		{name: "storage-writer-apply", short: "Give a backup stream its own Storage Box subaccount and in-cluster writer", readOnly: false},
 		{name: "firewall", short: "Inspect or plan firewall changes", readOnly: true},
 	}))
 	return cmd
@@ -175,6 +177,8 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var allowLiveRecords bool
 	var snapshotDescription string
 	var deleteProtection string
+	var snapshotPlan snapshotPlanFlags
+	var stream string
 	cmd := &cobra.Command{
 		Use:   action + " [target]",
 		Short: short,
@@ -251,6 +255,18 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 					return &exitcodes.ValidationError{Err: fmt.Errorf("--delete-protection must be on or off")}
 				}
 			}
+			if provider == "hetzner" && action == "storage-snapshot-plan-apply" {
+				if err := snapshotPlan.addArgs(cmd, extra); err != nil {
+					return err
+				}
+			}
+			if provider == "hetzner" && action == "storage-writer-apply" {
+				value, err := validateWriterStream(stream)
+				if err != nil {
+					return err
+				}
+				extra["stream"] = value
+			}
 			if provider == "resend" && action == "send-test-apply" {
 				to, err := validateSendTestRecipient(recipient)
 				if err != nil {
@@ -304,9 +320,9 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
 			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run)")
 	}
-	if provider == "hetzner" && (action == "storage-snapshot-apply" || action == "storage-protection-apply") {
-		// Both take the Storage Box id as the target and execute only the
-		// reviewed plan: the apply is refused without --expect-plan.
+	if provider == "hetzner" && strings.HasPrefix(action, "storage-") && strings.HasSuffix(action, "-apply") {
+		// Every Storage Box apply takes the box id as the target and executes
+		// only the reviewed plan: the apply is refused without --expect-plan.
 		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
 			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run; required to apply)")
 	}
@@ -315,6 +331,14 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	}
 	if provider == "hetzner" && action == "storage-protection-apply" {
 		cmd.Flags().StringVar(&deleteProtection, "delete-protection", "", "Desired delete protection: on or off (required)")
+	}
+	if provider == "hetzner" && action == "storage-snapshot-plan-apply" {
+		cmd.Long = snapshotPlanApplyLong
+		snapshotPlan.register(cmd)
+	}
+	if provider == "hetzner" && action == "storage-writer-apply" {
+		cmd.Long = writerApplyLong
+		cmd.Flags().StringVar(&stream, "stream", "", "Backup stream to enroll: "+strings.Join(writerStreams, " or ")+" (required)")
 	}
 	if provider == "porkbun" && action == "dns-apply" {
 		cmd.Flags().StringVar(&recordType, "type", "", "DNS record type (default: CNAME)")

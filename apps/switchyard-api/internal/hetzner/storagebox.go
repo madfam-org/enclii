@@ -2,7 +2,8 @@
 // API (https://api.hetzner.com/v1, the API that replaced the Robot webservice
 // for Storage Boxes). It covers only what Enclii's Storage Box page and its
 // operations use: reading a box, its snapshots, subaccounts and folders,
-// creating a manual snapshot, and changing delete protection.
+// creating a manual snapshot, changing delete protection, enabling or
+// changing the automatic snapshot plan, and creating a writer's subaccount.
 //
 // Authentication is a Hetzner Console project API token. Hetzner offers no
 // API that mints such a token, so the client never creates one; callers read
@@ -142,11 +143,12 @@ type Snapshot struct {
 	Created     string            `json:"created"`
 }
 
-// Subaccount is one subaccount of a box.
+// Subaccount is one subaccount of a box. Server is the subaccount's own FQDN.
 type Subaccount struct {
 	ID             int64             `json:"id"`
 	Name           string            `json:"name"`
 	Username       string            `json:"username"`
+	Server         string            `json:"server"`
 	HomeDirectory  string            `json:"home_directory"`
 	AccessSettings AccessSettings    `json:"access_settings"`
 	Description    string            `json:"description"`
@@ -154,14 +156,22 @@ type Subaccount struct {
 	Created        string            `json:"created"`
 }
 
-// Action is an asynchronous Hetzner action.
+// Action is an asynchronous Hetzner action. Status is running, success or
+// error.
 type Action struct {
-	ID       int64  `json:"id"`
-	Command  string `json:"command"`
-	Status   string `json:"status"`
-	Progress int64  `json:"progress"`
-	Started  string `json:"started"`
-	Finished string `json:"finished"`
+	ID       int64        `json:"id"`
+	Command  string       `json:"command"`
+	Status   string       `json:"status"`
+	Progress int64        `json:"progress"`
+	Started  string       `json:"started"`
+	Finished string       `json:"finished"`
+	Error    *ActionError `json:"error,omitempty"`
+}
+
+// ActionError is why an action ended in error.
+type ActionError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // APIError is a non-2xx answer from the Hetzner API.
@@ -358,6 +368,103 @@ func (c *Client) CreateSnapshot(ctx context.Context, id int64, description strin
 		return nil, nil, err
 	}
 	return resp.Snapshot, resp.Action, nil
+}
+
+// EnableSnapshotPlan sets the box's automatic snapshot plan. A box has at most
+// one plan: Hetzner deletes the existing plan before it sets up this one, so
+// the same call enables a plan or changes it. DayOfWeek and DayOfMonth are
+// sent as null when nil (every day). Snapshots already taken are not touched
+// by the call itself, but once the plan runs Hetzner deletes the oldest
+// automatic snapshots beyond MaxSnapshots.
+func (c *Client) EnableSnapshotPlan(ctx context.Context, id int64, plan SnapshotPlan) (*Action, error) {
+	var resp struct {
+		Action *Action `json:"action"`
+	}
+	if err := c.do(ctx, http.MethodPost, fmt.Sprintf("/storage_boxes/%d/actions/enable_snapshot_plan", id), nil, plan, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Action, nil
+}
+
+// SubaccountAccess is the access settings a subaccount is created with. Every
+// field is sent, so nothing is left to Hetzner's defaults.
+type SubaccountAccess struct {
+	ReachableExternally bool `json:"reachable_externally"`
+	SambaEnabled        bool `json:"samba_enabled"`
+	SSHEnabled          bool `json:"ssh_enabled"`
+	WebDAVEnabled       bool `json:"webdav_enabled"`
+	ReadOnly            bool `json:"readonly"`
+}
+
+// CreateSubaccountRequest is the body of POST /storage_boxes/{id}/subaccounts.
+// HomeDirectory is relative to the box's root (no leading slash) and is
+// created if missing. Password must meet Hetzner's password policy.
+type CreateSubaccountRequest struct {
+	HomeDirectory  string            `json:"home_directory"`
+	Password       string            `json:"password"`
+	Name           string            `json:"name,omitempty"`
+	Description    string            `json:"description,omitempty"`
+	Labels         map[string]string `json:"labels,omitempty"`
+	AccessSettings SubaccountAccess  `json:"access_settings"`
+}
+
+// CreateSubaccount creates a subaccount. Hetzner answers with the new
+// subaccount's id and the action creating it.
+func (c *Client) CreateSubaccount(ctx context.Context, boxID int64, req CreateSubaccountRequest) (int64, *Action, error) {
+	var resp struct {
+		Subaccount struct {
+			ID int64 `json:"id"`
+		} `json:"subaccount"`
+		Action *Action `json:"action"`
+	}
+	if err := c.do(ctx, http.MethodPost, fmt.Sprintf("/storage_boxes/%d/subaccounts", boxID), nil, req, &resp); err != nil {
+		return 0, nil, err
+	}
+	return resp.Subaccount.ID, resp.Action, nil
+}
+
+// GetSubaccount reads one subaccount.
+func (c *Client) GetSubaccount(ctx context.Context, boxID, subaccountID int64) (*Subaccount, error) {
+	var resp struct {
+		Subaccount Subaccount `json:"subaccount"`
+	}
+	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/storage_boxes/%d/subaccounts/%d", boxID, subaccountID), nil, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Subaccount, nil
+}
+
+// GetAction reads a Storage Box action.
+func (c *Client) GetAction(ctx context.Context, actionID int64) (*Action, error) {
+	var resp struct {
+		Action Action `json:"action"`
+	}
+	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/storage_boxes/actions/%d", actionID), nil, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Action, nil
+}
+
+// WaitAction polls an action every interval until it is no longer running or
+// ctx ends. A running action when ctx ends is returned without an error.
+func (c *Client) WaitAction(ctx context.Context, action *Action, interval time.Duration) (*Action, error) {
+	current := action
+	for current != nil && current.Status == "running" {
+		select {
+		case <-ctx.Done():
+			return current, nil
+		case <-time.After(interval):
+		}
+		next, err := c.GetAction(ctx, current.ID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return current, nil
+			}
+			return current, err
+		}
+		current = next
+	}
+	return current, nil
 }
 
 // ChangeProtection turns delete protection on or off.

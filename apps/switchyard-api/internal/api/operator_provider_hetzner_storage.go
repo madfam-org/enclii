@@ -18,8 +18,9 @@ import (
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/secretsintake"
 )
 
-// providers.hetzner.storage, providers.hetzner.storage-snapshot-apply and
-// providers.hetzner.storage-protection-apply
+// providers.hetzner.storage, providers.hetzner.storage-snapshot-apply,
+// providers.hetzner.storage-protection-apply and
+// providers.hetzner.storage-snapshot-plan-apply
 //
 // WHY THESE OPERATIONS EXIST
 // --------------------------
@@ -263,11 +264,7 @@ func (h *Handler) hetznerReadStorageBox(ctx context.Context, client *hetzner.Cli
 		folderSection["root"] = root
 	}
 
-	server := ""
-	if box.Server != nil {
-		server = *box.Server
-	}
-	streams, streamWarnings := h.storageBoxStreamRows(ctx, server, root, folderErr == nil)
+	streams, streamWarnings := h.storageBoxStreamRows(ctx, box, root, folderErr == nil, subaccounts, subErr == nil)
 	warnings = append(warnings, streamWarnings...)
 
 	credential := h.hetznerCredentialState(ctx)
@@ -282,11 +279,13 @@ func (h *Handler) hetznerReadStorageBox(ctx context.Context, client *hetzner.Cli
 		"streams":     streams,
 		"ssh_keys": gin.H{
 			"readable": false,
-			"detail":   "The Hetzner API cannot list or change a Storage Box's authorized keys once the box exists: they live in .ssh/authorized_keys on the box itself, reachable only over SFTP. Enclii does not manage them yet; how it should is awaiting the operating organization's ruling.",
+			"detail":   "The Hetzner API cannot list or change a Storage Box's authorized keys once the box exists: they live in .ssh/authorized_keys on the box, reachable only over SFTP. Each writer Enclii enrolls gets its own subaccount and key, installed in that subaccount's home. The main account's keys are not managed by Enclii; retiring the two node-era keys there is IR-6 (docs/runbooks/STORAGE_BOX_WRITERS.md).",
 		},
 		"operations": []gin.H{
 			{"action": "storage-snapshot-apply", "label": "Take a manual snapshot", "available": writeConfigured},
 			{"action": "storage-protection-apply", "label": "Change delete protection", "available": writeConfigured},
+			{"action": "storage-snapshot-plan-apply", "label": "Set the snapshot plan", "available": writeConfigured},
+			{"action": storageWriterAction, "label": "Enroll a stream's writer", "available": writeConfigured, "streams": enrollableStreams()},
 		},
 		"credential": credential,
 	}
@@ -340,16 +339,29 @@ func storageBoxSnapshotSection(box *hetzner.StorageBox, snapshots []hetzner.Snap
 }
 
 // storageBoxStreamRows answers, per backup stream: is its folder on the box,
-// does anything Enclii runs point the stream at the box, and how fresh is it.
+// does anything Enclii runs write the stream to the box, and how fresh is it.
 //
-// Freshness is honest rather than inferred. The folder listing carries names
-// only, with no modification times, so a stream's age is known only from its
-// writer. No writer reports one yet; a stream whose writer points at the box
-// is "unmeasured", one with no writer is "no_writer".
-func (h *Handler) storageBoxStreamRows(ctx context.Context, server string, root []string, rootKnown bool) ([]gin.H, []string) {
+// Freshness is measured, never inferred. The folder listing carries names
+// only, with no modification times, so a stream's age comes from its writer:
+// each writer reports its last successful write in its pod's termination
+// message (storageBoxLatestWrite). A stream whose writer writes to the box but
+// has reported no write yet is "unmeasured"; one with no writer is
+// "no_writer".
+func (h *Handler) storageBoxStreamRows(ctx context.Context, box *hetzner.StorageBox, root []string, rootKnown bool, subs []hetzner.Subaccount, subsKnown bool) ([]gin.H, []string) {
+	server := ""
+	if box.Server != nil {
+		server = *box.Server
+	}
 	present := map[string]bool{}
 	for _, name := range root {
 		present[strings.Trim(name, "/")] = true
+	}
+	var vaultData map[string]any
+	var vaultErr error
+	if h.vaultClient != nil && h.vaultClient.IsEnabled() {
+		vaultData, vaultErr = h.vaultClient.GetSecretData(ctx, storageBoxWriterVaultPath)
+	} else {
+		vaultErr = errors.New("the Vault client is disabled")
 	}
 	var warnings []string
 	rows := make([]gin.H, 0, len(storageBoxStreams))
@@ -359,11 +371,21 @@ func (h *Handler) storageBoxStreamRows(ctx context.Context, server string, root 
 			row["present_on_box"] = present[stream.Folder]
 		}
 		writer := h.storageBoxStreamWriter(ctx, stream, server)
+		if spec, ok := storageBoxWriters[stream.Name]; ok {
+			enrollment := storageWriterEnrollment(spec, box.ID, subs, subsKnown, vaultData, vaultErr)
+			row["enrollment"] = enrollment
+			if enrolled, _ := enrollment["enrolled"].(bool); enrolled {
+				active, detail := h.storageWriterActive(ctx, spec, enrollment)
+				if prior, _ := writer["writes_to_box"].(bool); !prior {
+					writer = gin.H{"kind": "storage-box-subaccount", "writes_to_box": active, "detail": detail}
+				}
+			}
+		}
 		row["writer"] = writer
 		writes, known := writer["writes_to_box"].(bool)
 		switch {
 		case known && writes:
-			row["freshness"] = gin.H{"status": "unmeasured", "detail": "the writer is pointed at this box, but it reports no last successful write that Enclii reads yet"}
+			row["freshness"] = h.storageBoxFreshness(ctx, stream.Name)
 		case known && !writes:
 			row["freshness"] = gin.H{"status": "no_writer", "detail": "nothing Enclii runs writes this stream to this box"}
 			if rootKnown && present[stream.Folder] {
@@ -371,6 +393,9 @@ func (h *Handler) storageBoxStreamRows(ctx context.Context, server string, root 
 			}
 		default:
 			row["freshness"] = gin.H{"status": "unknown", "detail": "whether a writer points at this box could not be established"}
+		}
+		if status, _ := row["freshness"].(gin.H)["status"].(string); status == "stale" {
+			warnings = append(warnings, fmt.Sprintf("the %s stream's newest write to the box is older than its schedule allows", stream.Name))
 		}
 		rows = append(rows, row)
 	}

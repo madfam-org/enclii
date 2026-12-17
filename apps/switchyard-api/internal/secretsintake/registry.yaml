@@ -391,7 +391,7 @@ targets:
 
   enclii/hetzner-storage-write:
     label: Hetzner Storage Box (read-and-write Console API token)
-    description: Hetzner Console API token with Read & Write permission on the project that holds the Storage Box, used only by `enclii providers hetzner storage-snapshot-apply` and `storage-protection-apply` at apply time. Created once in the Hetzner Console by the account holder and entered here; projected nowhere.
+    description: Hetzner Console API token with Read & Write permission on the project that holds the Storage Box, used only by `enclii providers hetzner storage-snapshot-apply`, `storage-protection-apply` and `storage-snapshot-plan-apply` at apply time. Created once in the Hetzner Console by the account holder and entered here; projected nowhere.
     vault_path: secret/enclii
     namespace: enclii
     keys:

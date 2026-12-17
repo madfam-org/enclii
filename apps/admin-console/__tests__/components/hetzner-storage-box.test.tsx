@@ -21,7 +21,7 @@ jest.mock('lucide-react', () => {
     Component.displayName = name
     return Component
   }
-  const names = ['Archive', 'ArrowLeft', 'Camera', 'KeyRound', 'RefreshCw', 'ShieldCheck', 'ShieldOff',
+  const names = ['Archive', 'ArrowLeft', 'CalendarClock', 'Camera', 'KeyRound', 'RefreshCw', 'ShieldCheck', 'ShieldOff', 'UserPlus',
     'Loader2', 'CheckCircle2', 'AlertTriangle', 'X']
   return Object.fromEntries(names.map((name) => [name, icon(name)]))
 })
@@ -191,6 +191,110 @@ describe('StorageBoxDetailView', () => {
       'hetzner',
       'storage-snapshot-apply',
       { dry_run: false, reason: 'before the drill', args: { target: '42', expect_plan: 'plan-fixture-1' } },
+    ])
+  })
+
+  it('plans and applies a snapshot plan from the form, sending what was reviewed', async () => {
+    mocked.hetznerStorage.mockResolvedValue(detailResponse())
+    mocked.operation
+      .mockResolvedValueOnce({
+        operation: 'providers.hetzner.storage-snapshot-plan-apply',
+        status: 'ready_to_apply',
+        dry_run: true,
+        summary: 'will change the snapshot plan of backups',
+        data: { plan_fingerprint: 'plan-fixture-3' },
+      })
+      .mockResolvedValueOnce({
+        operation: 'providers.hetzner.storage-snapshot-plan-apply',
+        status: 'succeeded',
+        dry_run: false,
+        summary: 'snapshot plan of backups set through Enclii',
+      })
+    render(<StorageBoxDetailView boxId="42" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Change the snapshot plan/ }))
+
+    // Prefilled from the current plan: daily at 03:00, keeping 10.
+    expect(screen.getByLabelText('Automatic snapshots to keep')).toHaveValue('10')
+    expect(screen.getByRole('radio', { name: 'Daily' })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Weekly' }))
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '7' } })
+    fireEvent.change(screen.getByLabelText('Hour (UTC)'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Minute'), { target: { value: '30' } })
+    fireEvent.change(screen.getByLabelText('Automatic snapshots to keep'), { target: { value: '4' } })
+    expect(screen.getByText('Weekly on Sunday at 02:30 UTC, keeps 4')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dry-run plan' }))
+    expect(await screen.findByText('will change the snapshot plan of backups')).toBeInTheDocument()
+    expect(screen.getByLabelText('Automatic snapshots to keep')).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Audit reason'), { target: { value: 'weekly is enough' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(mocked.operation).toHaveBeenCalledTimes(2))
+    const args = { target: '42', max_snapshots: '4', hour: '2', minute: '30', day_of_week: '7' }
+    expect(mocked.operation.mock.calls[0]).toEqual(['hetzner', 'storage-snapshot-plan-apply', { dry_run: true, args }])
+    expect(mocked.operation.mock.calls[1]).toEqual([
+      'hetzner',
+      'storage-snapshot-plan-apply',
+      { dry_run: false, reason: 'weekly is enough', args: { ...args, expect_plan: 'plan-fixture-3' } },
+    ])
+  })
+
+  it('will not plan an incomplete snapshot plan', async () => {
+    mocked.hetznerStorage.mockResolvedValue(detailResponse({ storage_box: { ...box, snapshot_plan: null } }))
+    render(<StorageBoxDetailView boxId="42" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Enable automatic snapshots/ }))
+    fireEvent.change(screen.getByLabelText('Automatic snapshots to keep'), { target: { value: '11' } })
+    expect(screen.getByText('Keep between 1 and 10 snapshots.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Automatic snapshots to keep'), { target: { value: '7' } })
+    fireEvent.change(screen.getByLabelText('Hour (UTC)'), { target: { value: '24' } })
+    expect(screen.getByText('The time is hours 0 to 23 and minutes 0 to 59, in UTC.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dry-run plan' })).toBeDisabled()
+    expect(mocked.operation).not.toHaveBeenCalled()
+  })
+
+  it('shows a measured write and enrolls a writer for a stream nobody writes', async () => {
+    const writtenAt = new Date(Date.now() - 2 * 3600_000).toISOString()
+    mocked.hetznerStorage.mockResolvedValue(
+      detailResponse({
+        streams: [
+          {
+            name: 'pgbackrest',
+            folder: '/pgbackrest',
+            present_on_box: true,
+            writer: { kind: 'storage-box-subaccount', writes_to_box: false, detail: 'no writer is enrolled for this stream on this box' },
+            freshness: { status: 'no_writer', detail: 'nothing Enclii runs writes this stream to this box' },
+            enrollment: { enrollable: true, enrolled: false },
+          },
+          {
+            name: 'cluster-state',
+            folder: '/cluster-state',
+            present_on_box: true,
+            writer: { kind: 'storage-box-subaccount', writes_to_box: true, detail: 'the CronJob writes to subaccount u000-sub2' },
+            freshness: { status: 'fresh', detail: 'the writer reported a successful write 2h ago', last_write_at: writtenAt, wrote: 'k3s-20261216.tar.gz' },
+            enrollment: { enrollable: true, enrolled: true, subaccount: { id: 2, username: 'u000-sub2' } },
+          },
+        ],
+      })
+    )
+    mocked.operation.mockResolvedValueOnce({
+      operation: 'providers.hetzner.storage-writer-apply',
+      status: 'ready_to_apply',
+      dry_run: true,
+      summary: 'will create subaccount enclii-pgbackrest on backups with home /pgbackrest and enroll the pgbackrest writer',
+      data: { plan_fingerprint: 'plan-fixture-5' },
+    })
+    render(<StorageBoxDetailView boxId="42" />)
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+    expect(screen.getByText('Last write 2 h ago')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enroll the cluster-state writer' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll the pgbackrest writer' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dry-run plan' }))
+    expect(await screen.findByText(/will create subaccount enclii-pgbackrest/)).toBeInTheDocument()
+    expect(mocked.operation.mock.calls[0]).toEqual([
+      'hetzner',
+      'storage-writer-apply',
+      { dry_run: true, args: { target: '42', stream: 'pgbackrest' } },
     ])
   })
 

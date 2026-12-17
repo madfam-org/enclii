@@ -46,7 +46,7 @@ returns `adapter_unconfigured`.
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
 | `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnel|tunnels-apply|access|r2|r2-bucket|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames. `tunnel`, `r2-bucket` and `access` are tenant zero only |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
-| `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
+| `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|storage-snapshot-plan-apply|storage-writer-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection, automatic snapshot plan, a subaccount and writer per backup stream); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
 
 ## Examples
@@ -498,8 +498,8 @@ enclii providers hetzner storage <box-id> --json   # one box, section by section
 | `snapshots` | Every snapshot, manual and automatic, with counts against each limit and the latest one's age |
 | `subaccounts` | Each subaccount, its home directory and access settings, against the limit |
 | `folders` | The top-level folder names (Hetzner returns names only, no sizes or times) |
-| `streams` | Per backup stream (`pgbackrest`, `longhorn`, `cluster-state`, `secrets-backup`): whether its folder is on the box, whether a writer Enclii can see points at the box (the pgBackRest repositories in `data/pgbackrest-config`, the Longhorn backup targets), and its freshness: `no_writer`, `unmeasured` (a writer points here but reports no last write Enclii reads) or `unknown` |
-| `ssh_keys` | Not readable: the Hetzner API cannot list or change a box's authorized keys once it exists |
+| `streams` | Per backup stream (`pgbackrest`, `longhorn`, `cluster-state`, `secrets-backup`): whether its folder is on the box; for `pgbackrest` and `cluster-state`, whether a writer is enrolled (`enrollment`); whether a writer actually writes to the box (an enrolled subaccount in use, a pgBackRest sftp repository in `data/pgbackrest-config`, a Longhorn backup target); and its freshness, measured from the writer's own report of its last successful write: `fresh`, `stale` (older than the writer's schedule allows), `unmeasured` (a writer writes here but has reported no write yet), `no_writer` or `unknown` |
+| `ssh_keys` | Not readable: the Hetzner API cannot list or change a box's authorized keys once it exists. Writers get their own subaccount and key; the main account's keys are not managed by Enclii |
 
 A section that cannot be read is reported in place with its error; the others
 are returned. A folder on the box that no writer refreshes is named in a
@@ -507,7 +507,7 @@ warning.
 
 ### Operations
 
-Both are dry runs unless `--apply`, take the box id as the target, and execute
+Each is a dry run unless `--apply`, takes the box id as the target, and executes
 only the reviewed plan: the apply is refused without `--expect-plan` set to
 the dry run's `plan_fingerprint`, and refused again if the box changed since.
 
@@ -519,11 +519,59 @@ enclii providers hetzner storage-snapshot-apply <box-id> --description "before t
 enclii providers hetzner storage-protection-apply <box-id> --delete-protection on
 enclii providers hetzner storage-protection-apply <box-id> --delete-protection on \
   --apply --expect-plan <plan_fingerprint> --reason "..."
+
+enclii providers hetzner storage-snapshot-plan-apply <box-id> --max-snapshots 7 --hour 3 --minute 0
+enclii providers hetzner storage-snapshot-plan-apply <box-id> --max-snapshots 7 --hour 3 --minute 0 \
+  --apply --expect-plan <plan_fingerprint> --reason "..."
 ```
 
 A snapshot is refused when the box already holds its type's manual-snapshot
 limit; Enclii never deletes snapshots. Turning protection on when it is on is
 a `noop`.
+
+`storage-snapshot-plan-apply` enables the box's automatic snapshot plan or
+changes it; a box has one plan at most, and Hetzner replaces it on every
+change. The plan runs in UTC: `--hour` and `--minute` are required, with
+`--day-of-week` (1 Monday to 7 Sunday, or a weekday name) for a weekly plan or
+`--day-of-month` (1 to 31) for a monthly one, never both; neither means every
+day. Hetzner keeps the newest `--max-snapshots` automatic snapshots and deletes
+the oldest beyond that, so:
+
+- a plan that keeps fewer automatic snapshots than the box already holds is
+  refused with `would_delete_snapshots`: it would delete snapshots that exist
+  today. Lower it in the Hetzner Console if that is intended;
+- `--max-snapshots` above the box type's automatic snapshot limit is refused;
+- the same schedule as the current plan is a `noop`.
+
+### Writers: one subaccount per backup stream
+
+```bash
+enclii providers hetzner storage-writer-apply <box-id> --stream cluster-state
+enclii providers hetzner storage-writer-apply <box-id> --stream cluster-state \
+  --apply --expect-plan <plan_fingerprint> --reason "..."
+```
+
+`storage-writer-apply` gives `pgbackrest` or `cluster-state` its own
+subaccount, home directory the stream's folder, SSH only and not reachable
+from outside Hetzner's network (owner rulings IR-7 and IR-10). Enclii
+generates the password and the writer's SSH key server-side and keeps them in
+Vault (`secret/enclii`, `storage_box_<stream>_*`) before it creates anything,
+logs in once with the password over SSH on port 23 to install the key (pgBackRest's SFTP
+repositories authenticate with a key only, and Hetzner keeps a subaccount's
+authorized keys in its own home directory), pins the box's host keys, and
+syncs the writer's ExternalSecrets. No person sees the credentials, and the
+password never reaches the cluster. The plan is `create`, `resume` (an
+enrollment cut short: Vault already holds the credential) or `noop`. A
+subaccount labelled for the stream whose password Vault does not hold is
+refused (`subaccount_without_credential`): Enclii never resets or deletes a
+subaccount. Procedure, repo2 activation and the node-key retirement (IR-6):
+[`docs/runbooks/STORAGE_BOX_WRITERS.md`](../../runbooks/STORAGE_BOX_WRITERS.md).
+
+What Enclii may change on a box is the owner's ruling IR-5 (internal-devops
+RFC 0102): a manual snapshot, delete protection and the snapshot plan, plus
+creating a writer's subaccount (IR-7). Never a rollback, a snapshot delete, a
+type change, the box's access settings, disabling the plan, resetting or
+deleting a subaccount, or deleting the box; those stay in the Hetzner Console.
 
 ### Credentials
 

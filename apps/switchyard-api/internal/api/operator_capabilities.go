@@ -122,8 +122,8 @@ var providerCapabilities = []operatorCapability{
 	{
 		Name:        "hetzner",
 		Status:      "partial",
-		Description: "The operating organization's own estate, answering to tenant zero only (platform rank and membership of the operating team). storage reads the Storage Boxes of the token's project, or one box by id (usage against quota, snapshots, subaccounts, top-level folders, and per backup stream whether a writer points at the box), with a read-only Hetzner token from Vault; storage-snapshot-apply takes a manual snapshot and storage-protection-apply turns delete protection on or off, each plan-fingerprint guarded and run with a separate read-and-write token. Robot/Cloud nodes, load balancers, vSwitch and firewall ops are contract-first",
-		Actions:     []string{"nodes", "lb", "vswitch", "storage", "storage-snapshot-apply", "storage-protection-apply", "firewall"},
+		Description: "The operating organization's own estate, answering to tenant zero only (platform rank and membership of the operating team). storage reads the Storage Boxes of the token's project, or one box by id (usage against quota, snapshots, subaccounts, top-level folders, and per backup stream whether a writer points at the box), with a read-only Hetzner token from Vault; storage-snapshot-apply takes a manual snapshot, storage-protection-apply turns delete protection on or off and storage-snapshot-plan-apply enables or changes the automatic snapshot plan (never one that would delete existing snapshots) and storage-writer-apply gives a backup stream (pgbackrest, cluster-state) its own subaccount with a server-generated password and key kept in Vault, each plan-fingerprint guarded and run with a separate read-and-write token. Robot/Cloud nodes, load balancers, vSwitch and firewall ops are contract-first",
+		Actions:     []string{"nodes", "lb", "vswitch", "storage", "storage-snapshot-apply", "storage-protection-apply", "storage-snapshot-plan-apply", "storage-writer-apply", "firewall"},
 		Scopes:      []string{"target"},
 	},
 }

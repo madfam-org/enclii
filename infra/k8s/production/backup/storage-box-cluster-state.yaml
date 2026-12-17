@@ -1,0 +1,292 @@
+---
+# The cluster-state stream of the Storage Box (internal-devops RFC 0102, owner
+# rulings IR-7 and IR-10, 2026-12-16): a second, off-R2 copy of each day's k3s
+# datastore archive (state.db snapshot, server TLS material and join token;
+# k3s-datastore-backup.yaml), on the box's /cluster-state folder.
+#
+# Architecture: initContainer `fetch` (aws-cli) downloads the newest dated
+# archive from R2 -> container `writer` (alpine/git, for its OpenSSH client)
+# uploads it over SFTP to the cluster-state subaccount, keeps the newest 14,
+# and reports the write in its termination message.
+#
+# Why a copy job and not a second upload in k3s-datastore-backup: that job is
+# privileged (hostPID, nsenter) and its PolicyException covers it alone. This
+# one is unprivileged and runs after it (01:30 UTC + upload); it refuses to
+# copy an archive older than yesterday, so a failed k3s backup shows up here
+# as a failed write, never as a fresh-looking copy of an old file.
+#
+# SENSITIVITY: the archive holds the k3s datastore, which holds the cluster's
+# Secrets, exactly as the R2 copy does. It reaches only a subaccount whose
+# home is /cluster-state; no other writer and no person holds that key.
+#
+# ONE WRITER of the credential: `enclii providers hetzner storage-writer-apply
+# <box> --stream cluster-state` creates the subaccount, generates its password
+# and an ed25519 key server-side, installs the key on the box and writes
+# secret/enclii storage_box_cluster_state_*. The password stays in Vault.
+#
+# BEFORE ENROLLMENT the ExternalSecret reports SecretSyncedError (the
+# properties do not exist), the Secret does not exist, and every run reports
+# "not enrolled" and writes nothing.
+#
+# The writer's pods carry enclii.dev/storage-box-stream=cluster-state; the
+# Storage Box page reads the termination message of the newest successful one
+# as the stream's last write. The CronJob keeps 3 successful and 3 failed Jobs.
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: storage-box-cluster-state
+  namespace: data
+  labels:
+    app.kubernetes.io/name: storage-box-cluster-state
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: enclii
+    app.kubernetes.io/managed-by: enclii
+    enclii.dev/storage-box-stream: cluster-state
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    name: vault-store
+    kind: ClusterSecretStore
+  target:
+    name: storage-box-cluster-state
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  # Explicit entries, not a template over `dataFrom`: a missing property must
+  # fail the sync (see platform-infra/pgbackrest-repo2.externalsecret.yaml).
+  data:
+    - secretKey: host  # pragma: allowlist secret -- Secret key or object name, not a credential
+      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_host}
+    - secretKey: username  # pragma: allowlist secret -- Secret key or object name, not a credential
+      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_username}
+    - secretKey: id_ed25519  # pragma: allowlist secret -- Secret key name, not a credential
+      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_private_key}
+    - secretKey: known_hosts  # pragma: allowlist secret -- Secret key or object name, not a credential
+      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_known_hosts}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-box-cluster-state-script
+  namespace: data
+  labels:
+    app.kubernetes.io/name: storage-box-cluster-state
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: enclii
+data:
+  fetch.sh: |
+    #!/bin/bash
+    # Download the newest dated k3s datastore archive from R2, if enrolled.
+    set -euo pipefail
+    if [ ! -s /box/host ]; then
+      echo "[$(date -u)] cluster-state writer not enrolled (no storage-box-cluster-state Secret): nothing to fetch"
+      : > /work/NOT_ENROLLED
+      exit 0
+    fi
+    ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+    NEWEST=$(aws s3 ls "s3://${R2_BUCKET}/k3s-datastore/" --endpoint-url "${ENDPOINT}" \
+      | awk '{print $4}' | grep -E '^k3s-[0-9]{8}\.tar\.gz$' | sort | tail -n 1 || true)
+    if [ -z "${NEWEST}" ]; then
+      echo "ERROR: no dated k3s datastore archive in R2" >&2
+      exit 1
+    fi
+    DAY=${NEWEST#k3s-}
+    DAY=${DAY%.tar.gz}
+    YESTERDAY=$(date -u -d '1 day ago' +%Y%m%d)
+    if [ "${DAY}" \< "${YESTERDAY}" ]; then
+      echo "ERROR: the newest k3s datastore archive in R2 is ${NEWEST}, older than yesterday; k3s-datastore-backup is not producing archives, so there is nothing fresh to copy" >&2
+      exit 1
+    fi
+    aws s3 cp "s3://${R2_BUCKET}/k3s-datastore/${NEWEST}" "/work/${NEWEST}" --endpoint-url "${ENDPOINT}" --only-show-errors
+    printf '%s' "${NEWEST}" > /work/ARCHIVE
+    echo "[$(date -u)] fetched ${NEWEST} ($(du -h "/work/${NEWEST}" | cut -f1))"
+
+  upload.sh: |
+    #!/bin/sh
+    # Upload the fetched archive to the cluster-state subaccount over SFTP
+    # (port 23), keep the newest 14, and report the write. The subaccount's
+    # home is the box's /cluster-state; over SFTP it is the session's home.
+    set -eu
+    report() { printf '%s' "$1" > /dev/termination-log 2>/dev/null || true; }
+    if [ -e /work/NOT_ENROLLED ]; then
+      report '{"stream":"cluster-state","skipped":"not-enrolled"}'
+      exit 0
+    fi
+    ARCHIVE=$(cat /work/ARCHIVE)
+    HOST=$(cat /box/host)
+    USERNAME=$(cat /box/username)
+    # ssh refuses a key others can read; the Secret volume is group-readable.
+    mkdir -p /tmp/ssh
+    install -m 600 /box/id_ed25519 /tmp/ssh/id_ed25519
+    SSH_OPTS="-P 23 -i /tmp/ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes \
+      -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/box/known_hosts \
+      -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=30"
+
+    # Upload under a temporary name, then rename, so a partial file never
+    # carries the final name.
+    printf 'put /work/%s %s.part\n-rm %s\nrename %s.part %s\n' \
+      "${ARCHIVE}" "${ARCHIVE}" "${ARCHIVE}" "${ARCHIVE}" "${ARCHIVE}" > /tmp/put.batch
+    # shellcheck disable=SC2086 # SSH_OPTS is a list of options
+    sftp ${SSH_OPTS} -b /tmp/put.batch "${USERNAME}@${HOST}"
+    echo "[$(date -u)] wrote ${ARCHIVE} to the Storage Box"
+
+    # Retention on the box: the newest 14 archives. A failed prune does not
+    # fail the write; the next run prunes again.
+    printf 'ls -1\n' > /tmp/ls.batch
+    # shellcheck disable=SC2086
+    if LISTING=$(sftp ${SSH_OPTS} -b /tmp/ls.batch "${USERNAME}@${HOST}" 2>/dev/null); then
+      OLD=$(printf '%s\n' "${LISTING}" | grep -E '^k3s-[0-9]{8}\.tar\.gz$' | sort -r | tail -n +15 || true)
+      if [ -n "${OLD}" ]; then
+        printf '%s\n' "${OLD}" | sed 's/^/-rm /' > /tmp/rm.batch
+        # shellcheck disable=SC2086
+        sftp ${SSH_OPTS} -b /tmp/rm.batch "${USERNAME}@${HOST}" >/dev/null || echo "WARN: pruning old archives failed; next run retries"
+      fi
+    fi
+
+    AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    report "{\"stream\":\"cluster-state\",\"wrote\":\"${ARCHIVE}\",\"at\":\"${AT}\"}"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: storage-box-cluster-state
+  namespace: data
+  labels:
+    app.kubernetes.io/name: storage-box-cluster-state
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: enclii
+    enclii.dev/storage-box-stream: cluster-state
+spec:
+  # 03:15 UTC: after k3s-datastore-backup (01:30, which may wait up to 3 h for
+  # the control-plane node) has usually uploaded the day's archive.
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: storage-box-cluster-state
+            enclii.dev/storage-box-stream: cluster-state
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            # nobody: the OpenSSH client refuses to run as a uid with no
+            # passwd entry, and alpine's /etc/passwd has this one.
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+          initContainers:
+            - name: fetch
+              image: docker.io/amazon/aws-cli:2.33.16@sha256:c0bf0abcdc0c330c605953dec26cd8b30243e9d22fce0da07867d454e40ddfcd
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              command: ["/bin/bash", "/scripts/fetch.sh"]
+              terminationMessagePolicy: FallbackToLogsOnError
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: R2_BUCKET
+                  value: enclii-backups
+                - name: R2_ACCOUNT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: r2-backup-credentials
+                      key: account-id
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: r2-backup-credentials
+                      key: access-key-id
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: r2-backup-credentials
+                      key: secret-access-key
+                - name: AWS_DEFAULT_REGION
+                  value: auto
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: work
+                  mountPath: /work
+                - name: tmp
+                  mountPath: /tmp
+                # Only the host, to tell enrolled from not; never the key.
+                - name: box-host
+                  mountPath: /box
+                  readOnly: true
+              resources:
+                requests:
+                  memory: "128Mi"
+                  cpu: "50m"
+                limits:
+                  memory: "256Mi"
+                  cpu: "200m"
+          containers:
+            - name: writer
+              # alpine/git ships the OpenSSH client (ssh, sftp); the same pin
+              # as github-repos-backup.yaml.
+              image: docker.io/alpine/git:2.45.2@sha256:16ad8e788e1d3b0c30f18da8dde5c0ace3b187445a62d8af893b003ca1e70592
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              command: ["/bin/sh", "/scripts/upload.sh"]
+              terminationMessagePolicy: File
+              env:
+                - name: HOME
+                  value: /tmp
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: work
+                  mountPath: /work
+                - name: tmp
+                  mountPath: /tmp
+                - name: box
+                  mountPath: /box
+                  readOnly: true
+              resources:
+                requests:
+                  memory: "32Mi"
+                  cpu: "20m"
+                limits:
+                  memory: "128Mi"
+                  cpu: "200m"
+          volumes:
+            - name: scripts
+              configMap:
+                name: storage-box-cluster-state-script
+                defaultMode: 0755
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
+            # Empty until enrollment (optional).
+            - name: box
+              secret:
+                secretName: storage-box-cluster-state  # pragma: allowlist secret -- Secret key or object name, not a credential
+                optional: true
+                defaultMode: 0440
+            - name: box-host
+              secret:
+                secretName: storage-box-cluster-state  # pragma: allowlist secret -- Secret object name, not a credential
+                optional: true
+                defaultMode: 0440
+                items:
+                  - key: host
+                    path: host
