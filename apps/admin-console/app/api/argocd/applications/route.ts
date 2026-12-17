@@ -2,10 +2,13 @@
  * GET /api/argocd/applications
  *
  * Lists all ArgoCD Applications via the K8s API server (custom resource).
- * Cached 30s. Auth: middleware enforces admin/operator + allowed domain.
+ * Cached 30s. Auth: middleware enforces admin/operator + allowed domain,
+ * then tenant zero (RFC 0102 IR-3), which this route checks again
+ * (lib/tenant-zero-route.ts).
  */
 import { NextResponse } from 'next/server'
 import { cached, customObjectsApi } from '@/lib/k8s-client'
+import { requireTenantZero } from '@/lib/tenant-zero-route'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,6 +84,8 @@ async function fetchApplications(): Promise<ArgoApplicationSummary[]> {
 }
 
 export async function GET() {
+  const refused = await requireTenantZero('/api/argocd/applications')
+  if (refused) return refused
   try {
     const applications = await cached('argocd:applications:v1', 30_000, fetchApplications)
     return NextResponse.json({

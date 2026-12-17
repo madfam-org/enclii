@@ -1,3 +1,5 @@
+import { dispatchEnforcesTenantZero } from './tenant-zero'
+
 /**
  * Server-side proxy for admin API calls to Switchyard.
  *
@@ -5,13 +7,18 @@
  *   1. Try user's JWT (from dispatch_auth cookie) — works for logged-in users
  *   2. If JWT gets 401 (expired/invalid), retry with SWITCHYARD_API_KEY (service token)
  *   3. If neither is available, request goes unauthenticated (Switchyard will 401)
+ *
+ * RFC 0102 IR-3: once Dispatch enforces tenant zero (ENCLII_TENANT_ZERO_ENFORCE),
+ * steps 2 and 3 stop using the service token. Every call is made as the
+ * caller, so Switchyard's tenant-zero gate judges the caller, not whoever
+ * minted the token.
  */
 export async function adminProxy(
   path: string,
   options?: RequestInit & { userToken?: string }
 ) {
   const { userToken, ...fetchOptions } = options || {}
-  const apiKey = process.env.SWITCHYARD_API_KEY
+  const apiKey = dispatchEnforcesTenantZero() ? undefined : process.env.SWITCHYARD_API_KEY
   const apiBase = process.env.NEXT_PUBLIC_API_URL || 'https://api.enclii.dev'
   const url = `${apiBase}/v1/admin${path}`
 

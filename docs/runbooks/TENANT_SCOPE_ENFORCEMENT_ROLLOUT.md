@@ -141,7 +141,10 @@ or a tenant's own resource?
 `admin` role in this pass: they are platform surfaces by the same reasoning,
 but they are not under `/v1/admin/*`, they carry no tenant-owned identifier, and
 moving them belongs with a review of the operator contract rather than with
-this one. Record it as an open item, not as a cleared route.
+this one. RFC 0102 IR-3 (2026-12-16) settled them: they, and the platform
+routes above, answer to tenant zero, staged behind `ENCLII_TENANT_ZERO_ENFORCE`
+([runbook](TENANT_ZERO_DISPATCH_ROLLOUT.md)). Until that switch is on, most of
+them still admit the `admin` role.
 
 ---
 
@@ -340,6 +343,11 @@ that is not the enforcement point.
 If you want the console narrowed at stage 3, the levers are the existing
 `ALLOWED_ADMIN_ROLES` (and the domain list), or teaching Janua to mint the
 `is_platform_admin` claim. Neither is required for the API to be correct.
+
+Since RFC 0102 IR-3 the console also asks the API whether the caller is
+tenant zero, and refuses once that guard enforces. For its API routes that
+call Kubernetes directly, that check is the enforcement point
+([runbook](TENANT_ZERO_DISPATCH_ROLLOUT.md)).
 
 **CLI (`enclii admin ...`).** `enclii admin --help` now says the tree needs the
 platform rank, and a `403` from a platform-gated path is explained as a rank

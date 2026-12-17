@@ -25,6 +25,7 @@ beforeEach(() => {
   // Set defaults for tests
   process.env.NEXT_PUBLIC_API_URL = 'https://api.enclii.dev'
   process.env.SWITCHYARD_API_KEY = 'sk-test-key'
+  delete process.env.ENCLII_TENANT_ZERO_ENFORCE
 })
 
 afterAll(() => {
@@ -122,5 +123,26 @@ describe('adminProxy', () => {
         body: JSON.stringify({ name: 'test-host' }),
       })
     )
+  })
+
+  // RFC 0102 IR-3: once Dispatch enforces tenant zero, Switchyard must judge
+  // the caller, never the service token's owner.
+  it('does not fall back to the service token once Dispatch enforces tenant zero', async () => {
+    process.env.ENCLII_TENANT_ZERO_ENFORCE = 'true'
+    mockFetch.mockResolvedValueOnce({ status: 401, ok: false })
+
+    const res = await adminProxy('/fleet', { userToken: 'caller-jwt' })
+
+    expect(res.status).toBe(401)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends no service token without a caller once Dispatch enforces tenant zero', async () => {
+    process.env.ENCLII_TENANT_ZERO_ENFORCE = 'true'
+    mockFetch.mockResolvedValueOnce({ status: 401, ok: false })
+
+    await adminProxy('/clusters')
+
+    expect(mockFetch.mock.calls[0][1].headers).not.toHaveProperty('Authorization')
   })
 })

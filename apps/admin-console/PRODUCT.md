@@ -42,10 +42,14 @@ provider credential of its own and calls no provider directly.
 - Served at admin.enclii.dev, behind Janua SSO; `noindex`.
 - Every module answers to tenant zero: the caller must hold the platform rank
   and belong to the operating team (`ENCLII_TENANT_ZERO_TEAM`, a team slug;
-  `madfam-infra` on enclii.dev). The server
-  is the enforcement point, never the UI. Today it enforces tenant zero on the
-  estate surfaces (the Hetzner provider); the other modules still check the
-  platform rank or the admin role, and moving them to tenant zero is open work.
+  `madfam-infra` on enclii.dev). The server is the enforcement point. The
+  Hetzner provider enforces it always. Every other Switchyard surface Dispatch
+  uses (`/v1/admin/*`, `/v1/ops/*`, `/v1/providers/*`) and Dispatch's own gate
+  enforce it once `ENCLII_TENANT_ZERO_ENFORCE` is on, and until then report
+  whom they would refuse. Dispatch asks Switchyard; it never decides tenant
+  zero from token claims. A refusal lands on `/access-denied?reason=<code>`,
+  which names the missing half and the next step
+  ([runbook](../../docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md)).
 - Operators also use the `enclii` CLI for the same operations; documentation
   for each operation lives in `docs/cli/commands/`.
 - Mutations follow one shape everywhere: dry run, review the plan, apply with a
