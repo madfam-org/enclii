@@ -107,11 +107,11 @@ export function StorageBoxListView() {
                     </td>
                     <td className="p-3">
                       {box.protection.delete ? (
-                        <span className="inline-flex items-center gap-1.5 text-green-400">
+                        <span className="text-status-success-muted-foreground inline-flex items-center gap-1.5">
                           <ShieldCheck className="size-4" /> On
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 text-amber-400">
+                        <span className="text-status-warning-muted-foreground inline-flex items-center gap-1.5">
                           <ShieldOff className="size-4" /> Off
                         </span>
                       )}

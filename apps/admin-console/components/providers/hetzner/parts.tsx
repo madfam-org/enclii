@@ -34,35 +34,35 @@ export function formatAge(iso: string | undefined): string {
 }
 
 const statusTone: Record<string, string> = {
-  active: 'bg-green-500/15 text-green-400',
-  initializing: 'bg-cyan-500/15 text-cyan-400',
-  locked: 'bg-amber-500/15 text-amber-400',
+  active: 'bg-status-success-muted text-status-success-muted-foreground',
+  initializing: 'bg-status-info-muted text-status-info-muted-foreground',
+  locked: 'bg-status-warning-muted text-status-warning-muted-foreground',
 }
 
 export function BoxStatusBadge({ status }: { status: string }) {
   return (
-    <Badge className={cn('font-medium', statusTone[status] ?? 'bg-gray-500/15 text-gray-400')}>
+    <Badge className={cn('font-medium', statusTone[status] ?? 'bg-status-neutral-muted text-status-neutral-muted-foreground')}>
       {status}
     </Badge>
   )
 }
 
 const freshnessCopy: Record<StreamFreshness, { label: string; tone: string }> = {
-  no_writer: { label: 'No writer', tone: 'bg-amber-500/15 text-amber-400' },
-  unmeasured: { label: 'Writer, not measured', tone: 'bg-blue-500/15 text-blue-400' },
-  unknown: { label: 'Unknown', tone: 'bg-gray-500/15 text-gray-400' },
+  no_writer: { label: 'No writer', tone: 'bg-status-warning-muted text-status-warning-muted-foreground' },
+  unmeasured: { label: 'Writer, not measured', tone: 'bg-status-info-muted text-status-info-muted-foreground' },
+  unknown: { label: 'Unknown', tone: 'bg-status-neutral-muted text-status-neutral-muted-foreground' },
 }
 
 export function FreshnessBadge({ status }: { status: StreamFreshness }) {
   const copy = freshnessCopy[status] ?? freshnessCopy.unknown
-  return <Badge className={cn('font-medium whitespace-nowrap', copy.tone)}>{copy.label}</Badge>
+  return <Badge className={cn('whitespace-nowrap font-medium', copy.tone)}>{copy.label}</Badge>
 }
 
 // The share of the quota in use. The bar is the measurement itself, with the
 // exact figures beside it, never a decoration in place of them.
 export function UsageMeter({ usage, compact = false }: { usage: StorageBoxUsage; compact?: boolean }) {
   const pct = Math.max(0, Math.min(100, usage.used_percent ?? 0))
-  const tone = pct >= 90 ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-primary'
+  const tone = pct >= 90 ? 'bg-status-error' : pct >= 75 ? 'bg-status-warning' : 'bg-primary'
   const dataPct = usage.quota_bytes > 0 ? (usage.data_bytes / usage.quota_bytes) * 100 : 0
   return (
     <div className={compact ? 'min-w-[160px]' : ''}>
@@ -124,7 +124,7 @@ export function ErrorPanel({ message }: { message: string }) {
 export function WarningsPanel({ warnings }: { warnings?: string[] }) {
   if (!warnings || warnings.length === 0) return null
   return (
-    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-300">
+    <div className="border-status-warning/30 bg-status-warning-muted text-status-warning-muted-foreground rounded-lg border p-4 text-sm">
       <ul className="space-y-1">
         {warnings.map((w) => (
           <li key={w}>{w}</li>

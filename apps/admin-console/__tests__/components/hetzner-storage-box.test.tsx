@@ -146,7 +146,7 @@ describe('StorageBoxDetailView', () => {
     expect(screen.getByText('Daily at 03:00 UTC, keeps 10')).toBeInTheDocument()
     expect(screen.getByText('No writer')).toBeInTheDocument()
     expect(screen.getByText(/\/pgbackrest is on the box but nothing Enclii runs writes it/)).toBeInTheDocument()
-    expect(screen.getByText('No subaccounts: every writer uses the box’s main account.')).toBeInTheDocument()
+    expect(screen.getByText("No subaccounts: every writer uses the box's main account.")).toBeInTheDocument()
     expect(screen.getByText('Manual 0 of 10 · automatic 1 of 10')).toBeInTheDocument()
   })
 

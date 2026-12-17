@@ -73,7 +73,6 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
 
   const data = response?.status === 'succeeded' ? (response.data as unknown as StorageBoxDetail) : null
   const box = data?.storage_box
-  const writeReady = data?.credential.write_configured ?? false
 
   return (
     <div className="space-y-6">
@@ -124,237 +123,19 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
 
       {data && box && (
         <>
-          {/* Health: everything an operator checks first, in one band. */}
-          <section aria-label="Health" className="border-border bg-card/50 rounded-lg border p-5">
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <BoxStatusBadge status={box.status} />
-                  {box.protection.delete ? (
-                    <Badge className="bg-green-500/15 font-medium text-green-400">Delete protection on</Badge>
-                  ) : (
-                    <Badge className="bg-amber-500/15 font-medium text-amber-400">Delete protection off</Badge>
-                  )}
-                </div>
-                <UsageMeter usage={data.usage} />
-                <p className="text-muted-foreground text-xs tabular-nums">
-                  Data {formatBytes(data.usage.data_bytes)} · snapshots {formatBytes(data.usage.snapshot_bytes)}
-                </p>
-              </div>
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
-                <dt className="text-muted-foreground">Latest snapshot</dt>
-                <dd className="tabular-nums">
-                  {data.snapshots.latest_at ? formatAge(data.snapshots.latest_at) : data.snapshots.available ? 'None' : 'Unreadable'}
-                </dd>
-                <dt className="text-muted-foreground">Snapshot plan</dt>
-                <dd>{describePlan(box.snapshot_plan)}</dd>
-                <dt className="text-muted-foreground">Access</dt>
-                <dd>{describeAccess(box.access_settings)}</dd>
-                <dt className="text-muted-foreground">Server</dt>
-                <dd className="font-mono text-xs leading-5 break-all">
-                  {box.username && box.server ? `${box.username}@${box.server}` : '—'}
-                </dd>
-              </dl>
-            </div>
-          </section>
+          <HealthBand data={data} />
 
           <WarningsPanel warnings={response?.warnings} />
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0 space-y-6">
-              <section aria-labelledby="streams-heading" className="space-y-2">
-                <h3 id="streams-heading" className="text-sm font-semibold">
-                  Backup streams
-                </h3>
-                <div className="border-border overflow-x-auto rounded-lg border">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/40 text-left text-xs">
-                      <tr>
-                        <th className="p-3 font-semibold">Stream</th>
-                        <th className="p-3 font-semibold">On the box</th>
-                        <th className="p-3 font-semibold">Writer</th>
-                        <th className="p-3 font-semibold">Freshness</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.streams.map((stream) => (
-                        <tr key={stream.name} className="border-border border-t align-top">
-                          <td className="p-3">
-                            <div className="font-medium">{stream.name}</div>
-                            <div className="text-muted-foreground font-mono text-xs">{stream.folder}</div>
-                          </td>
-                          <td className="p-3">
-                            {stream.present_on_box === undefined ? '—' : stream.present_on_box ? 'Yes' : 'No'}
-                          </td>
-                          <td className="text-muted-foreground max-w-sm p-3 text-xs">{stream.writer.detail ?? '—'}</td>
-                          <td className="p-3">
-                            <FreshnessBadge status={stream.freshness.status} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              <section aria-labelledby="snapshots-heading" className="space-y-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 id="snapshots-heading" className="text-sm font-semibold">
-                    Snapshots
-                  </h3>
-                  {data.snapshots.available && (
-                    <p className="text-muted-foreground text-xs tabular-nums">
-                      Manual {countOf(data.snapshots.manual_count, data.snapshots.manual_limit)} · automatic{' '}
-                      {countOf(data.snapshots.automatic_count, data.snapshots.automatic_limit)}
-                    </p>
-                  )}
-                </div>
-                {!data.snapshots.available ? (
-                  <ErrorPanel message={`Snapshots could not be read: ${data.snapshots.error ?? 'unknown error'}`} />
-                ) : (data.snapshots.items ?? []).length === 0 ? (
-                  <p className="text-muted-foreground text-sm">No snapshots.</p>
-                ) : (
-                  <div className="border-border overflow-x-auto rounded-lg border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/40 text-left text-xs">
-                        <tr>
-                          <th className="p-3 font-semibold">Taken</th>
-                          <th className="p-3 font-semibold">Name</th>
-                          <th className="p-3 font-semibold">Kind</th>
-                          <th className="p-3 text-right font-semibold">Size</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(data.snapshots.items ?? []).map((snap) => (
-                          <tr key={snap.id} className="border-border border-t align-top">
-                            <td className="p-3 tabular-nums whitespace-nowrap" title={snap.created}>
-                              {formatAge(snap.created)}
-                            </td>
-                            <td className="p-3">
-                              <div className="font-mono text-xs">{snap.name}</div>
-                              {snap.description && <div className="text-muted-foreground text-xs">{snap.description}</div>}
-                            </td>
-                            <td className="p-3">{snap.is_automatic ? 'Automatic' : 'Manual'}</td>
-                            <td className="p-3 text-right tabular-nums">{formatBytes(snap.stats.size)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              <section aria-labelledby="subaccounts-heading" className="space-y-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 id="subaccounts-heading" className="text-sm font-semibold">
-                    Subaccounts
-                  </h3>
-                  {data.subaccounts.available && (
-                    <p className="text-muted-foreground text-xs tabular-nums">
-                      {countOf(data.subaccounts.count, data.subaccounts.limit)}
-                    </p>
-                  )}
-                </div>
-                {!data.subaccounts.available ? (
-                  <ErrorPanel message={`Subaccounts could not be read: ${data.subaccounts.error ?? 'unknown error'}`} />
-                ) : (data.subaccounts.items ?? []).length === 0 ? (
-                  <p className="text-muted-foreground text-sm">
-                    No subaccounts: every writer uses the box&apos;s main account.
-                  </p>
-                ) : (
-                  <div className="border-border overflow-x-auto rounded-lg border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/40 text-left text-xs">
-                        <tr>
-                          <th className="p-3 font-semibold">Username</th>
-                          <th className="p-3 font-semibold">Home directory</th>
-                          <th className="p-3 font-semibold">Access</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(data.subaccounts.items ?? []).map((sub) => (
-                          <tr key={sub.id} className="border-border border-t align-top">
-                            <td className="p-3">
-                              <div className="font-mono text-xs">{sub.username}</div>
-                              {sub.description && <div className="text-muted-foreground text-xs">{sub.description}</div>}
-                            </td>
-                            <td className="p-3 font-mono text-xs">/{sub.home_directory.replace(/^\//, '')}</td>
-                            <td className="p-3 text-xs">
-                              {sub.access_settings.readonly ? 'Read-only' : 'Read-write'} ·{' '}
-                              {describeAccess(sub.access_settings)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
+              <StreamsSection data={data} />
+              <SnapshotsSection data={data} />
+              <SubaccountsSection data={data} />
             </div>
-
             <aside className="space-y-6">
-              <section aria-labelledby="operations-heading" className="border-border bg-card/50 rounded-lg border p-4">
-                <h3 id="operations-heading" className="text-sm font-semibold">
-                  Operations
-                </h3>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Each runs a dry-run plan first, then applies exactly that plan with an audit reason.
-                </p>
-                <div className="mt-4 space-y-3">
-                  <Button
-                    variant="outline"
-                    className="w-full justify-start gap-2"
-                    disabled={!writeReady || box.status !== 'active'}
-                    onClick={() => setOperation('snapshot')}
-                  >
-                    <Camera className="size-4" />
-                    Take a manual snapshot
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="w-full justify-start gap-2"
-                    disabled={!writeReady || box.status !== 'active'}
-                    onClick={() => setOperation('protection')}
-                  >
-                    <ShieldCheck className="size-4" />
-                    {box.protection.delete ? 'Turn delete protection off' : 'Turn delete protection on'}
-                  </Button>
-                </div>
-                {!writeReady && (
-                  <p className="text-muted-foreground mt-3 text-xs">
-                    Unavailable until the read-and-write token is stored with{' '}
-                    <code className="text-foreground">enclii secrets intake {data.credential.write_intake_target}</code>.
-                  </p>
-                )}
-              </section>
-
-              <section aria-labelledby="folders-heading" className="space-y-2">
-                <h3 id="folders-heading" className="text-sm font-semibold">
-                  Top-level folders
-                </h3>
-                {!data.folders.available ? (
-                  <p className="text-muted-foreground text-xs">Unreadable: {data.folders.error}</p>
-                ) : (data.folders.root ?? []).length === 0 ? (
-                  <p className="text-muted-foreground text-sm">The box is empty.</p>
-                ) : (
-                  <ul className="flex flex-wrap gap-1.5">
-                    {(data.folders.root ?? []).map((name) => (
-                      <li key={name} className="bg-muted/40 rounded px-2 py-0.5 font-mono text-xs">
-                        /{name}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="text-muted-foreground text-xs">Hetzner lists names only, without sizes or dates.</p>
-              </section>
-
-              <section aria-labelledby="keys-heading" className="space-y-2">
-                <h3 id="keys-heading" className="flex items-center gap-2 text-sm font-semibold">
-                  <KeyRound className="text-muted-foreground size-4" />
-                  Authorized SSH keys
-                </h3>
-                <p className="text-muted-foreground text-xs">{data.ssh_keys.detail}</p>
-              </section>
+              <OperationsPanel data={data} onOperation={setOperation} />
+              <FoldersAndKeys data={data} />
             </aside>
           </div>
 
@@ -397,5 +178,260 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
         </>
       )}
     </div>
+  )
+}
+
+// Health: everything an operator checks first, in one band.
+function HealthBand({ data }: { data: StorageBoxDetail }) {
+  const box = data.storage_box
+  return (
+    <section aria-label="Health" className="border-border bg-card/50 rounded-lg border p-5">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <BoxStatusBadge status={box.status} />
+            {box.protection.delete ? (
+              <Badge className="bg-status-success-muted text-status-success-muted-foreground font-medium">Delete protection on</Badge>
+            ) : (
+              <Badge className="bg-status-warning-muted text-status-warning-muted-foreground font-medium">Delete protection off</Badge>
+            )}
+          </div>
+          <UsageMeter usage={data.usage} />
+          <p className="text-muted-foreground text-xs tabular-nums">
+            Data {formatBytes(data.usage.data_bytes)} · snapshots {formatBytes(data.usage.snapshot_bytes)}
+          </p>
+        </div>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Latest snapshot</dt>
+          <dd className="tabular-nums">
+            {data.snapshots.latest_at ? formatAge(data.snapshots.latest_at) : data.snapshots.available ? 'None' : 'Unreadable'}
+          </dd>
+          <dt className="text-muted-foreground">Snapshot plan</dt>
+          <dd>{describePlan(box.snapshot_plan)}</dd>
+          <dt className="text-muted-foreground">Access</dt>
+          <dd>{describeAccess(box.access_settings)}</dd>
+          <dt className="text-muted-foreground">Server</dt>
+          <dd className="break-all font-mono text-xs leading-5">
+            {box.username && box.server ? `${box.username}@${box.server}` : '—'}
+          </dd>
+        </dl>
+      </div>
+    </section>
+  )
+}
+
+function StreamsSection({ data }: { data: StorageBoxDetail }) {
+  return (
+    <section aria-labelledby="streams-heading" className="space-y-2">
+      <h3 id="streams-heading" className="text-sm font-semibold">
+        Backup streams
+      </h3>
+      <div className="border-border overflow-x-auto rounded-lg border">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/40 text-left text-xs">
+            <tr>
+              <th className="p-3 font-semibold">Stream</th>
+              <th className="p-3 font-semibold">On the box</th>
+              <th className="p-3 font-semibold">Writer</th>
+              <th className="p-3 font-semibold">Freshness</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.streams.map((stream) => (
+              <tr key={stream.name} className="border-border border-t align-top">
+                <td className="p-3">
+                  <div className="font-medium">{stream.name}</div>
+                  <div className="text-muted-foreground font-mono text-xs">{stream.folder}</div>
+                </td>
+                <td className="p-3">
+                  {stream.present_on_box === undefined ? '—' : stream.present_on_box ? 'Yes' : 'No'}
+                </td>
+                <td className="text-muted-foreground max-w-sm p-3 text-xs">{stream.writer.detail ?? '—'}</td>
+                <td className="p-3">
+                  <FreshnessBadge status={stream.freshness.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function SnapshotsSection({ data }: { data: StorageBoxDetail }) {
+  return (
+    <section aria-labelledby="snapshots-heading" className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 id="snapshots-heading" className="text-sm font-semibold">
+          Snapshots
+        </h3>
+        {data.snapshots.available && (
+          <p className="text-muted-foreground text-xs tabular-nums">
+            Manual {countOf(data.snapshots.manual_count, data.snapshots.manual_limit)} · automatic{' '}
+            {countOf(data.snapshots.automatic_count, data.snapshots.automatic_limit)}
+          </p>
+        )}
+      </div>
+      {!data.snapshots.available ? (
+        <ErrorPanel message={`Snapshots could not be read: ${data.snapshots.error ?? 'unknown error'}`} />
+      ) : (data.snapshots.items ?? []).length === 0 ? (
+        <p className="text-muted-foreground text-sm">No snapshots.</p>
+      ) : (
+        <div className="border-border overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left text-xs">
+              <tr>
+                <th className="p-3 font-semibold">Taken</th>
+                <th className="p-3 font-semibold">Name</th>
+                <th className="p-3 font-semibold">Kind</th>
+                <th className="p-3 text-right font-semibold">Size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data.snapshots.items ?? []).map((snap) => (
+                <tr key={snap.id} className="border-border border-t align-top">
+                  <td className="whitespace-nowrap p-3 tabular-nums" title={snap.created}>
+                    {formatAge(snap.created)}
+                  </td>
+                  <td className="p-3">
+                    <div className="font-mono text-xs">{snap.name}</div>
+                    {snap.description && <div className="text-muted-foreground text-xs">{snap.description}</div>}
+                  </td>
+                  <td className="p-3">{snap.is_automatic ? 'Automatic' : 'Manual'}</td>
+                  <td className="p-3 text-right tabular-nums">{formatBytes(snap.stats.size)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SubaccountsSection({ data }: { data: StorageBoxDetail }) {
+  return (
+    <section aria-labelledby="subaccounts-heading" className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 id="subaccounts-heading" className="text-sm font-semibold">
+          Subaccounts
+        </h3>
+        {data.subaccounts.available && (
+          <p className="text-muted-foreground text-xs tabular-nums">
+            {countOf(data.subaccounts.count, data.subaccounts.limit)}
+          </p>
+        )}
+      </div>
+      {!data.subaccounts.available ? (
+        <ErrorPanel message={`Subaccounts could not be read: ${data.subaccounts.error ?? 'unknown error'}`} />
+      ) : (data.subaccounts.items ?? []).length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          No subaccounts: every writer uses the box&apos;s main account.
+        </p>
+      ) : (
+        <div className="border-border overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left text-xs">
+              <tr>
+                <th className="p-3 font-semibold">Username</th>
+                <th className="p-3 font-semibold">Home directory</th>
+                <th className="p-3 font-semibold">Access</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data.subaccounts.items ?? []).map((sub) => (
+                <tr key={sub.id} className="border-border border-t align-top">
+                  <td className="p-3">
+                    <div className="font-mono text-xs">{sub.username}</div>
+                    {sub.description && <div className="text-muted-foreground text-xs">{sub.description}</div>}
+                  </td>
+                  <td className="p-3 font-mono text-xs">/{sub.home_directory.replace(/^\//, '')}</td>
+                  <td className="p-3 text-xs">
+                    {sub.access_settings.readonly ? 'Read-only' : 'Read-write'} ·{' '}
+                    {describeAccess(sub.access_settings)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function OperationsPanel({ data, onOperation }: { data: StorageBoxDetail; onOperation: (operation: Operation) => void }) {
+  const box = data.storage_box
+  const writeReady = data.credential.write_configured
+  return (
+    <section aria-labelledby="operations-heading" className="border-border bg-card/50 rounded-lg border p-4">
+      <h3 id="operations-heading" className="text-sm font-semibold">
+        Operations
+      </h3>
+      <p className="text-muted-foreground mt-1 text-xs">
+        Each runs a dry-run plan first, then applies exactly that plan with an audit reason.
+      </p>
+      <div className="mt-4 space-y-3">
+        <Button
+          variant="outline"
+          className="w-full justify-start gap-2"
+          disabled={!writeReady || box.status !== 'active'}
+          onClick={() => onOperation('snapshot')}
+        >
+          <Camera className="size-4" />
+          Take a manual snapshot
+        </Button>
+        <Button
+          variant="outline"
+          className="w-full justify-start gap-2"
+          disabled={!writeReady || box.status !== 'active'}
+          onClick={() => onOperation('protection')}
+        >
+          <ShieldCheck className="size-4" />
+          {box.protection.delete ? 'Turn delete protection off' : 'Turn delete protection on'}
+        </Button>
+      </div>
+      {!writeReady && (
+        <p className="text-muted-foreground mt-3 text-xs">
+          Unavailable until the read-and-write token is stored with{' '}
+          <code className="text-foreground">enclii secrets intake {data.credential.write_intake_target}</code>.
+        </p>
+      )}
+    </section>
+  )
+}
+
+function FoldersAndKeys({ data }: { data: StorageBoxDetail }) {
+  return (
+    <>
+      <section aria-labelledby="folders-heading" className="space-y-2">
+        <h3 id="folders-heading" className="text-sm font-semibold">
+          Top-level folders
+        </h3>
+        {!data.folders.available ? (
+          <p className="text-muted-foreground text-xs">Unreadable: {data.folders.error}</p>
+        ) : (data.folders.root ?? []).length === 0 ? (
+          <p className="text-muted-foreground text-sm">The box is empty.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {(data.folders.root ?? []).map((name) => (
+              <li key={name} className="bg-muted/40 rounded px-2 py-0.5 font-mono text-xs">
+                /{name}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-muted-foreground text-xs">Hetzner lists names only, without sizes or dates.</p>
+      </section>
+
+      <section aria-labelledby="keys-heading" className="space-y-2">
+        <h3 id="keys-heading" className="flex items-center gap-2 text-sm font-semibold">
+          <KeyRound className="text-muted-foreground size-4" />
+          Authorized SSH keys
+        </h3>
+        <p className="text-muted-foreground text-xs">{data.ssh_keys.detail}</p>
+      </section>
+    </>
   )
 }
