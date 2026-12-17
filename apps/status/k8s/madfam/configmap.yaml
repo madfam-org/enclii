@@ -102,10 +102,10 @@ data:
   #   - ssh.madfam.io — Cloudflare tunnel endpoint, doesn't speak
   #     HTTP. Probe failure == tunnel outage == status page is
   #     probably broken too.
-  #   - agents.madfam.io and agents-{api,admin,app,gw,ws}.madfam.io —
-  #     retired 2026-12-17 (tunnel routes and DNS records deleted with
-  #     `enclii providers cloudflare route-delete`); Selva serves on
-  #     selva.town. Do not add them back.
+  #   - agents-api.madfam.io, agents.madfam.io, agents-admin.madfam.io,
+  #     agents-ws.madfam.io — being retired by the pending Selva
+  #     cutover (selva.town replaces). Adding them would add flake
+  #     sources that get torn down in the same maintenance window.
   #   - Vault (deferred — not initialized/unsealed yet).
   #   - MES Admin (pravara-gateway image doesn't exist).
   #   - api.yantra4d.com + cms.madfam.io — return 404 on / with no
