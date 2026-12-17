@@ -124,6 +124,12 @@ blocks when the apex zone is not visible to Enclii; registrar nameserver changes
 still require the Porkbun provider adapter or another approved Enclii-controlled
 domain authority path.
 
+Tenant zero's estate reads (the operating organization's own infrastructure,
+refused to anyone else) list a provider's resources of one kind, or read one by
+its provider id: `providers hetzner storage` (Storage Boxes) and
+`providers cloudflare tunnel`, `r2-bucket` and `access` (tunnels, R2 buckets,
+Access applications). Dispatch shows the same reads as one page per resource.
+
 ## Development
 
 ### Prerequisites

@@ -103,8 +103,8 @@ func TestProviderPath_CloudflareZoneActions(t *testing.T) {
 func TestProviderCloudflare_MatchesServerCapabilityActions(t *testing.T) {
 	serverActions := []string{
 		"zones", "zone-add-apply", "zone-settings-apply",
-		"dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnels-apply",
-		"access", "r2", "hostnames", "credentials",
+		"dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnel", "tunnels-apply",
+		"access", "r2", "r2-bucket", "hostnames", "credentials",
 	}
 
 	cfg := &config.Config{APIEndpoint: "https://api.test.dev"}
