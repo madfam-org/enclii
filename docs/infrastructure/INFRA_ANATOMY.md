@@ -288,6 +288,8 @@ All services run exclusively in K8s. Docker containers (Verdaccio) run on the ho
 
 ### Selva (5 endpoints)
 
+> **Retired 2026-12-17:** the `agents*.madfam.io` names in this table were deleted from the platform tunnel and DNS with `enclii providers cloudflare route-delete` (their routes pointed at a namespace that no longer existed). Selva serves on `selva.town`, `app.`, `api.`, `admin.`, `ws.` and `gw.selva.town`. The rows below are kept as the record of that session.
+
 | Endpoint | Status | Code | Latency | Notes |
 |----------|--------|------|---------|-------|
 | agents.madfam.io | ✅ | 307 | 0.72s | Auth redirect (office-ui) |
@@ -561,6 +563,8 @@ Single unified tunnel. Routes managed remotely via Cloudflare Tunnel Configurati
 
 ### Selva Routes (added session 81)
 
+> **Retired 2026-12-17:** the `agents*.madfam.io` names in this table were deleted from the platform tunnel and DNS with `enclii providers cloudflare route-delete` (their routes pointed at a namespace that no longer existed). Selva serves on `selva.town`, `app.`, `api.`, `admin.`, `ws.` and `gw.selva.town`. The rows below are kept as the record of that session.
+
 | Hostname | Target Service | HTTP | Notes |
 |----------|---------------|------|-------|
 | agents-api.madfam.io | nexus-api.selva.svc:80 | 404 | Service running, no root route |
@@ -710,6 +714,8 @@ Single unified tunnel. Routes managed remotely via Cloudflare Tunnel Configurati
 | waybill | (internal) | ✅ Running | 1 | ✅ |
 
 ### Selva Services (added session 81)
+
+> **Retired 2026-12-17:** the `agents*.madfam.io` names in this table were deleted from the platform tunnel and DNS with `enclii providers cloudflare route-delete` (their routes pointed at a namespace that no longer existed). Selva serves on `selva.town`, `app.`, `api.`, `admin.`, `ws.` and `gw.selva.town`. The rows below are kept as the record of that session.
 
 | Service | URL | Status | Replicas | Auto-Deploy |
 |---------|-----|--------|----------|-------------|
