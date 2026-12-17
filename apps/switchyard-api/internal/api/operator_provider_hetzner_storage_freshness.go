@@ -33,6 +33,7 @@ import (
 const (
 	storageBoxPodStreamLabel  = "enclii.dev/storage-box-stream"
 	storageBoxWriterContainer = "writer"
+	// #nosec G101 -- this is the NAME of a Kubernetes Secret, not a credential value.
 	pgbackrestRepo2SecretName = "pgbackrest-repo2" // pragma: allowlist secret -- a variable or object name, not a credential
 )
 

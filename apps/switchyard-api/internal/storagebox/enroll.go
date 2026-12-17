@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -239,17 +240,33 @@ func Fingerprint(key ssh.PublicKey) string {
 	return strings.TrimPrefix(ssh.FingerprintSHA256(key), "SHA256:")
 }
 
-type limitedBuffer struct{ bytes.Buffer }
+// limitedBuffer keeps the first maxCommandOutput bytes written to it. It is
+// handed to an ssh.Session as both Stdout and Stderr, and the session copies
+// each stream in its own goroutine, so Write takes a lock. The buffer is a
+// field, not embedded: an embedded bytes.Buffer promotes ReadFrom, which
+// io.Copy prefers over Write, and that skipped both the cap and the lock.
+type limitedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if room := maxCommandOutput - b.Len(); room > 0 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := maxCommandOutput - b.buf.Len(); room > 0 {
 		if len(p) > room {
-			b.Buffer.Write(p[:room])
+			b.buf.Write(p[:room])
 		} else {
-			b.Buffer.Write(p)
+			b.buf.Write(p)
 		}
 	}
 	return len(p), nil
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 var _ io.Writer = (*limitedBuffer)(nil)
