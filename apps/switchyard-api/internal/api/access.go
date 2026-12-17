@@ -1,6 +1,8 @@
 package api
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -314,8 +316,34 @@ func (h *Handler) enforceUserProjectAccess(c *gin.Context, projectID uuid.UUID) 
 	return false
 }
 
+// nonProjectSlugRoutes are the route patterns under the protected group whose
+// :slug names something other than a project. The project guard below runs on
+// the whole group, so before this list it answered 404 PROJECT_NOT_FOUND on
+// every one of them unless a project happened to share the slug: no team page,
+// member list or invitation could be read for a team such as madfam-infra, and
+// a master admin could not enter such a tenant. Each route here authorizes on
+// its own: the team handlers check team membership and role, and tenant enter
+// sits behind the platform rank.
+//
+// /v1/templates/:slug is deliberately NOT listed: its deploy handler creates a
+// project, and opening it is a separate review.
+var nonProjectSlugRoutes = []string{
+	"/v1/teams/:slug",
+	"/v1/admin/tenants/:slug/",
+}
+
+func routeSlugIsNotAProject(fullPath string) bool {
+	for _, prefix := range nonProjectSlugRoutes {
+		if fullPath == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(fullPath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // RequireProjectAccessBySlug is middleware for routes carrying :slug. Resolves the project,
 // enforces membership (or admin / acting-as rules), and stores project_id in context.
+// Routes whose :slug is not a project (nonProjectSlugRoutes) pass through.
 //
 // This is an affordance, not the enforcement point: it saves the handler a
 // lookup on the common shape. Handlers under :slug that load a second
@@ -324,7 +352,7 @@ func (h *Handler) enforceUserProjectAccess(c *gin.Context, projectID uuid.UUID) 
 func (h *Handler) RequireProjectAccessBySlug() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
-		if slug == "" {
+		if slug == "" || routeSlugIsNotAProject(c.FullPath()) {
 			c.Next()
 			return
 		}
