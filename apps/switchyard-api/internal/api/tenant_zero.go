@@ -50,28 +50,57 @@ func tenantZeroTeamSlug() (string, error) {
 	return slug, nil
 }
 
+// Why a caller is not tenant zero. The staged guard (tenant_zero_staged.go)
+// reports these in its refusals, its report-only log and the dry-run report,
+// so an operator reading any of them knows which half is missing.
+const (
+	tenantZeroReasonNotConfigured  = "tenant_zero_not_configured"
+	tenantZeroReasonNoPrincipal    = "no_authenticated_principal"
+	tenantZeroReasonNoPlatformRank = "no_platform_rank"
+	tenantZeroReasonNotMember      = "not_a_tenant_zero_member"
+	tenantZeroReasonLookupFailed   = "membership_lookup_failed"
+)
+
+// tenantZeroVerdict is the resolved answer for one request: whether the
+// caller is a tenant-zero operator and, when it is not, why.
+type tenantZeroVerdict struct {
+	Operator bool
+	Reason   string
+}
+
 // callerIsTenantZeroOperator reports whether the caller holds the platform
 // rank and belongs to the tenant-zero team. Every failure to prove either
 // half is a refusal.
 func (h *Handler) callerIsTenantZeroOperator(c *gin.Context) bool {
+	return h.resolveTenantZero(c).Operator
+}
+
+// resolveTenantZero resolves the verdict once per request and memoizes it.
+func (h *Handler) resolveTenantZero(c *gin.Context) tenantZeroVerdict {
 	if v, ok := c.Get(ctxKeyTenantZero); ok {
-		if resolved, ok := v.(bool); ok {
+		if resolved, ok := v.(tenantZeroVerdict); ok {
 			return resolved
 		}
 	}
-	resolved := false
-	defer func() { c.Set(ctxKeyTenantZero, resolved) }()
+	verdict := h.decideTenantZero(c)
+	c.Set(ctxKeyTenantZero, verdict)
+	return verdict
+}
 
+func (h *Handler) decideTenantZero(c *gin.Context) tenantZeroVerdict {
 	slug, err := tenantZeroTeamSlug()
 	if err != nil {
-		return false
-	}
-	if !h.callerIsPlatformAdmin(c) {
-		return false
+		return tenantZeroVerdict{Reason: tenantZeroReasonNotConfigured}
 	}
 	userID, ok := authenticatedUserID(c)
-	if !ok || h.repos == nil || h.repos.TenantScope == nil {
-		return false
+	if !ok {
+		return tenantZeroVerdict{Reason: tenantZeroReasonNoPrincipal}
+	}
+	if !h.callerIsPlatformAdmin(c) {
+		return tenantZeroVerdict{Reason: tenantZeroReasonNoPlatformRank}
+	}
+	if h.repos == nil || h.repos.TenantScope == nil {
+		return tenantZeroVerdict{Reason: tenantZeroReasonLookupFailed}
 	}
 	member, err := h.repos.TenantScope.IsMemberOfTeamSlug(c.Request.Context(), userID, slug)
 	if err != nil {
@@ -79,10 +108,12 @@ func (h *Handler) callerIsTenantZeroOperator(c *gin.Context) bool {
 			h.logger.Error(c.Request.Context(), "tenant-zero membership lookup failed, refusing the estate surface",
 				logging.Error("error", err))
 		}
-		return false
+		return tenantZeroVerdict{Reason: tenantZeroReasonLookupFailed}
 	}
-	resolved = member
-	return member
+	if !member {
+		return tenantZeroVerdict{Reason: tenantZeroReasonNotMember}
+	}
+	return tenantZeroVerdict{Operator: true}
 }
 
 // RequireTenantZeroOperator gates the estate surfaces (the hetzner provider

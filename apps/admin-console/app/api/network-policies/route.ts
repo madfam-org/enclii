@@ -5,10 +5,13 @@
  * Read-only — NetworkPolicies are managed by switchyard-api per the
  * platform's zero-touch onboarding policy.
  *
- * Cached 5min. Auth: middleware enforces admin/operator + allowed domain.
+ * Cached 5min. Auth: middleware enforces admin/operator + allowed domain,
+ * then tenant zero (RFC 0102 IR-3), which this route checks again
+ * (lib/tenant-zero-route.ts).
  */
 import { NextResponse } from 'next/server'
 import { cached, networkingApi } from '@/lib/k8s-client'
+import { requireTenantZero } from '@/lib/tenant-zero-route'
 
 export const dynamic = 'force-dynamic'
 
@@ -112,6 +115,8 @@ async function fetchPolicies(): Promise<NetworkPolicySummary[]> {
 }
 
 export async function GET() {
+  const refused = await requireTenantZero('/api/network-policies')
+  if (refused) return refused
   try {
     const policies = await cached('network-policies:v1', 300_000, fetchPolicies)
     // Group by namespace
