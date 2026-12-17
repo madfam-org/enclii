@@ -115,11 +115,11 @@ Secrets, exactly as the R2 copy does.
 
 ## pgBackRest repo2: activation
 
-Enrolling the pgbackrest writer creates the two Secrets, and nothing reads them
-yet. repo2 is switched on by a separate change that puts them in the Postgres
-pod (its `envFrom` and key mount), lets Postgres reach the box on port 23, has
-the pgBackRest sidecar run `stanza-create` at start, and adds the
-`pgbackrest-backup-repo2` CronJob. Merging that change restarts Postgres once,
+Enrolling the pgbackrest writer creates the two Secrets. `postgres.yaml` loads
+them into the Postgres pod (its `envFrom` and key mount, both optional), lets
+Postgres reach the box on port 23, has the pgBackRest sidecar run
+`stanza-create` at start, and `pgbackrest-backup-repo2` backs up to the box
+nightly. That wiring was added by madfam-org/enclii#1098. Merging that change restarts Postgres once,
 through Argo; Enclii cannot restart workloads in `data` (it is not in
 `ENCLII_OPS_RESTART_NAMESPACES`). **Merge it only after the writer is enrolled
 and both Secrets exist**, so the one restart is also the activation.

@@ -42,6 +42,8 @@
     pgbackrest-check       */15 * * * *  (every 15 min)
     pgbackrest-backup-diff 0 2 * * 1-6   (Mon-Sat 02:00 UTC)
     pgbackrest-backup-full 0 2 * * 0     (Sunday 02:00 UTC)
+    pgbackrest-backup-repo2 30 3 * * *  (repo2, the Storage Box: full Sunday,
+                                         diff otherwise; nothing until enrolled)
 
   Alerts (prometheus-rules ConfigMap in
   infra/k8s/production/monitoring/prometheus.yaml; rewritten 2026-09-24
@@ -77,9 +79,10 @@ which exist only once Enclii has enrolled the pgbackrest writer
 (`enclii providers hetzner storage-writer-apply <box> --stream pgbackrest`).
 Never add a `repo2-*` option to `pgbackrest-config.yaml`: pgBackRest treats
 any `repo2-*` option as "repo2 exists", and a half-configured repo2 fails
-every command, archive-push to repo1 included. repo2 turns on with a separate
-change that loads those Secrets into the Postgres pod (one restart) and adds
-the `pgbackrest-backup-repo2` CronJob. Enrollment, activation, outage
+every command, archive-push to repo1 included. `postgres.yaml` loads those
+Secrets (optional) into both containers, so repo2 is active in a pod started
+after enrollment, and the sidecar runs `stanza-create` at start to create
+repo2's stanza. Enrollment, activation, outage
 behaviour and restore: [STORAGE_BOX_WRITERS.md](STORAGE_BOX_WRITERS.md).
 
 ## 2. One-time operator bootstrap
