@@ -285,7 +285,7 @@ func (h *Handler) storageWriterLoad(ctx context.Context, operation string, req o
 		"labels":          gin.H{storageBoxManagedLabel: "enclii", storageBoxStreamLabel: stream},
 	}
 	data["vault"] = gin.H{"path": storageBoxWriterVaultPath, "property_prefix": writer.VaultPrefix, "state": vault.State}
-	data["external_secrets"] = writer.ExternalSecrets
+	data["external_secrets"] = writer.ExternalSecrets // pragma: allowlist secret -- a variable or object name, not a credential
 
 	labelled := writerSubaccounts(subs, stream)
 	switch {
@@ -443,7 +443,7 @@ func (h *Handler) handleStorageWriterApply(ctx context.Context, operation string
 	readToken, _ := h.hetznerToken(ctx, hetznerStorageReadIntakeTarget)
 	reader := h.hetznerClient(readToken)
 
-	password, publicKey, privateKey := plan.vault.Password, plan.vault.PublicKey, plan.vault.PrivateKey
+	password, publicKey, privateKey := plan.vault.Password, plan.vault.PublicKey, plan.vault.PrivateKey // pragma: allowlist secret -- a variable or object name, not a credential
 	secrets = append(secrets, password, privateKey)
 	sub := plan.subaccount
 
@@ -471,14 +471,14 @@ func (h *Handler) handleStorageWriterApply(ctx context.Context, operation string
 			return refuse(3, "failed", "the writer's credentials could not be kept in Vault, so no subaccount was created", http.StatusBadGateway, []string{err.Error()}, nil)
 		}
 		steps[3].Status = "completed"
-		password, publicKey, privateKey = creds.Password, creds.PublicKey, creds.PrivateKey
+		password, publicKey, privateKey = creds.Password, creds.PublicKey, creds.PrivateKey // pragma: allowlist secret -- a variable or object name, not a credential
 		secrets = append(secrets, password, privateKey)
 
 		folder, _ := plan.data["subaccount_plan"].(gin.H)["home_directory"].(string)
 		writer := h.hetznerClient(token)
 		subID, action, err := writer.CreateSubaccount(ctx, plan.id, hetzner.CreateSubaccountRequest{
 			HomeDirectory:  folder,
-			Password:       password,
+			Password:       password, // pragma: allowlist secret -- a variable name, not a credential
 			Name:           writerSubaccountName(stream),
 			Description:    fmt.Sprintf("Enclii %s writer (RFC 0102); credentials in Vault, created by storage-writer-apply", stream),
 			Labels:         map[string]string{storageBoxManagedLabel: "enclii", storageBoxStreamLabel: stream},
@@ -582,7 +582,7 @@ func (h *Handler) handleStorageWriterApply(ctx context.Context, operation string
 
 // redactSecrets replaces every non-empty secret in text.
 func redactSecrets(text string, secrets []string) string {
-	for _, secret := range secrets {
+	for _, secret := range secrets { // pragma: allowlist secret -- a variable or object name, not a credential
 		if strings.TrimSpace(secret) != "" {
 			text = strings.ReplaceAll(text, secret, "[redacted]")
 		}

@@ -3,7 +3,7 @@
 // server-side, logs in once with the password to install the key, and
 // records the box's host keys so the writer can verify the box.
 //
-// Why a key and not the password: pgBackRest's SFTP repositories authenticate
+// Why a key rather than the password? pgBackRest's SFTP repositories authenticate
 // with a key only (src/storage/sftp/storage.c calls
 // libssh2_userauth_publickey_fromfile and nothing else). Hetzner keeps a
 // subaccount's authorized keys in .ssh/authorized_keys inside the
@@ -33,8 +33,8 @@ import (
 // lower-case letter, one digit and one special character.
 const (
 	passwordLength = 32
-	lowerChars     = "abcdefghijkmnopqrstuvwxyz"
-	upperChars     = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	lowerChars     = "abcdefghijkmnopqrstuvwxyz" // pragma: allowlist secret -- a password generator's character set, not a credential
+	upperChars     = "ABCDEFGHJKLMNPQRSTUVWXYZ"  // pragma: allowlist secret -- a password generator's character set, not a credential
 	digitChars     = "23456789"
 	// Special characters that need no quoting in JSON, YAML or a shell.
 	specialChars = "-_.+=@%"
@@ -80,7 +80,7 @@ func NewCredentials(comment string) (*Credentials, error) {
 		line += " " + comment
 	}
 	return &Credentials{
-		Password:   password,
+		Password:   password, // pragma: allowlist secret -- a variable name, not a credential
 		PrivateKey: string(pem.EncodeToMemory(block)),
 		PublicKey:  line,
 		Signer:     signer,

@@ -33,7 +33,7 @@ import (
 const (
 	storageBoxPodStreamLabel  = "enclii.dev/storage-box-stream"
 	storageBoxWriterContainer = "writer"
-	pgbackrestRepo2SecretName = "pgbackrest-repo2"
+	pgbackrestRepo2SecretName = "pgbackrest-repo2" // pragma: allowlist secret -- a variable or object name, not a credential
 )
 
 func storageWriterEnrollment(spec storageBoxWriter, boxID int64, subs []hetzner.Subaccount, subsKnown bool, vaultData map[string]any, vaultErr error) gin.H {
@@ -112,7 +112,7 @@ func podLoadsSecretEnv(pod corev1.Pod, container, secret string) bool {
 			continue
 		}
 		for _, from := range c.EnvFrom {
-			if from.SecretRef != nil && from.SecretRef.Name == secret {
+			if from.SecretRef != nil && from.SecretRef.Name == secret { // pragma: allowlist secret -- a variable or object name, not a credential
 				return true
 			}
 		}
