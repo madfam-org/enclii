@@ -44,7 +44,7 @@ returns `adapter_unconfigured`.
 |---------|---------|
 | `enclii providers capabilities` | List server-supported provider capabilities |
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
-| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnel|tunnels-apply|access|r2|r2-bucket|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames. `tunnel`, `r2-bucket` and `access` are tenant zero only |
+| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnel|tunnels-apply|route-delete|access|r2|r2-bucket|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames. `tunnel`, `r2-bucket` and `access` are tenant zero only |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
 | `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|storage-snapshot-plan-apply|storage-writer-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection, automatic snapshot plan, a subaccount and writer per backup stream); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
@@ -368,6 +368,36 @@ which the provider refuses when one exists; the list is never replaced. The host
 must keep a proxied DNS record, since a rule only answers a request that reaches
 the edge. Procedure and preconditions:
 [Domain and email DNS onboarding](/runbooks/DOMAIN_AND_EMAIL_DNS_ONBOARDING).
+
+## Cloudflare route delete
+
+`route-delete` retires one public hostname from the platform tunnel
+(`ENCLII_CLOUDFLARE_TUNNEL_ID`): it removes every ingress rule for the hostname
+and deletes the hostname's DNS records that point at that tunnel. Use it when a
+product or console goes away and its name should stop resolving to the tunnel.
+It needs the platform operator rank, for the dry run too.
+
+```bash
+enclii providers cloudflare route-delete old.example.com
+enclii providers cloudflare route-delete old.example.com --apply \
+  --expect-plan <plan_fingerprint> --reason "retired with the product"
+```
+
+The dry run prints the rules it would remove (`routes_to_remove`), the records it
+would delete (`records_to_delete`), the tunnel's `config_version`, and a
+`plan_fingerprint`. The apply re-reads the same state and executes only that
+plan. The catch-all rule is never touched; TXT, MX and other record types at the
+name are not read or changed.
+
+| Status | Meaning |
+|---|---|
+| `noop` | no rule for the hostname and no record pointing at the tunnel: already retired |
+| `ready_to_apply` | the plan removes the listed rules and records |
+| `409 refused_declared_hostname` | an Enclii service or junction declares the hostname; retire it there |
+| `409 refused_foreign_record` | the name has an A, AAAA or CNAME record that does not point at the platform tunnel (`foreign_records`) |
+| `409 refused_no_catch_all` | the tunnel configuration does not end with a catch-all rule, so it is not written back |
+| `400 plan_required` / `409 plan_changed` | the apply needs the reviewed `--expect-plan`, and is refused when the plan moved |
+| `502 partially_applied` | the route was removed but a record delete failed; `route_removed` and `records_deleted` say what changed |
 
 ## Cloudflare R2 usage
 

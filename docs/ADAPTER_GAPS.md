@@ -18,7 +18,8 @@ Track operations that still require break-glass (`kubectl`, provider CLIs, manua
 | `ops.pods.restart` apply not wired | ~~`--apply` returned HTTP 501 `adapter_required`, so a wedged pod needed break-glass `kubectl delete pod` and a workload restart needed `kubectl rollout restart`. The common case was a StatefulSet pod crash-looping on an old revision, which `OrderedReady` never replaces (loki-0, 2026-10-14, after #736).~~ | **Closed** — `enclii ops pods restart <kind>/<name>`: a rollout restart of a Deployment, StatefulSet or DaemonSet, or the recreation of one controller-owned pod (the stuck-ordinal case, flagged by the StatefulSet dry run). Platform rank, `ENCLII_OPS_RESTART_NAMESPACES` allowlist, audit row before the mutation. See the progress log, 2026-10-14 | — |
 
 | k3s packaged addons (CoreDNS replicas) | CoreDNS is k3s's packaged `coredns` manifest, applied by the k3s server and not by GitOps; nothing in this repo manages it. It runs 1 replica, so cluster DNS lives on one node. Raising it is a break-glass `kubectl -n kube-system scale deployment coredns --replicas=2` by the owner (the packaged manifest sets no `replicas`, and already spreads by hostname with `DoNotSchedule`) | An `ops` operation for the replica count of a named kube-system addon, audited, or a GitOps-owned CoreDNS with `--disable=coredns` on the server | P1: DNS is a single-node dependency of every workload (infra-stability audit 2026-10-17, E2-04) |
-| Cloudflare tunnel route and DNS deletion | Enclii can add and reconcile tunnel routes and DNS records but cannot delete one. Retiring a public hostname (2026-10-17: two operator consoles closed to the tunnel by #772) leaves its route and record to the Cloudflare dashboard, as break-glass | An audited `providers cloudflare` delete for one route and its record, dry run first, bound to the reviewed plan like `tunnels-apply --expect-plan` | P2 |
+| Cloudflare tunnel route and DNS deletion | ~~Enclii can add and reconcile tunnel routes and DNS records but cannot delete one. Retiring a public hostname (2026-10-17: two operator consoles closed to the tunnel by #772) leaves its route and record to the Cloudflare dashboard, as break-glass~~ | **Closed** — `enclii providers cloudflare route-delete <hostname>`: removes the hostname's ingress rules from the platform tunnel and deletes its DNS records that point at that tunnel. Dry run first, apply bound to its `plan_fingerprint` (`--expect-plan`, required). Refuses a hostname an Enclii service or junction declares, a name with A/AAAA/CNAME records pointing elsewhere, and a tunnel configuration without a catch-all rule. Platform rank. See the progress log, 2026-12-17 | — |
+| Redirect Rules unreadable in the platform zone | `providers cloudflare redirects` and `redirect-apply` fail with Cloudflare API error 10000 (Authentication error) on the platform zone: the provider token cannot read that zone's Redirect Rules (dynamic redirect ruleset), so no edge redirect can be planned there through Enclii (seen 2026-12-17) | A token with Zone Rulesets read and edit on the platform zone, provisioned through Enclii like the other Cloudflare credentials, and a credential-readiness check that names the missing permission | P2 |
 | Shared Postgres server settings read | No Enclii read returns `pg_settings` (for example `max_connections`, `shared_buffers`) of the shared Postgres; `enclii db wal-status` needs a local kubeconfig. #785's settings (2026-10-18) were confirmed by an operator read, not through Enclii | A read-only `ops`/`db` operation that returns named server settings and connection counts | P2 |
 | Scale a retired legacy project to 0 | A legacy `projects/<name>/config.json` project has no Enclii service bound to an explicit workload target, so Enclii's scale path does not reach it. After `"lifecycle": "retired"` drops its Argo auto-sync, its Deployments are scaled to 0 with break-glass `kubectl -n <namespace> scale deploy --all --replicas=0` ([Retiring a project](../infra/argocd/README.md#retiring-a-project); sim4d, 2026-11-04) | An audited `ops apps` operation that scales a retired project's Deployments to 0, refusing while its Application still auto-syncs | P3 |
 | ARC runner image read | `enclii ops runners arc` returns scale-set runner counts but not the runner image, so the digest a pool actually runs is read with break-glass `kubectl` (`infra/k8s/production/arc/README.md`) | Add each scale set's runner and init-container image to the `ops.runners.arc` read | P3 |
@@ -30,6 +31,21 @@ Track operations that still require break-glass (`kubectl`, provider CLIs, manua
 When closing a gap, remove the row and link the PR that added the adapter.
 
 ## Progress log
+
+### 2026-12-17 — `providers cloudflare route-delete` wired (row closed)
+
+- `enclii providers cloudflare route-delete <hostname>`: retires one public hostname from the platform tunnel
+  (`ENCLII_CLOUDFLARE_TUNNEL_ID`). The dry run reads the tunnel configuration (with its version), the zone's A, AAAA
+  and CNAME records for the name and the hostnames Enclii services and junctions declare, and prints the rules it
+  would remove, the records it would delete and a `plan_fingerprint`. The apply re-reads the same state, is refused
+  without `--expect-plan` or when the plan changed, writes the tunnel configuration without the hostname's rules and
+  then deletes the planned records. A record delete that fails after the route was removed reports
+  `partially_applied` with what changed.
+- Refusals: a declared hostname (retire it in the service or junction), records that do not point at the platform
+  tunnel, and a configuration whose last rule is not a catch-all. The catch-all is never touched; TXT, MX and other
+  types at the name are not read.
+- Platform rank, dry run included, like `redirect-apply`. No audit row of its own: the audit middleware records the
+  request and its reason, as for the Hetzner storage applies.
 
 ### 2026-12-05 — R2 usage and the Longhorn backup store are readable through Enclii
 

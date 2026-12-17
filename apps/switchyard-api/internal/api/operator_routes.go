@@ -81,7 +81,7 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 			tenantZero(c)
 			return
 		}
-		if c.Param("provider") == "cloudflare" && (c.Param("action") == "r2" || c.Param("action") == "redirect-apply") {
+		if c.Param("provider") == "cloudflare" && (c.Param("action") == "r2" || c.Param("action") == "redirect-apply" || c.Param("action") == cloudflareRouteDeleteAction) {
 			platformOperator(c)
 			return
 		}

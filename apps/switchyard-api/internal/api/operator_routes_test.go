@@ -42,6 +42,10 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		// the rank too, dry run included.
 		{http.MethodPost, "/v1/providers/cloudflare/redirect-apply"},
 		{http.MethodPost, "/v1/providers/cloudflare/%72edirect-apply"},
+		// Retiring a hostname deletes a route and a record in the platform
+		// tunnel and a shared zone: platform rank, dry run included.
+		{http.MethodPost, "/v1/providers/cloudflare/route-delete"},
+		{http.MethodPost, "/v1/providers/cloudflare/%72oute-delete"},
 	}
 	for _, enforce := range []string{"true", "false"} {
 		t.Run("tenant_enforce="+enforce, func(t *testing.T) {

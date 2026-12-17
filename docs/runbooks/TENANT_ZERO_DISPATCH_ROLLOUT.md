@@ -30,7 +30,7 @@ only the first.
 | --- | --- | --- |
 | `/v1/admin/*` platform routes | `admin` role, then the platform rank | tenant zero |
 | `/v1/ops/*` | `admin` role, or the platform rank for the listed actions | tenant zero |
-| `/v1/providers/*` (not the estate reads below) | `admin` role, or the platform rank for cloudflare `r2` and `redirect-apply` | tenant zero |
+| `/v1/providers/*` (not the estate reads below) | `admin` role, or the platform rank for cloudflare `r2`, `redirect-apply` and `route-delete` | tenant zero |
 | `/v1/providers/hetzner/*` and the Cloudflare estate reads `/v1/providers/cloudflare/{tunnel,r2-bucket,access}` | tenant zero, always enforced (hetzner since #1093, the Cloudflare reads since #1096) | unchanged |
 | Dispatch's pages and its API routes that call Kubernetes directly (Argo CD, network policies, Longhorn volumes) | email domain and role from the Janua token | tenant zero, asked of the API |
 

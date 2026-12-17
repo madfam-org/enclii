@@ -44,6 +44,7 @@ once the server-side provider adapter supports the operation.`,
 		// with no argument each lists the account's resources of its kind.
 		{name: "tunnel", short: "List the account's tunnels, or read one by UUID: connectors, configuration, routes (tenant zero only)", readOnly: true},
 		{name: "tunnels-apply", short: "Reconcile junction tunnel routes to correct K8s backends", readOnly: false},
+		{name: "route-delete", short: "Retire one hostname: remove its platform tunnel route and its tunnel DNS record", readOnly: false},
 		{name: "access", short: "List Access applications, or read one by id: policies and the hostnames it secures (tenant zero only)", readOnly: true},
 		{name: "r2", short: "Read R2 usage: operations by call type and class, hourly shape, storage", readOnly: true},
 		{name: "r2-bucket", short: "List R2 buckets, or read one by name: public access, month-to-date usage, what uses it (tenant zero only)", readOnly: true},
@@ -320,6 +321,12 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
 			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run)")
 	}
+	if provider == "cloudflare" && action == "route-delete" {
+		cmd.Long = routeDeleteLong
+		// The apply executes only the reviewed plan: it is refused without --expect-plan.
+		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
+			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run; required to apply)")
+	}
 	if provider == "hetzner" && strings.HasPrefix(action, "storage-") && strings.HasSuffix(action, "-apply") {
 		// Every Storage Box apply takes the box id as the target and executes
 		// only the reviewed plan: the apply is refused without --expect-plan.
@@ -404,6 +411,33 @@ Examples:
 
   # Plan for one hostname (dry run)
   enclii providers cloudflare tunnels-apply app.example.com --project my-project`
+
+const routeDeleteLong = `Retire one public hostname from the platform tunnel.
+
+Removes every ingress rule for the hostname from the tunnel switchyard-api
+routes through, and deletes the hostname's DNS records that point at that
+tunnel. The catch-all rule is never touched; TXT, MX and other record types at
+the name are not read or changed. Needs the platform operator rank, for the dry
+run too.
+
+The dry run (the default) prints the plan: the rules it would remove, the
+records it would delete and a plan_fingerprint. The apply re-reads the same
+state and executes only that plan:
+
+  - a hostname an Enclii service or junction declares is refused: retire it
+    there instead;
+  - an A, AAAA or CNAME record at the name that does not point at the platform
+    tunnel is refused (it serves something this operation does not own);
+  - a tunnel configuration without a catch-all rule last is refused;
+  - --expect-plan is required, and the apply is refused if the plan changed.
+
+Examples:
+  # Plan (dry run)
+  enclii providers cloudflare route-delete old.example.com
+
+  # Apply the reviewed plan
+  enclii providers cloudflare route-delete old.example.com --apply \
+    --expect-plan <plan_fingerprint> --reason "retired with the product"`
 
 const redirectApplyLong = `Create or replace the Redirect Rule that answers for one host.
 
