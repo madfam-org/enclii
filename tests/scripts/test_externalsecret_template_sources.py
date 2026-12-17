@@ -111,8 +111,8 @@ def test_finder_catches_a_template_over_an_extract():
 
     es["spec"].pop("dataFrom")
     es["spec"]["data"] = [
-        {"secretKey": "vault_prop", "remoteRef": {"key": "secret/fixture", "property": "vault_prop"}},
-        {"secretKey": "other", "remoteRef": {"key": "secret/fixture", "property": "other"}},
+        {"secretKey": "vault_prop", "remoteRef": {"key": "secret/fixture", "property": "vault_prop"}},  # pragma: allowlist secret -- fixture Secret key name, not a credential
+        {"secretKey": "other", "remoteRef": {"key": "secret/fixture", "property": "other"}},  # pragma: allowlist secret -- fixture Secret key name, not a credential
     ]
     assert problems(es) == []
     es["spec"]["target"]["template"]["data"]["C"] = "{{ .vault_prop | upper }}-{{ .unknown }}"
