@@ -1,9 +1,10 @@
 # Storage Box writers
 
-> **Boundary:** public-safe. No box id, hostname, username, node identity or
-> credential appears here; Enclii reads them from the Hetzner API and Vault at
-> run time. Private context: internal-devops RFC 0102 and
-> `access/storage-box-runbook.md`.
+> **Boundary checkpoint (2026-12-16):** public-safe runbook. No box id,
+> hostname, username, node identity or credential appears here; Enclii reads
+> them from the Hetzner API and Vault at run time. Private context:
+> internal-devops RFC 0102 and `access/storage-box-runbook.md`. Policy:
+> `docs/PUBLIC_REPO_BOUNDARY.md` (repo-boundary contract).
 
 **Last updated:** 2026-12-16
 
