@@ -43,7 +43,8 @@ provider credential of its own and calls no provider directly.
 - Every module answers to tenant zero: the caller must hold the platform rank
   and belong to the operating team (`ENCLII_TENANT_ZERO_TEAM`, a team slug;
   `madfam-infra` on enclii.dev). The server is the enforcement point. The
-  Hetzner provider enforces it always. Every other Switchyard surface Dispatch
+  estate surfaces enforce it always: the Hetzner provider and the Cloudflare
+  tunnel, R2 bucket and Access reads. Every other Switchyard surface Dispatch
   uses (`/v1/admin/*`, `/v1/ops/*`, `/v1/providers/*`) and Dispatch's own gate
   enforce it once `ENCLII_TENANT_ZERO_ENFORCE` is on, and until then report
   whom they would refuse. Dispatch asks Switchyard; it never decides tenant

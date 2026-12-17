@@ -45,6 +45,16 @@ async function adminFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return body as T
 }
 
+function estateRead(provider: string, action: string, target?: string) {
+  return providerFetch<OperatorResponse>(`/${provider}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      dry_run: true,
+      args: target === undefined ? undefined : { target },
+    }),
+  })
+}
+
 export const providerApi = {
   catalog: () => adminFetch<ProviderCatalogResponse>('/providers/catalog'),
 
@@ -72,6 +82,13 @@ export const providerApi = {
         args: target === undefined ? undefined : { target: String(target) },
       }),
     }),
+
+  // The Cloudflare estate reads, tenant zero only. Without a target each lists
+  // the account's resources of its kind; with one it reads that resource:
+  // a tunnel UUID, a bucket name, an Access application id.
+  cloudflareTunnel: (target?: string) => estateRead('cloudflare', 'tunnel', target),
+  cloudflareR2Bucket: (target?: string) => estateRead('cloudflare', 'r2-bucket', target),
+  cloudflareAccess: (target?: string) => estateRead('cloudflare', 'access', target),
 
   cloudflareZones: () =>
     providerFetch<OperatorResponse>('/cloudflare/zones', {
