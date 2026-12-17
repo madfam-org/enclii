@@ -1,14 +1,20 @@
 ---
 # pgBackRest scheduled operations (P1.1).
 #
-# Three CronJobs:
+# Four CronJobs:
 #   1. pgbackrest-check     - every 15 min; `pgbackrest check` to verify
 #                             archive_command is working AND the repo is
 #                             reachable. Its signal is the CronJob's last
 #                             successful time (kube-state-metrics), alerted
-#                             by PgBackRestCheckNotSucceeding.
+#                             by PgBackRestCheckNotSucceeding. Once repo2 is
+#                             active it checks both repositories.
 #   2. pgbackrest-backup-full  - Sunday 02:00 UTC; full backup (keep 7).
 #   3. pgbackrest-backup-diff  - Mon-Sat 02:00 UTC; differential (keep 3).
+#   4. pgbackrest-backup-repo2 - daily 03:30 UTC; backup to repo2, the Storage
+#                             Box (RFC 0102 IR-10): full on Sunday, diff
+#                             otherwise. Does nothing until the writer is
+#                             enrolled; reports each write in its termination
+#                             message, which the Storage Box page reads.
 #
 # Design notes:
 #   - All three exec into the running Postgres pod via kubectl. We avoid
@@ -137,6 +143,49 @@ data:
     kubectl -n data exec -c pgbackrest "$POD" -- \
       pgbackrest --stanza=main --type=diff --log-level-console=info backup
     echo "[$(date -Iseconds)] DIFFERENTIAL backup complete"
+
+  backup-repo2.sh: |
+    #!/bin/sh
+    # pgbackrest-backup-repo2: the writer of the Storage Box's pgbackrest
+    # stream. Its termination message is its report: the Storage Box page
+    # (switchyard-api, providers.hetzner.storage) reads the newest one with a
+    # "wrote" field as the stream's last successful write. Write it last, only
+    # after the backup succeeded.
+    set -eu
+    report() { printf '%s' "$1" > /dev/termination-log 2>/dev/null || true; }
+
+    # Enrolled = the pgbackrest-repo2 Secret exists. Only its repo type is
+    # mounted here (enrollment/), never a credential.
+    if [ ! -s /enrollment/PGBACKREST_REPO2_TYPE ]; then
+      echo "[$(date -Iseconds)] repo2 is not enrolled (no pgbackrest-repo2 Secret): nothing written"
+      report '{"stream":"pgbackrest","skipped":"not-enrolled"}'
+      exit 0
+    fi
+
+    POD=$(kubectl -n data get pod -l app=postgres --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+    if [ -z "$POD" ]; then
+      echo "ERROR: no Running postgres pod found" >&2
+      exit 1
+    fi
+    # The pod reads repo2's options at start. Enrolled but not active means
+    # Postgres has not restarted since enrollment: fail, so it is seen.
+    if ! kubectl -n data exec -c pgbackrest "$POD" -- sh -c 'test "${PGBACKREST_REPO2_TYPE:-}" = sftp && test -s /etc/pgbackrest-repo2/id_ed25519'; then
+      echo "ERROR: repo2 is enrolled but $POD started without it; restart Postgres to activate repo2 (docs/runbooks/STORAGE_BOX_WRITERS.md)" >&2
+      exit 1
+    fi
+
+    TYPE="diff"
+    if [ "$(date -u +%u)" = "7" ]; then TYPE="full"; fi
+    # stanza-create is idempotent: it creates the stanza on a repository that
+    # lacks it (repo2's first run) and validates it everywhere else.
+    echo "[$(date -Iseconds)] stanza-create (all repositories) in $POD"
+    kubectl -n data exec -c pgbackrest "$POD" -- pgbackrest --stanza=main --log-level-console=info stanza-create
+    echo "[$(date -Iseconds)] $TYPE backup to repo2 in $POD"
+    kubectl -n data exec -c pgbackrest "$POD" -- \
+      pgbackrest --stanza=main --repo=2 --type="$TYPE" --log-level-console=info backup
+    AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    report "{\"stream\":\"pgbackrest\",\"wrote\":\"pgbackrest backup --repo=2 --type=$TYPE\",\"at\":\"$AT\"}"
+    echo "[$(date -Iseconds)] repo2 $TYPE backup complete"
 ---
 # Every 15 minutes: the heartbeat for archive_command + repo health. If it
 # has not succeeded for 45 min, PgBackRestCheckNotSucceeding pages
@@ -340,3 +389,88 @@ spec:
             - name: tmp
               emptyDir:
                 sizeLimit: 32Mi
+---
+# Backup to repo2, the Storage Box over SFTP (RFC 0102 IR-10). Daily at 03:30
+# UTC, after the repo1 backup at 02:00 (one backup per stanza at a time):
+# full on Sunday, differential otherwise (repo2 keeps 4 fulls). The first run
+# after enrollment is a full whatever the day: pgBackRest promotes a diff with
+# no prior full.
+#
+# Its pod carries enclii.dev/storage-box-stream=pgbackrest; the Storage Box page
+# reads the termination message of the newest successful one. Kept: the last
+# 3 successful and 3 failed Jobs, so the page sees three days of reports.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pgbackrest-backup-repo2
+  namespace: data
+  labels:
+    app.kubernetes.io/name: pgbackrest
+    app.kubernetes.io/component: backup-repo2
+    app.kubernetes.io/part-of: enclii
+    enclii.dev/storage-box-stream: pgbackrest
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            app: pgbackrest-backup-repo2
+            enclii.dev/storage-box-stream: pgbackrest
+        spec:
+          serviceAccountName: pgbackrest-runner
+          restartPolicy: OnFailure
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+          containers:
+            - name: writer
+              image: docker.io/alpine/kubectl:1.33.4@sha256:f032392d7c23894ac391425ff5ff9658c064279d8519df8eb8c7d38dde867ce5
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              command: ["/bin/sh", "/scripts/backup-repo2.sh"]
+              terminationMessagePolicy: File
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: tmp
+                  mountPath: /tmp
+                - name: enrollment
+                  mountPath: /enrollment
+                  readOnly: true
+              resources:
+                requests:
+                  memory: "32Mi"
+                  cpu: "10m"
+                limits:
+                  memory: "128Mi"
+                  cpu: "200m"
+          volumes:
+            - name: scripts
+              configMap:
+                name: pgbackrest-cronjob-scripts
+                defaultMode: 0755
+            - name: tmp
+              emptyDir:
+                sizeLimit: 32Mi
+            # Only the repo type, to tell enrolled from not; no credential.
+            - name: enrollment
+              secret:
+                secretName: pgbackrest-repo2
+                optional: true
+                items:
+                  - key: PGBACKREST_REPO2_TYPE
+                    path: PGBACKREST_REPO2_TYPE

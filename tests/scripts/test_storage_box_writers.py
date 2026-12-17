@@ -130,3 +130,40 @@ def test_writers_can_reach_the_box_on_its_ssh_port():
     base = docs(REPO_ROOT / "infra" / "k8s" / "base" / "network-policies.yaml")
     api = next(p for p in base if p["metadata"]["name"] == "switchyard-api-storage-box-egress")
     assert [port["port"] for rule in api["spec"]["egress"] for port in rule["ports"]] == [23]
+
+
+def test_postgres_loads_repo2_only_from_optional_secrets():
+    pod = next(d for d in docs(PLATFORM_INFRA / "postgres.yaml") if d.get("kind") == "Deployment")["spec"]["template"]["spec"]
+    volumes = {v["name"]: v for v in pod["volumes"]}
+    ssh = volumes["pgbackrest-repo2-ssh"]["secret"]
+    assert ssh["secretName"] == "pgbackrest-repo2-ssh" and ssh["optional"] is True
+    for name in ("postgres", "pgbackrest"):
+        container = next(c for c in pod["containers"] if c["name"] == name)
+        refs = [e["secretRef"] for e in container.get("envFrom", []) if "secretRef" in e]
+        repo2 = [r for r in refs if r["name"] == "pgbackrest-repo2"]
+        assert repo2 and repo2[0].get("optional") is True, f"{name}: repo2 must stay optional so Postgres starts before enrollment"
+        mounts = {m["name"]: m for m in container["volumeMounts"]}
+        assert mounts["pgbackrest-repo2-ssh"]["mountPath"] == "/etc/pgbackrest-repo2"
+        assert mounts["pgbackrest-repo2-ssh"].get("readOnly") is True
+        assert not any(e.get("name", "").startswith("PGBACKREST_REPO2_") for e in container.get("env", [])), \
+            f"{name}: a repo2 option outside the Secret would configure repo2 before enrollment"
+
+
+def test_repo2_writer_reports_where_the_page_reads_and_only_when_it_wrote():
+    docs_ = docs(PLATFORM_INFRA / "pgbackrest-cronjobs.yaml")
+    cron = next(d for d in docs_ if d.get("kind") == "CronJob" and d["metadata"]["name"] == "pgbackrest-backup-repo2")
+    pod = cron["spec"]["jobTemplate"]["spec"]["template"]
+    assert pod["metadata"]["labels"]["enclii.dev/storage-box-stream"] == "pgbackrest"
+    assert [c["name"] for c in pod["spec"]["containers"]] == ["writer"]
+    enrollment = next(v for v in pod["spec"]["volumes"] if v["name"] == "enrollment")["secret"]
+    assert enrollment["optional"] is True and [i["key"] for i in enrollment["items"]] == ["PGBACKREST_REPO2_TYPE"]
+    script = next(d for d in docs_ if d.get("kind") == "ConfigMap")["data"]["backup-repo2.sh"]
+    assert script.rstrip().splitlines()[-2].startswith("report "), "the write is reported last, after the backup"
+    assert "--repo=2" in script
+
+
+def test_postgres_can_reach_the_box_on_its_ssh_port():
+    policies = docs(REPO_ROOT / "infra" / "k8s" / "policies" / "data-network-policies.yaml")
+    egress = next(p for p in policies if p["metadata"]["name"] == "postgres-egress")
+    ports = {port["port"] for rule in egress["spec"]["egress"] for port in rule.get("ports", [])}
+    assert 23 in ports and 443 in ports
