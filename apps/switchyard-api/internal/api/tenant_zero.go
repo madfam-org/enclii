@@ -4,10 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/logging"
 )
@@ -23,26 +23,31 @@ import (
 // operate tenants without belonging to the operating organization. So a
 // caller must hold the platform rank AND be a member of the tenant-zero team.
 //
-// The team is named at runtime by ENCLII_TENANT_ZERO_TEAM_ID (a team UUID in
-// this deployment's database). Unset or malformed means no caller qualifies:
-// the surfaces fail closed rather than fall back to the platform rank.
-const tenantZeroTeamEnv = "ENCLII_TENANT_ZERO_TEAM_ID"
+// The team is named at runtime by its slug in ENCLII_TENANT_ZERO_TEAM. A slug,
+// not the team's UUID, because the production value sits in this repository's
+// public manifests, where team slugs already appear and database ids do not.
+// Unset or malformed means no caller qualifies: the surfaces fail closed
+// rather than fall back to the platform rank.
+const tenantZeroTeamEnv = "ENCLII_TENANT_ZERO_TEAM"
 
 const ctxKeyTenantZero = "tenant_zero_operator_resolved"
 
 var errTenantZeroUnset = errors.New(tenantZeroTeamEnv + " is not set on this deployment")
 
-// tenantZeroTeamID returns the configured tenant-zero team.
-func tenantZeroTeamID() (uuid.UUID, error) {
-	raw := strings.TrimSpace(os.Getenv(tenantZeroTeamEnv))
-	if raw == "" {
-		return uuid.Nil, errTenantZeroUnset
+// The team slug rule of the team handlers (lowercase letters, digits, inner
+// hyphens).
+var tenantZeroSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`)
+
+// tenantZeroTeamSlug returns the configured tenant-zero team slug.
+func tenantZeroTeamSlug() (string, error) {
+	slug := strings.TrimSpace(os.Getenv(tenantZeroTeamEnv))
+	if slug == "" {
+		return "", errTenantZeroUnset
 	}
-	id, err := uuid.Parse(raw)
-	if err != nil || id == uuid.Nil {
-		return uuid.Nil, errors.New(tenantZeroTeamEnv + " is not a team UUID")
+	if !tenantZeroSlugPattern.MatchString(slug) {
+		return "", errors.New(tenantZeroTeamEnv + " is not a team slug")
 	}
-	return id, nil
+	return slug, nil
 }
 
 // callerIsTenantZeroOperator reports whether the caller holds the platform
@@ -57,7 +62,7 @@ func (h *Handler) callerIsTenantZeroOperator(c *gin.Context) bool {
 	resolved := false
 	defer func() { c.Set(ctxKeyTenantZero, resolved) }()
 
-	teamID, err := tenantZeroTeamID()
+	slug, err := tenantZeroTeamSlug()
 	if err != nil {
 		return false
 	}
@@ -68,7 +73,7 @@ func (h *Handler) callerIsTenantZeroOperator(c *gin.Context) bool {
 	if !ok || h.repos == nil || h.repos.TenantScope == nil {
 		return false
 	}
-	teams, err := h.repos.TenantScope.TeamIDsForUser(c.Request.Context(), userID)
+	member, err := h.repos.TenantScope.IsMemberOfTeamSlug(c.Request.Context(), userID, slug)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Error(c.Request.Context(), "tenant-zero membership lookup failed, refusing the estate surface",
@@ -76,20 +81,15 @@ func (h *Handler) callerIsTenantZeroOperator(c *gin.Context) bool {
 		}
 		return false
 	}
-	for _, team := range teams {
-		if team == teamID {
-			resolved = true
-			return true
-		}
-	}
-	return false
+	resolved = member
+	return member
 }
 
 // RequireTenantZeroOperator gates the estate surfaces (the hetzner provider
 // today) on tenant zero. It cannot be relaxed by ENCLII_TENANT_SCOPE_ENFORCE.
 func (h *Handler) RequireTenantZeroOperator() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if _, err := tenantZeroTeamID(); err != nil {
+		if _, err := tenantZeroTeamSlug(); err != nil {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"error":   "Forbidden",
 				"message": "the estate surfaces answer to tenant zero only, and tenant zero is not configured on this deployment (" + err.Error() + ")",

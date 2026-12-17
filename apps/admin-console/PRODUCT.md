@@ -41,7 +41,8 @@ provider credential of its own and calls no provider directly.
 
 - Served at admin.enclii.dev, behind Janua SSO; `noindex`.
 - Every module answers to tenant zero: the caller must hold the platform rank
-  and belong to the operating team (`ENCLII_TENANT_ZERO_TEAM_ID`). The server
+  and belong to the operating team (`ENCLII_TENANT_ZERO_TEAM`, a team slug;
+  `madfam-infra` on enclii.dev). The server
   is the enforcement point, never the UI. Today it enforces tenant zero on the
   estate surfaces (the Hetzner provider); the other modules still check the
   platform rank or the admin role, and moving them to tenant zero is open work.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -16,12 +17,11 @@ import (
 )
 
 // The hetzner provider is the operating organization's own estate. It answers
-// to tenant zero only: the platform rank AND membership of the team named by
-// ENCLII_TENANT_ZERO_TEAM_ID. Invalid JSON proves the refusal happens before
-// any parsing or adapter; a caller let through gets 400 for that body.
+// to tenant zero only: the platform rank AND membership of the team whose slug
+// ENCLII_TENANT_ZERO_TEAM names. Invalid JSON proves the refusal happens
+// before any parsing or adapter; a caller let through gets 400 for that body.
 func TestHetznerRoutesAnswerToTenantZeroOnly(t *testing.T) {
-	tenantZero := uuid.New()
-	otherTeam := uuid.New()
+	const tenantZero = "operating-team"
 	paths := []string{
 		"/v1/providers/hetzner/storage",
 		"/v1/providers/hetzner/storage-snapshot-apply",
@@ -33,16 +33,16 @@ func TestHetznerRoutesAnswerToTenantZeroOnly(t *testing.T) {
 		name     string
 		env      string
 		platform bool
-		teams    []uuid.UUID
+		member   bool
 		teamErr  bool
 		want     int
 	}{
-		{name: "tenant-zero operator", env: tenantZero.String(), platform: true, teams: []uuid.UUID{otherTeam, tenantZero}, want: http.StatusBadRequest},
-		{name: "platform rank in another team", env: tenantZero.String(), platform: true, teams: []uuid.UUID{otherTeam}, want: http.StatusForbidden},
-		{name: "tenant-zero member without platform rank", env: tenantZero.String(), platform: false, want: http.StatusForbidden},
-		{name: "membership lookup fails", env: tenantZero.String(), platform: true, teamErr: true, want: http.StatusForbidden},
+		{name: "tenant-zero operator", env: tenantZero, platform: true, member: true, want: http.StatusBadRequest},
+		{name: "platform rank outside the team", env: tenantZero, platform: true, member: false, want: http.StatusForbidden},
+		{name: "team member without platform rank", env: tenantZero, platform: false, want: http.StatusForbidden},
+		{name: "membership lookup fails", env: tenantZero, platform: true, teamErr: true, want: http.StatusForbidden},
 		{name: "tenant zero not configured", env: "", platform: true, want: http.StatusForbidden},
-		{name: "tenant zero malformed", env: "madfam", platform: true, want: http.StatusForbidden},
+		{name: "tenant zero malformed", env: "Operating Team", platform: true, want: http.StatusForbidden},
 	}
 	for _, enforce := range []string{"true", "false"} {
 		for _, tc := range cases {
@@ -54,20 +54,16 @@ func TestHetznerRoutesAnswerToTenantZeroOnly(t *testing.T) {
 					defer cleanup()
 					h.auth = &auth.JWTManager{}
 					userID := uuid.New()
-					if _, err := tenantZeroTeamID(); err == nil {
+					if _, err := tenantZeroTeamSlug(); err == nil {
 						mock.ExpectQuery(`SELECT is_platform_admin FROM users WHERE id`).
 							WithArgs(userID).
 							WillReturnRows(sqlmock.NewRows([]string{"is_platform_admin"}).AddRow(tc.platform))
 						if tc.platform {
-							q := mock.ExpectQuery(`SELECT team_id FROM team_members WHERE user_id`).WithArgs(userID)
+							q := mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM team_members tm JOIN teams t`).WithArgs(userID, tenantZero)
 							if tc.teamErr {
 								q.WillReturnError(errors.New("database unavailable"))
 							} else {
-								rows := sqlmock.NewRows([]string{"team_id"})
-								for _, team := range tc.teams {
-									rows.AddRow(team)
-								}
-								q.WillReturnRows(rows)
+								q.WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(tc.member))
 							}
 						}
 					}
@@ -86,16 +82,30 @@ func TestHetznerRoutesAnswerToTenantZeroOnly(t *testing.T) {
 	}
 }
 
-func TestTenantZeroTeamIDFailsClosed(t *testing.T) {
+func TestTenantZeroTeamSlugFailsClosed(t *testing.T) {
 	t.Setenv(tenantZeroTeamEnv, "")
-	_, err := tenantZeroTeamID()
+	_, err := tenantZeroTeamSlug()
 	require.ErrorIs(t, err, errTenantZeroUnset)
-	t.Setenv(tenantZeroTeamEnv, uuid.Nil.String())
-	_, err = tenantZeroTeamID()
-	require.Error(t, err)
-	id := uuid.New()
-	t.Setenv(tenantZeroTeamEnv, " "+id.String()+" ")
-	got, err := tenantZeroTeamID()
+	for _, bad := range []string{"Operating", "-team", "team-", "team zero", "a"} {
+		t.Setenv(tenantZeroTeamEnv, bad)
+		_, err = tenantZeroTeamSlug()
+		require.Error(t, err, bad)
+	}
+	t.Setenv(tenantZeroTeamEnv, " operating-team ")
+	got, err := tenantZeroTeamSlug()
 	require.NoError(t, err)
-	require.Equal(t, id, got)
+	require.Equal(t, "operating-team", got)
+}
+
+// The production manifests name tenant zero, in both places that must agree.
+func TestTenantZeroIsSetInBothProductionEnvironmentFiles(t *testing.T) {
+	for _, path := range []string{
+		"../../../../infra/k8s/production/environment-patch.yaml",
+		"../../../../infra/k8s/components/environment/production.env",
+	} {
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err, path)
+		require.Contains(t, string(raw), tenantZeroTeamEnv, path)
+		require.Contains(t, string(raw), "madfam-infra", path)
+	}
 }

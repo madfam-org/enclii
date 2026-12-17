@@ -94,6 +94,13 @@ spec:
         # in step with components/environment/production.env.
         - name: ENCLII_PLATFORM_ADMIN_EMAILS
           value: "admin@madfam.io,aldo@madfam.io"
+        # Tenant zero: the team that operates this deployment. The estate
+        # surfaces (the hetzner provider) answer only to a caller with the
+        # platform rank AND membership of this team; unset refuses everyone.
+        # Owner ruling IR-2 (internal-devops RFC 0102), 2026-12-16. Keep in
+        # step with components/environment/production.env.
+        - name: ENCLII_TENANT_ZERO_TEAM
+          value: "madfam-infra"
         # Forwarded client-IP headers are believed only from peers in these
         # ranges (#783): the cluster pod network, where cloudflared runs
         # (k3s cluster_cidr, infra/terraform/main.tf). Set 2026-10-18 by the

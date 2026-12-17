@@ -63,7 +63,7 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 	// The hetzner provider addresses the operating organization's own estate
 	// (its servers, Storage Boxes and network), so every hetzner action,
 	// read or apply, answers to tenant zero only: platform rank AND
-	// membership of the team ENCLII_TENANT_ZERO_TEAM_ID names (tenant_zero.go).
+	// membership of the team ENCLII_TENANT_ZERO_TEAM names by slug (tenant_zero.go).
 	tenantZero := h.RequireTenantZeroOperator()
 	providers := protected.Group("/providers")
 	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)

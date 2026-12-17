@@ -421,8 +421,8 @@ exists the answer is `adapter_unconfigured`; provision it once with
 
 The hetzner provider is the operating organization's own estate, so the
 server answers it to **tenant zero only**: the caller needs the platform rank
-and membership of the team that `ENCLII_TENANT_ZERO_TEAM_ID` names. With that
-variable unset every hetzner call is refused, and the Provider Hub catalog
+and membership of the team whose slug `ENCLII_TENANT_ZERO_TEAM` names. With
+that variable unset or malformed every hetzner call is refused, and the Provider Hub catalog
 does not list the provider to anyone else. Dispatch shows the same data at
 `/providers/hetzner` and one page per box at
 `/providers/hetzner/storage-boxes/<id>`.
