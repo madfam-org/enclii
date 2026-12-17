@@ -150,7 +150,8 @@ does all three through `ops.addons.backup-credential`:
    path and keys of the intake target `enclii/addon-db-backups`;
 4. force-sync the `enclii-db-backup-credentials` ExternalSecret
    (`infra/k8s/production/enclii-db-backup-credentials.externalsecret.yaml`),
-   which templates exactly `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY`.
+   which maps exactly `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY` from those two
+   properties (explicit `data` entries, so a missing one fails the sync).
 
 The secret is never returned, printed, logged or written to an audit row. The
 token id (the access key id) is reported: it is not secret, and it is the

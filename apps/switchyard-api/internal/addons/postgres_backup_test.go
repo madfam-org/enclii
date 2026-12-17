@@ -188,9 +188,13 @@ func TestARotatedCredentialReachesTheRunningInstancesThroughTheCluster(t *testin
 
 func TestConvergeBackupsRefusesToHalfWireWithoutTheCredential(t *testing.T) {
 	bkStore(t)
+	unrendered := bkCredential(backupCredentialKeys...)
+	unrendered.Data["SECRET_ACCESS_KEY"] = []byte("<no value>")
 	for name, objects := range map[string][]runtime.Object{
 		"absent":     nil,
 		"incomplete": {bkCredential("ACCESS_KEY_ID")},
+		// What ESO 0.9.11 wrote from a template over a missing Vault property.
+		"unrendered template value": {unrendered},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, dyn, kube := bkProvisioner(t, bkClusterObj(nil), objects...)
