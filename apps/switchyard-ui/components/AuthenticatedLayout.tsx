@@ -20,6 +20,8 @@ import { Menu, ChevronDown, Sun, Moon, Monitor } from 'lucide-react';
 import { useScrollShadow } from '@/hooks/use-scroll-shadow';
 import { ScopeSwitcher } from '@/components/navigation/scope-switcher';
 import { UserMenu } from '@/components/navigation/user-menu';
+import { AccountPanel } from '@/components/navigation/account-panel';
+import type { LoginPrompt } from '@/contexts/auth-types';
 import { useScope } from '@/contexts/ScopeContext';
 import { useTheme } from 'next-themes';
 import { AdminActingBanner } from '@/components/AdminActingBanner';
@@ -55,7 +57,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
 export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout, authMode, loginWithOIDC } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isScrolled, shadowClass } = useScrollShadow();
   const {
@@ -90,6 +92,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   const moreNav = allNav.slice(7);
 
   const secondaryNav: NavItem[] = [
+    { name: 'Teams', href: '/teams' },
     { name: 'Integrations', href: '/integrations' },
     { name: 'Usage', href: '/usage' },
     { name: 'Settings', href: '/settings' },
@@ -111,6 +114,16 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
     await logout();
     router.push('/login');
   };
+
+  // Account switching exists only where an identity-provider session can be
+  // switched. The sign-in it starts returns to the page it was started from.
+  const switchAccount =
+    authMode === 'oidc'
+      ? (prompt: LoginPrompt) => {
+          setMobileMenuOpen(false);
+          loginWithOIDC({ prompt });
+        }
+      : undefined;
 
   // Show loading state
   if (isLoading) {
@@ -183,7 +196,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
 
               {/* User Menu - visible at lg+ (desktop) */}
               <div className="hidden lg:block">
-                <UserMenu user={user} onLogout={handleLogout} />
+                <UserMenu user={user} onLogout={handleLogout} onSwitchAccount={switchAccount} />
               </div>
 
               {/* Mobile/Tablet Hamburger Menu - visible below lg */}
@@ -333,23 +346,14 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
 
                     {/* User Section */}
                     <div className="border-t border-border pt-4 mt-auto">
-                      <div className="px-3 py-2">
-                        <p className="text-sm font-medium text-foreground truncate">
-                          {user?.name || 'User'}
-                        </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {user?.email}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => {
+                      <AccountPanel
+                        user={user}
+                        onSwitchAccount={switchAccount}
+                        onLogout={() => {
                           setMobileMenuOpen(false);
                           handleLogout();
                         }}
-                        className="w-full mt-2 px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 rounded-md transition-colors text-left"
-                      >
-                        Sign out
-                      </button>
+                      />
                     </div>
                   </nav>
                 </SheetContent>
