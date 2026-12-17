@@ -270,6 +270,17 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
 - Shared Postgres: `max_connections=200`, `shared_buffers=1GB`, pgBackRest
   2.59.1 in the init container, sidecar and drill (#785, live 2026-10-18);
   `tests/scripts/test_pgbackrest_version_parity.py` keeps the pins together.
+- Storage Box (RFC 0102, tenant zero only): `enclii providers hetzner
+  storage*` reads the box and, with a plan fingerprint, takes a snapshot,
+  sets delete protection or the snapshot plan, and enrolls a backup stream's
+  writer on its own subaccount (`storage-writer-apply`; credentials generated
+  into Vault, nobody sees them). Writers report their last write in their pod's
+  termination message; the page shows fresh/stale. pgBackRest repo2 comes
+  only from the enrollment Secrets, never `pgbackrest-config.yaml`.
+  `docs/runbooks/STORAGE_BOX_WRITERS.md`;
+  `tests/scripts/test_storage_box_writers.py`.
+- ExternalSecret templates read only explicit `data` entries: ESO 0.9.11
+  renders a missing template key as `<no value>` instead of failing.
 - switchyard-api and roundhouse build cosign v3.1.3 from source with one set
   of `go get` dependency floors (x/net v0.64.0, x/text v0.44.0, x/mod v0.42.0,
   grpc v1.83.2, klauspost/compress v1.20.2, go-jose/v4 v4.1.6);
