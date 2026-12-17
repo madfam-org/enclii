@@ -329,8 +329,8 @@ func (h *Handler) handleProviderCloudflareRouteDeleteApply(ctx context.Context, 
 			resp.Summary = fmt.Sprintf("%s: tunnel rules removed=%t, DNS records deleted %d of %d; Cloudflare refused record %s. Re-run the dry run to plan what is left.",
 				plan.host, removedRoute, len(deleted), len(plan.records), record.ID)
 			resp.Warnings = []string{err.Error()}
-			resp.Data["records_deleted"] = deleted
-			resp.Data["route_removed"] = removedRoute
+			plan.data["records_deleted"] = deleted
+			plan.data["route_removed"] = removedRoute
 			return resp, http.StatusBadGateway
 		}
 		deleted = append(deleted, record.ID)
@@ -339,8 +339,8 @@ func (h *Handler) handleProviderCloudflareRouteDeleteApply(ctx context.Context, 
 	resp.Status = "succeeded"
 	resp.Summary = fmt.Sprintf("retired %s: removed %d tunnel rule(s) from tunnel %s and deleted %d DNS record(s)",
 		plan.host, len(plan.removed), plan.tunnelID, len(deleted))
-	resp.Data["records_deleted"] = deleted
-	resp.Data["route_removed"] = removedRoute
+	plan.data["records_deleted"] = deleted
+	plan.data["route_removed"] = removedRoute
 	resp.Next = []string{"re-run the dry run: it reports noop once the hostname is fully retired"}
 	return resp, http.StatusAccepted
 }

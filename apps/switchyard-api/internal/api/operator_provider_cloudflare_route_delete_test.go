@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/cloudflare"
@@ -138,6 +139,15 @@ func staleRouteFake() *fakeRouteZone {
 	}
 }
 
+func routeData(t *testing.T, resp operatorOperationResponse) gin.H {
+	t.Helper()
+	data, ok := resp.Data.(gin.H)
+	if !ok {
+		t.Fatalf("response data is %T, want gin.H", resp.Data)
+	}
+	return data
+}
+
 func routeDeleteReq(target string, args map[string]string) operatorOperationRequest {
 	if args == nil {
 		args = map[string]string{}
@@ -157,7 +167,7 @@ func TestRouteDeletePlansAndAppliesOnlyTheReviewedPlan(t *testing.T) {
 	if fake.putIngress != nil || len(fake.deleted) != 0 {
 		t.Fatalf("the dry run wrote something")
 	}
-	fp, _ := dry.Data["plan_fingerprint"].(string)
+	fp, _ := routeData(t, dry)["plan_fingerprint"].(string)
 	if fp == "" {
 		t.Fatalf("dry run has no plan_fingerprint")
 	}
@@ -224,7 +234,7 @@ func TestRouteDeleteRefusals(t *testing.T) {
 			if dry.Status != tc.want {
 				t.Fatalf("dry run status = %q, want %q", dry.Status, tc.want)
 			}
-			fp, _ := dry.Data["plan_fingerprint"].(string)
+			fp, _ := routeData(t, dry)["plan_fingerprint"].(string)
 			resp, code := h.handleProviderCloudflareRouteDeleteApply(context.Background(), routeDeleteOp, routeDeleteReq("old.example.com", map[string]string{"expect_plan": fp}))
 			if resp.Status != tc.want || code != http.StatusConflict {
 				t.Fatalf("apply = %q/%d, want %q/409", resp.Status, code, tc.want)
@@ -240,14 +250,14 @@ func TestRouteDeleteReportsAPartialApply(t *testing.T) {
 	fake := staleRouteFake()
 	h := newRouteDeleteHandler(t, fake)
 	dry := h.handleProviderCloudflareRouteDeleteDryRun(context.Background(), routeDeleteOp, routeDeleteReq("old.example.com", nil))
-	fp, _ := dry.Data["plan_fingerprint"].(string)
+	fp, _ := routeData(t, dry)["plan_fingerprint"].(string)
 	fake.failDelete = true
 	resp, code := h.handleProviderCloudflareRouteDeleteApply(context.Background(), routeDeleteOp, routeDeleteReq("old.example.com", map[string]string{"expect_plan": fp}))
 	if resp.Status != "partially_applied" || code != http.StatusBadGateway {
 		t.Fatalf("apply = %q/%d, want partially_applied/502", resp.Status, code)
 	}
-	if removed, _ := resp.Data["route_removed"].(bool); !removed {
-		t.Fatalf("route_removed = %v, want true", resp.Data["route_removed"])
+	if removed, _ := routeData(t, resp)["route_removed"].(bool); !removed {
+		t.Fatalf("route_removed = %v, want true", routeData(t, resp)["route_removed"])
 	}
 }
 
