@@ -250,6 +250,12 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
   #798, stage 3 #800). `ENCLII_TENANT_SCOPE_ENFORCE=false` is a rollback lever
   only. The cross-tenant 404 check still needs a single-tenant principal:
   `docs/runbooks/TENANT_SCOPE_ENFORCEMENT_ROLLOUT.md`.
+- RFC 0102 IR-3 (2026-12-16): every Dispatch surface (`/v1/admin/*`,
+  `/v1/ops/*`, `/v1/providers/*`, Dispatch's own gate) answers to tenant zero
+  (platform rank AND membership of `ENCLII_TENANT_ZERO_TEAM`), staged:
+  report-only until `ENCLII_TENANT_ZERO_ENFORCE=true`. Dry run:
+  `enclii admin tenant-zero dry-run`;
+  `docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md`.
 - `ENCLII_TRUSTED_PROXY_CIDRS` (#783) is **unset in production** (operator
   TODO): forwarded client-IP headers are ignored and the per-IP limiter keys on
   the cloudflared pod. `SECURITY.md` ("Client address behind the tunnel").
