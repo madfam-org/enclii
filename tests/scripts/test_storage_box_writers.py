@@ -136,7 +136,7 @@ def test_postgres_loads_repo2_only_from_optional_secrets():
     pod = next(d for d in docs(PLATFORM_INFRA / "postgres.yaml") if d.get("kind") == "Deployment")["spec"]["template"]["spec"]
     volumes = {v["name"]: v for v in pod["volumes"]}
     ssh = volumes["pgbackrest-repo2-ssh"]["secret"]
-    assert ssh["secretName"] == "pgbackrest-repo2-ssh" and ssh["optional"] is True
+    assert ssh["secretName"] == "pgbackrest-repo2-ssh" and ssh["optional"] is True  # pragma: allowlist secret -- Secret object name, not a credential
     for name in ("postgres", "pgbackrest"):
         container = next(c for c in pod["containers"] if c["name"] == name)
         refs = [e["secretRef"] for e in container.get("envFrom", []) if "secretRef" in e]

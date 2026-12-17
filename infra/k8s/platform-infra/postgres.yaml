@@ -638,7 +638,7 @@ spec:
         # nobody else in the pod does.
         - name: pgbackrest-repo2-ssh
           secret:
-            secretName: pgbackrest-repo2-ssh
+            secretName: pgbackrest-repo2-ssh  # pragma: allowlist secret -- Secret object name, not a credential
             optional: true
             defaultMode: 0440
         # Shared between postgres + pgbackrest sidecar so the latter

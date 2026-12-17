@@ -469,7 +469,7 @@ spec:
             # Only the repo type, to tell enrolled from not; no credential.
             - name: enrollment
               secret:
-                secretName: pgbackrest-repo2
+                secretName: pgbackrest-repo2  # pragma: allowlist secret -- Secret object name, not a credential
                 optional: true
                 items:
                   - key: PGBACKREST_REPO2_TYPE
