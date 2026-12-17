@@ -163,6 +163,11 @@ func (h *Handler) handleOperatorOperation(c *gin.Context, prefix, domain, action
 		h.writeOperatorResult(c, status, resp)
 		return
 	}
+	if prefix == "ops" && domain == "addons" && action == "memory" {
+		resp, status := h.handleOpsAddonsMemory(c.Request.Context(), req, opsActorFromContext(c))
+		h.writeOperatorResult(c, status, resp)
+		return
+	}
 	if prefix == "ops" && domain == "storage" && action == "prune-detached" {
 		resp, status := h.handleOpsStoragePruneDetached(c.Request.Context(), req, opsActorFromContext(c))
 		h.writeOperatorResult(c, status, resp)

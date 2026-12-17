@@ -93,6 +93,7 @@ The attachment node is where a workload mounts a volume. Storage hosts can be di
 | `enclii ops secrets external|vault|refresh|sync|sync-sweep|rotate|vault-backfill` | ExternalSecrets and Vault readiness workflows |
 | `enclii ops addons backup-credential` | Server-side provisioning of the addon backup bucket and its bucket-scoped R2 credential into Vault; no human holds it ([below](#ops-addons-backup-credential)) |
 | `enclii ops addons cpu-request` | Lower one existing managed-Postgres addon's CPU request to the 100m default, keeping its plan CPU as the limit; CNPG restarts the instance ([below](#ops-addons-cpu-request)) |
+| `enclii ops addons memory` | Raise one managed-Postgres addon's memory (request = limit, up to 2Gi) when its in-container base backup is OOMKilled; CNPG restarts the instance ([below](#ops-addons-memory)) |
 | `enclii ops secrets provision-kalya-feed` | Server-side kalya standing-feed credential provisioning ([below](#ops-secrets-provision-kalya-feed)) |
 | `enclii ops secrets provision-cloudflare-analytics` | Server-side mint of the read-only Cloudflare analytics token that `providers cloudflare r2` reads with; no human holds it ([below](#ops-secrets-provision-cloudflare-analytics)) |
 | `enclii ops domains reconcile` | Declared-vs-live hostname reconcile for a service ([below](#ops-domains-reconcile)) |
@@ -549,6 +550,52 @@ enclii ops addons cpu-request <addon-uuid> --project <slug> --apply \
   with the CPU before and after.
 - **Reverse:** set the request back on the Cluster (break-glass); new addons
   keep the default.
+
+## `ops addons memory`
+
+Raises one existing managed-Postgres addon's memory on its CloudNativePG
+Cluster: `spec.resources.requests.memory` and `limits.memory` are both set to
+`--memory`, as at provisioning (`POST /v1/ops/addons/memory`, platform rank).
+
+The base backup (`barman-cloud-backup`) runs inside the postgres container
+and shares the database's memory limit. An addon sized too close to its
+database is OOMKilled at every scheduled backup: each Backup fails with
+«instance manager was restarted during backup», no base backup ever reaches
+the object store, and WAL archiving keeps working, so `ContinuousArchiving`
+stays `True` (one production `standard-0` addon, 256Mi: 41 failed Backups in a row,
+2026-11-12 to 2026-12-17). Enclii has no plan change yet; this is the fix.
+
+```bash
+enclii ops addons memory <addon-uuid> --project <slug> --memory 512Mi
+enclii ops addons memory <addon-uuid> --project <slug> --memory 512Mi --apply \
+  --expect-plan <plan_hash> --idempotency-key <key> \
+  --reason "base backup OOMKilled at 256Mi"
+```
+
+- **Restart:** as for `cpu-request`: a single-instance addon is
+  **unavailable until the new pod is Ready**. The dry run's `restart` field
+  says which restart applies. Run it per addon, at a quiet time for that
+  project.
+- **Who:** platform rank only.
+- **Refused** unless the addon is managed Postgres, `ready` and in the project.
+- **Blocked** (HTTP 409, nothing changed) when the Cluster lacks Enclii's labels
+  for this addon, the value is not a positive quantity, it is above `2Gi`
+  (the largest plan's memory: more is a plan change), it is **below** the
+  Cluster's current request or limit (this only raises: lowering a live
+  database's memory is how it gets OOMKilled), or the Cluster is not in
+  `Cluster in healthy state` while it still needs a change.
+- **Apply:** the plan hash covers the requested value, so the apply must pass
+  the same `--memory`. It is an Update carrying the reviewed
+  resourceVersion, so a Cluster changed since the plan is a 409. Nothing else
+  changes: not CPU, not the addon row. The row keeps its plan and its
+  `config.memory`, reported as `declared_memory`, so usage metering is
+  unchanged until a plan change moves both.
+- **Done:** a Cluster already at that memory reports `succeeded` and an apply
+  writes nothing. Take the dry run again to follow CNPG's `phase` back to
+  healthy, then check the next Backup
+  ([ADDON_BACKUPS.md](../../runbooks/ADDON_BACKUPS.md#a-base-backup-oomkilled-in-the-instance)).
+- **Audit:** a row before the mutation (no row, no mutation) and a result row
+  with the memory before and after.
 
 ## `ops addons backup-credential`
 
