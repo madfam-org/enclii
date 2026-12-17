@@ -24,6 +24,8 @@ func (h *Handler) handleProviderReadOperation(ctx context.Context, provider, act
 		return h.handlePorkbunReadOperation(ctx, provider, action, operation, req)
 	case "resend":
 		return h.handleResendReadOperation(ctx, provider, action, operation, req)
+	case "hetzner":
+		return h.handleHetznerReadOperation(ctx, provider, action, operation, req)
 	default:
 		return operatorReadUnavailable(operation, provider, action, fmt.Sprintf("%s provider adapter is not configured", provider))
 	}

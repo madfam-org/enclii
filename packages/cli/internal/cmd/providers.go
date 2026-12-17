@@ -72,11 +72,16 @@ once the server-side provider adapter supports the operation.`,
 		{name: "domain-dns-apply", short: "Apply Resend DNS records via Cloudflare", readOnly: false},
 		{name: "send-test-apply", short: "Send a test email via Resend", readOnly: false},
 	}))
-	cmd.AddCommand(newProviderCommand(cfg, "hetzner", "Hetzner Robot/Cloud nodes, LB, vSwitch, and storage", []providerAction{
+	// The hetzner provider is the operating organization's own estate: the
+	// server answers it to tenant zero only (platform rank and membership of
+	// the operating team).
+	cmd.AddCommand(newProviderCommand(cfg, "hetzner", "Hetzner Robot/Cloud nodes, LB, vSwitch, and Storage Boxes (tenant zero only)", []providerAction{
 		{name: "nodes", short: "Inspect server inventory, labels, taints, and capacity", readOnly: true},
 		{name: "lb", short: "Inspect or plan DR load balancer fallback", readOnly: true},
 		{name: "vswitch", short: "Inspect or plan vSwitch/private network changes", readOnly: true},
-		{name: "storage", short: "Inspect Storage Box state and backup targets", readOnly: true},
+		{name: "storage", short: "List Storage Boxes, or read one by id: usage, snapshots, subaccounts, folders, backup streams", readOnly: true},
+		{name: "storage-snapshot-apply", short: "Take a manual snapshot of a Storage Box", readOnly: false},
+		{name: "storage-protection-apply", short: "Turn a Storage Box's delete protection on or off", readOnly: false},
 		{name: "firewall", short: "Inspect or plan firewall changes", readOnly: true},
 	}))
 	return cmd
@@ -164,6 +169,8 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var preserveQuery bool
 	var includeSubdomains bool
 	var allowLiveRecords bool
+	var snapshotDescription string
+	var deleteProtection string
 	cmd := &cobra.Command{
 		Use:   action + " [target]",
 		Short: short,
@@ -229,6 +236,17 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 					extra["allow_live_records"] = "true"
 				}
 			}
+			if provider == "hetzner" && action == "storage-snapshot-apply" && strings.TrimSpace(snapshotDescription) != "" {
+				extra["description"] = strings.TrimSpace(snapshotDescription)
+			}
+			if provider == "hetzner" && action == "storage-protection-apply" {
+				switch strings.ToLower(strings.TrimSpace(deleteProtection)) {
+				case "on", "off":
+					extra["delete_protection"] = strings.ToLower(strings.TrimSpace(deleteProtection))
+				default:
+					return &exitcodes.ValidationError{Err: fmt.Errorf("--delete-protection must be on or off")}
+				}
+			}
 			if provider == "resend" && action == "send-test-apply" {
 				to, err := validateSendTestRecipient(recipient)
 				if err != nil {
@@ -281,6 +299,18 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 			"Permit repointing this hostname away from the backend serving it now (repeat per hostname)")
 		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
 			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run)")
+	}
+	if provider == "hetzner" && (action == "storage-snapshot-apply" || action == "storage-protection-apply") {
+		// Both take the Storage Box id as the target and execute only the
+		// reviewed plan: the apply is refused without --expect-plan.
+		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
+			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run; required to apply)")
+	}
+	if provider == "hetzner" && action == "storage-snapshot-apply" {
+		cmd.Flags().StringVar(&snapshotDescription, "description", "", "Snapshot description (default: Enclii manual snapshot)")
+	}
+	if provider == "hetzner" && action == "storage-protection-apply" {
+		cmd.Flags().StringVar(&deleteProtection, "delete-protection", "", "Desired delete protection: on or off (required)")
 	}
 	if provider == "porkbun" && action == "dns-apply" {
 		cmd.Flags().StringVar(&recordType, "type", "", "DNS record type (default: CNAME)")

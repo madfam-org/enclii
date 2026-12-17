@@ -10,7 +10,7 @@ async function providerFetch<T>(path: string, options?: RequestInit): Promise<T>
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
-    throw new Error(body.error || body.summary || `Provider API error: ${res.status}`)
+    throw new Error(body.message || body.error || body.summary || `Provider API error: ${res.status}`)
   }
   return body as T
 }
@@ -60,6 +60,16 @@ export const providerApi = {
       body: JSON.stringify({
         dry_run: true,
         scope: tenant ? { tenant } : undefined,
+      }),
+    }),
+
+  // Tenant zero only: the server refuses every other caller.
+  hetznerStorage: (target?: number | string) =>
+    providerFetch<OperatorResponse>('/hetzner/storage', {
+      method: 'POST',
+      body: JSON.stringify({
+        dry_run: true,
+        args: target === undefined ? undefined : { target: String(target) },
       }),
     }),
 

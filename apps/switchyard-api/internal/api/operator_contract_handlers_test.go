@@ -57,7 +57,7 @@ func TestOperatorCapabilitiesAdvertiseReadAdapterStatus(t *testing.T) {
 	assertCapabilityStatus(t, providerCapabilities, "github", "partial")
 	assertCapabilityStatus(t, providerCapabilities, "cloudflare", "partial")
 	assertCapabilityStatus(t, providerCapabilities, "porkbun", "partial")
-	assertCapabilityStatus(t, providerCapabilities, "hetzner", "contract")
+	assertCapabilityStatus(t, providerCapabilities, "hetzner", "partial")
 }
 
 func TestHandleOpsOperationDryRunReturnsPlan(t *testing.T) {

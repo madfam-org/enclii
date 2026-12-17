@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 183)
+	assert.Len(t, reg, 185)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 183)
+	require.Len(t, list, 185)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -105,6 +105,8 @@ func TestListTargetsSorted(t *testing.T) {
 		"digifab-quoting/web-session",
 		"enclii/addon-db-backups",
 		"enclii/cloudflare-analytics-read",
+		"enclii/hetzner-storage-read",
+		"enclii/hetzner-storage-write",
 		"enclii/internal-api-key",
 		"enclii/waybill-internal-api-key",
 		"family-history/api-access",

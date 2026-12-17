@@ -27,6 +27,13 @@ type OperationPlanDialogProps = {
   contract?: 'providers' | 'ops'
   requestBody: Record<string, unknown>
   onSuccess?: (resp: OperatorResponse) => void
+  /**
+   * Fields the apply needs from the reviewed plan, merged over requestBody
+   * (for example its plan fingerprint). Omitted: the apply sends requestBody.
+   */
+  applyBodyFromPlan?: (plan: OperatorResponse) => Record<string, unknown>
+  /** Whether the reviewed plan can be applied. Omitted: always. */
+  canApply?: (plan: OperatorResponse) => boolean
 }
 
 export function OperationPlanDialog({
@@ -39,6 +46,8 @@ export function OperationPlanDialog({
   contract = 'providers',
   requestBody,
   onSuccess,
+  applyBodyFromPlan,
+  canApply,
 }: OperationPlanDialogProps) {
   const [phase, setPhase] = useState<'idle' | 'planning' | 'planned' | 'applying' | 'done'>('idle')
   const [plan, setPlan] = useState<OperatorResponse | null>(null)
@@ -92,6 +101,7 @@ export function OperationPlanDialog({
         dry_run: false,
         reason: reason.trim(),
         ...requestBody,
+        ...(plan && applyBodyFromPlan ? applyBodyFromPlan(plan) : {}),
       })
       setResult(resp)
       setPhase('done')
@@ -101,6 +111,8 @@ export function OperationPlanDialog({
       setPhase('planned')
     }
   }
+
+  const applicable = !plan || !canApply || canApply(plan)
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -153,7 +165,7 @@ export function OperationPlanDialog({
           </div>
         )}
 
-        {(phase === 'planned' || phase === 'applying') && (
+        {(phase === 'planned' || phase === 'applying') && applicable && (
           <div className="space-y-2">
             <Label htmlFor="reason">Audit reason</Label>
             <Input
@@ -171,7 +183,12 @@ export function OperationPlanDialog({
               Dry-run plan
             </Button>
           )}
-          {(phase === 'planned' || phase === 'applying') && (
+          {phase === 'planned' && !applicable && (
+            <Button variant="outline" onClick={() => handleOpenChange(false)}>
+              Close
+            </Button>
+          )}
+          {(phase === 'planned' || phase === 'applying') && applicable && (
             <Button onClick={runApply} disabled={phase === 'applying' || !reason.trim()} className="gap-2">
               {phase === 'applying' && <Loader2 className="size-4 animate-spin" />}
               Apply
