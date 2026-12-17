@@ -57,6 +57,7 @@ We are working on establishing a bug bounty program. In the meantime, we offer:
 ### Access Control
 - **RBAC**: Role-based access control for all resources
 - **Tenant scope (ADR-003)**: a tenant administrator reaches only its own tenants; cross-tenant reach and `/v1/admin/*` need the platform rank, granted from an explicit allow-list. Enforced in production since 2026-10-18 ([rollout runbook](docs/runbooks/TENANT_SCOPE_ENFORCEMENT_ROLLOUT.md#production-status-2026-10-18-times-utc))
+- **Tenant zero (RFC 0102)**: the estate and Dispatch's surfaces belong to the organization operating the deployment: the platform rank AND membership of the team named in `ENCLII_TENANT_ZERO_TEAM`. The hetzner provider enforces it (#1093). `/v1/admin/*` platform routes, `/v1/ops/*`, `/v1/providers/*` and Dispatch's own gate carry it staged (#1095): report-only until `ENCLII_TENANT_ZERO_ENFORCE=true` ([rollout runbook](docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md))
 - **API tokens**: a token's scopes are bounded by its owner's role (#767)
 - **Audit Logging**: All actions logged and traceable
 - **MFA Support**: Multi-factor authentication via Janua
