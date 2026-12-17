@@ -5,13 +5,14 @@
  * `operation.sync` field (equivalent to `kubectl patch application <name>
  * -n argocd --type merge -p '{"operation":{"sync":{}}}').
  *
- * Authorization: superadmin only. Middleware ensures the caller is an
- * authorized operator; we re-verify the JWT here to enforce the stricter
- * superadmin requirement.
+ * Authorization: tenant zero (RFC 0102 IR-3, lib/tenant-zero-route.ts), then
+ * superadmin only. Middleware ensures the caller is an authorized operator;
+ * we re-verify the JWT here to enforce the stricter superadmin requirement.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { customObjectsApi, invalidateCache, mergePatchOptions } from '@/lib/k8s-client'
 import { hasRole, verifyAuth } from '@/lib/api-auth'
+import { requireTenantZero } from '@/lib/tenant-zero-route'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +25,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ name: string }> }
 ) {
+  const refused = await requireTenantZero('/api/argocd/applications/sync')
+  if (refused) return refused
+
   const claims = await verifyAuth(request)
   if (!hasRole(claims, 'superadmin')) {
     return NextResponse.json(
