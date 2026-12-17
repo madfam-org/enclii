@@ -232,7 +232,7 @@ function bucketDetail(usage: Record<string, unknown>) {
       dependents: {
         count: 2,
         complete: true,
-        secrets: { available: true, count: 1, items: [{ namespace: 'tenant-a', secret_name: 'app-r2', managed: false, complete: true }] },
+        secrets: { available: true, count: 1, items: [{ namespace: 'tenant-a', secret_name: 'app-r2', managed: false, complete: true }] }, // pragma: allowlist secret
         pgbackrest: { available: true, count: 1, items: [{ repository: 'repo1', path: '/pgbackrest/main' }] },
         longhorn: { available: true, count: 0, items: [] },
       },

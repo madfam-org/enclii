@@ -164,7 +164,7 @@ func (h *Handler) r2BucketUsage(ctx context.Context, bucket string) gin.H {
 // Longhorn backup targets that point at it. Each source is read on its own;
 // "complete" is true only when all three answered.
 func (h *Handler) r2BucketDependents(ctx context.Context, bucket string) gin.H {
-	secrets := gin.H{"available": false}
+	secrets := gin.H{"available": false} // pragma: allowlist secret -- Secrets that bind the bucket, by name; no credential
 	count := 0
 	if kube := h.opsKubeClient(); kube == nil {
 		secrets["error"] = "the Kubernetes client is not configured on switchyard-api"
@@ -180,7 +180,7 @@ func (h *Handler) r2BucketDependents(ctx context.Context, bucket string) gin.H {
 			// the page needs who holds the bucket, not which key.
 			items = append(items, gin.H{
 				"namespace":           b.Namespace,
-				"secret_name":         b.SecretName,
+				"secret_name":         b.SecretName, // pragma: allowlist secret -- a Secret's name, not a credential
 				"managed":             b.Managed,
 				"complete":            b.Complete(),
 				"provisioned_project": b.ProvisionedProject,
@@ -199,7 +199,7 @@ func (h *Handler) r2BucketDependents(ctx context.Context, bucket string) gin.H {
 		count += n
 	}
 	return gin.H{
-		"secrets":    secrets,
+		"secrets":    secrets, // pragma: allowlist secret -- Secrets that bind the bucket, by name; no credential
 		"pgbackrest": pgbackrest,
 		"longhorn":   longhorn,
 		"count":      count,
