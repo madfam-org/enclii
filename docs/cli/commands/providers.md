@@ -32,9 +32,11 @@ Porkbun nameserver apply (against MADFAM's registrar account or, with
 call type, hourly shape, storage; see [Cloudflare R2 usage](#cloudflare-r2-usage)).
 Hetzner Storage Box reads and two Storage Box operations (a manual snapshot,
 delete protection) are wired for tenant zero only; see
-[Hetzner Storage Boxes](#hetzner-storage-boxes). The other Hetzner surfaces and
-Cloudflare Access remain contract surfaces until their adapters are wired;
-missing coverage returns `adapter_unconfigured`.
+[Hetzner Storage Boxes](#hetzner-storage-boxes). So are the Cloudflare estate
+reads of tunnels, R2 buckets and Access applications; see
+[Cloudflare estate pages](#cloudflare-estate-pages). The other Hetzner surfaces
+remain contract surfaces until their adapters are wired; missing coverage
+returns `adapter_unconfigured`.
 
 ## Commands
 
@@ -42,7 +44,7 @@ missing coverage returns `adapter_unconfigured`.
 |---------|---------|
 | `enclii providers capabilities` | List server-supported provider capabilities |
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
-| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnels-apply|access|r2|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames |
+| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnel|tunnels-apply|access|r2|r2-bucket|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames. `tunnel`, `r2-bucket` and `access` are tenant zero only |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
 | `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|storage-snapshot-plan-apply|storage-writer-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection, automatic snapshot plan, a subaccount and writer per backup stream); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
@@ -59,6 +61,10 @@ enclii providers cloudflare zone-settings-apply kalya.app --apply --reason "appl
 enclii providers cloudflare dns cotiza.studio
 enclii providers cloudflare dns-apply app.example.com --project example --service web --apply --reason "point app host at Enclii tunnel"
 enclii providers cloudflare tunnels --json
+enclii providers cloudflare tunnel --json
+enclii providers cloudflare tunnel <tunnel-uuid> --json
+enclii providers cloudflare r2-bucket <bucket> --json
+enclii providers cloudflare access <app-id> --json
 enclii providers cloudflare r2 my-bucket --json
 enclii providers cloudflare r2 my-bucket --days 30 --prefixes backupstore/,pgbackrest/ --json
 enclii providers cloudflare tunnels-apply --project example
@@ -119,7 +125,9 @@ Command-specific flags: `porkbun dns-apply` takes `--domain`, `--name` (both der
   [`ops junctions rebind`](ops.md#ops-junctions-rebind). Follow the
   [operator procedure](#cloudflare-tunnels-apply-operator-procedure). Background:
   [junction route reconciliation runbook](../../runbooks/ENCLII_JUNCTION_ROUTE_RECONCILIATION_2026-05-16.md#repoint-guard-and-environment-aware-backends-2026-10-01).
-- Cloudflare `access` and `r2` remain contract-only.
+- Cloudflare `tunnel`, `r2-bucket` and `access` are read-only estate reads
+  (tenant zero only); see [Cloudflare estate pages](#cloudflare-estate-pages).
+  No plan-guarded write to a bucket or an Access application exists yet.
 - Cloudflare `hostnames` currently reads DNS-shaped state; full SaaS custom
   hostname inventory is a follow-up.
 - Porkbun `dns-apply` currently supports idempotent create/no-op semantics and
@@ -416,6 +424,57 @@ The read authenticates with a read-only token that Switchyard mints and keeps
 in Vault itself, never with the token it provisions with. Until that token
 exists the answer is `adapter_unconfigured`; provision it once with
 [`enclii ops secrets provision-cloudflare-analytics`](ops.md#ops-secrets-provision-cloudflare-analytics).
+
+## Cloudflare estate pages
+
+Every tunnel, R2 bucket and Access application of the platform's Cloudflare
+account has its own page in Dispatch and its own read on the CLI. Like the
+hetzner provider, the three reads answer to **tenant zero only**: the platform
+rank and membership of the team `ENCLII_TENANT_ZERO_TEAM` names. With no
+argument each lists the account's resources of its kind; with one it reads that
+resource section by section. Ids come from Cloudflare at request time.
+
+```bash
+enclii providers cloudflare tunnel --json                  # every tunnel, the platform tunnel first
+enclii providers cloudflare tunnel <tunnel-uuid> --json    # one tunnel
+enclii providers cloudflare r2-bucket --json               # every bucket
+enclii providers cloudflare r2-bucket <bucket> --json      # one bucket
+enclii providers cloudflare access --json                  # every Access application
+enclii providers cloudflare access <app-id> --json         # one application
+```
+
+| Page | Dispatch | Health | Usage against limits | What depends on it |
+|------|----------|--------|----------------------|--------------------|
+| Tunnel | `/providers/cloudflare/tunnels/<uuid>` | Cloudflare's status; each connector (cloudflared process) with its edge connections, data centres, version, and whether it runs the current configuration version | Connectors against the 25 replicas per tunnel; configuration size against 1 MB | Each route: hostname, origin (namespace/service:port for an in-cluster backend), and whether a junction or a custom domain declares the hostname |
+| R2 bucket | `/providers/cloudflare/r2-buckets/<name>` | Location, storage class, whether it is publicly readable (its r2.dev URL, its custom domains), the latest stored size, this month's errors | This calendar month (UTC): the account's Class A and Class B operations and stored bytes against R2's free monthly allowance, with this bucket's share | Secrets in the cluster that bind the bucket (provisioned by Enclii or by hand), pgBackRest repositories and Longhorn backup targets that write to it |
+| Access application | `/providers/cloudflare/access-apps/<id>` | Whether a policy lets everyone in, how many allow, session length, identity providers | Domains against 50 per application; rules against 1,000 per application (and applications against 500 per account on the list) | Each hostname it secures, the platform tunnel route that serves it, and what in Enclii declares it; the custom domains whose Zero Trust setting created it |
+
+Limits are Cloudflare's published account defaults
+([account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/),
+[R2 pricing](https://developers.cloudflare.com/r2/pricing/), read 2026-12-16).
+Cloudflare can raise one for an account, which its API does not report.
+
+A section that cannot be read is reported in place with its error; the others
+are returned. A hostname nothing declares on the platform tunnel, a connector
+behind the configuration, a single connector, a public bucket and an
+application open to everyone are each named in a warning. Connectors' host
+addresses (`origin_ip`) are never decoded or returned.
+
+**Operations.** The pages are read-only. Each lists the operations Enclii has
+for the resource and where they run: the platform tunnel's route
+reconciliation (`tunnels-apply`, [procedure](#cloudflare-tunnels-apply-operator-procedure))
+and the audited restart of its connectors
+([`ops pods restart deployment/cloudflared -n cloudflare-tunnel`](ops.md#ops-pods-restart));
+the bucket's usage read ([`r2`](#cloudflare-r2-usage)). Changes to a bucket or
+an Access application are not Enclii operations yet.
+
+**Credentials.** The reads use switchyard-api's own Cloudflare token, the one
+domain sync and tunnel routes use, and the bucket's usage reads with the
+read-only analytics token, as `r2` does. A refusal names the permission the
+read needs (`Account > Cloudflare Tunnel > Read`,
+`Account > Workers R2 Storage > Read`, `Account > Access: Apps and Policies >
+Read`); the account holder adds it to that token. Without the analytics token
+the bucket page shows everything but usage and says how to provision it.
 
 ## Hetzner Storage Boxes
 

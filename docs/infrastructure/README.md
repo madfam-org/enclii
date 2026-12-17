@@ -57,6 +57,12 @@ enclii ops storage longhorn --namespace longhorn-system
 # Cloudflare tunnel
 enclii providers cloudflare tunnels
 
+# The estate's tunnels, R2 buckets and Access applications (tenant zero only;
+# one page each in Dispatch under /providers/cloudflare)
+enclii providers cloudflare tunnel
+enclii providers cloudflare r2-bucket
+enclii providers cloudflare access
+
 # External secrets sync
 enclii ops secrets external --namespace enclii
 ```

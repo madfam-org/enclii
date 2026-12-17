@@ -40,9 +40,13 @@ once the server-side provider adapter supports the operation.`,
 		{name: "redirects", short: "Inspect a zone's Redirect Rules and forwarding Page Rules", readOnly: true},
 		{name: "redirect-apply", short: "Create or replace the Redirect Rule for one host", readOnly: false},
 		{name: "tunnels", short: "Inspect tunnel route inventory", readOnly: true},
+		// tunnel, r2-bucket and access are the estate pages (tenant zero only):
+		// with no argument each lists the account's resources of its kind.
+		{name: "tunnel", short: "List the account's tunnels, or read one by UUID: connectors, configuration, routes (tenant zero only)", readOnly: true},
 		{name: "tunnels-apply", short: "Reconcile junction tunnel routes to correct K8s backends", readOnly: false},
-		{name: "access", short: "Inspect or plan Access policy changes", readOnly: true},
+		{name: "access", short: "List Access applications, or read one by id: policies and the hostnames it secures (tenant zero only)", readOnly: true},
 		{name: "r2", short: "Read R2 usage: operations by call type and class, hourly shape, storage", readOnly: true},
+		{name: "r2-bucket", short: "List R2 buckets, or read one by name: public access, month-to-date usage, what uses it (tenant zero only)", readOnly: true},
 		{name: "hostnames", short: "Inspect custom hostname verification", readOnly: true},
 		{name: "credentials", short: "Inspect Cloudflare provider credential readiness", readOnly: true},
 	}))
