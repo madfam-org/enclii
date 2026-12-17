@@ -64,11 +64,13 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 	// (its servers, Storage Boxes and network), so every hetzner action,
 	// read or apply, answers to tenant zero only: platform rank AND
 	// membership of the team ENCLII_TENANT_ZERO_TEAM names by slug (tenant_zero.go).
+	// So do the Cloudflare estate reads (tunnel, r2-bucket, access): the
+	// account's tunnels, buckets and Access applications, one page each.
 	tenantZero := h.RequireTenantZeroOperator()
 	providers := protected.Group("/providers")
 	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)
 	providers.POST("/:provider/:action", func(c *gin.Context) {
-		if c.Param("provider") == "hetzner" {
+		if c.Param("provider") == "hetzner" || (c.Param("provider") == "cloudflare" && isCloudflareEstateAction(c.Param("action"))) {
 			tenantZero(c)
 			return
 		}

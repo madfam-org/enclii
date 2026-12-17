@@ -44,8 +44,9 @@ provider credential of its own and calls no provider directly.
   and belong to the operating team (`ENCLII_TENANT_ZERO_TEAM`, a team slug;
   `madfam-infra` on enclii.dev). The server
   is the enforcement point, never the UI. Today it enforces tenant zero on the
-  estate surfaces (the Hetzner provider); the other modules still check the
-  platform rank or the admin role, and moving them to tenant zero is open work.
+  estate surfaces (the Hetzner provider and the Cloudflare tunnel, R2 bucket and
+  Access reads); the other modules still check the platform rank or the admin
+  role, and moving them to tenant zero is open work.
 - Operators also use the `enclii` CLI for the same operations; documentation
   for each operation lives in `docs/cli/commands/`.
 - Mutations follow one shape everywhere: dry run, review the plan, apply with a
