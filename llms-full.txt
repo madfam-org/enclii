@@ -256,6 +256,11 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
   report-only until `ENCLII_TENANT_ZERO_ENFORCE=true`. Dry run:
   `enclii admin tenant-zero dry-run`;
   `docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md`.
+- RFC 0102 estate pages: the hetzner provider (#1093) and the Cloudflare
+  `tunnel`, `r2-bucket` and `access` reads (#1096, IR-8) enforce tenant zero
+  always, not staged. One Dispatch page per resource at
+  `/providers/<provider>/<kind>/<id>`: health, usage against provider limits,
+  what depends on it, operations. `docs/cli/commands/providers.md#cloudflare-estate-pages`.
 - `ENCLII_TRUSTED_PROXY_CIDRS` (#783) is **unset in production** (operator
   TODO): forwarded client-IP headers are ignored and the per-IP limiter keys on
   the cloudflared pod. `SECURITY.md` ("Client address behind the tunnel").
