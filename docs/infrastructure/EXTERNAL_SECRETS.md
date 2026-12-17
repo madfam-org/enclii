@@ -8,7 +8,7 @@
 > missing Enclii adapter gap.
 
 
-**Last Updated:** 2026-10-05
+**Last Updated:** 2026-12-16
 **Status:** Operational (Vault-backed)
 **Active Providers:** `vault-store` (HashiCorp Vault KV v2) + `kubernetes-store` (legacy, cross-namespace)
 
@@ -108,6 +108,28 @@ spec:
         key: secret/target-namespace
         property: database_url
 ```
+
+## Rule: a template reads only explicit `data` entries
+
+The External Secrets Operator this repo pins (chart `0.9.11`) parses v2
+templates without `missingkey=error` (`pkg/template/v2/template.go`). A
+template key that is not in the provider data renders as the literal string
+`<no value>`; the sync still succeeds and the Secret is created with it. With
+`dataFrom.extract`, every property of the Vault path is template input, so a
+property nobody has written yet, or one that was removed, yields a Secret
+holding `<no value>` instead of `SecretSyncedError`.
+
+An explicit `data` entry whose property is missing fails the whole sync. So:
+
+- a value that must exist comes through a `data` entry;
+- a template, if there is one, reads only those entries' `secretKey`s
+  (`{{ .database_url }}` where `database_url` is a `secretKey` above);
+- `dataFrom` is for copying a path as it is, without a template.
+
+`tests/scripts/test_externalsecret_template_sources.py` fails on any template
+that reads a key no `data` entry provides. `enclii-db-backup-credentials`
+broke this rule until 2026-12-16, and its consumer, the addon backup
+provisioner, now also refuses a credential holding `<no value>`.
 
 ## Rule: one ExternalSecret per Secret — and if not, EVERY writer must be `Merge`
 
