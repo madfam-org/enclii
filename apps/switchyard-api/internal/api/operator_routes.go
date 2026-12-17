@@ -33,13 +33,19 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 // admin role guard cannot tell a tenant admin from a platform operator. Both
 // this guard and adapter dispatch use the same domain param; an operation name
 // in the body cannot select or authorize another adapter.
+//
+// RFC 0102 IR-3: every route here is also a Dispatch surface, so each one
+// runs the staged tenant-zero gate (tenant_zero_staged.go) AFTER its own
+// check. Report-only until ENCLII_TENANT_ZERO_ENFORCE=true; it never admits a
+// caller the route's own check refused.
 func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 	legacyAdmin := h.auth.RequireRole(string(types.RoleAdmin))
 	platformOperator := h.RequirePlatformOperator()
+	opsTenantZero := h.RequireTenantZeroStaged(tenantZeroSurfaceOps)
 	ops := protected.Group("/ops")
-	ops.GET("/capabilities", legacyAdmin, h.GetOpsCapabilities)
-	ops.GET("/apps/bind-target/:idempotency_id", platformOperator, h.ReadServiceDeploymentTargetReceipt)
-	ops.GET("/secrets/telesia-web-custody", platformOperator, h.ReadTelesiaWebSecretCustody)
+	ops.GET("/capabilities", legacyAdmin, opsTenantZero, h.GetOpsCapabilities)
+	ops.GET("/apps/bind-target/:idempotency_id", platformOperator, opsTenantZero, h.ReadServiceDeploymentTargetReceipt)
+	ops.GET("/secrets/telesia-web-custody", platformOperator, opsTenantZero, h.ReadTelesiaWebSecretCustody)
 	ops.POST("/:domain/:action", func(c *gin.Context) {
 		if c.Param("domain") == "inventory" || c.Param("domain") == "logging" || (c.Param("domain") == "jobs" && (c.Param("action") == "suspend" || c.Param("action") == "run-target")) ||
 			(c.Param("domain") == "apps" && (c.Param("action") == "bind-target" || c.Param("action") == "tracking" ||
@@ -52,7 +58,7 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 			return
 		}
 		legacyAdmin(c)
-	}, h.HandleOpsOperation)
+	}, opsTenantZero, h.HandleOpsOperation)
 
 	// Provider routes keep the admin role guard, except two cloudflare
 	// actions that require platform rank like the operations above: the R2
@@ -65,8 +71,9 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 	// read or apply, answers to tenant zero only: platform rank AND
 	// membership of the team ENCLII_TENANT_ZERO_TEAM names by slug (tenant_zero.go).
 	tenantZero := h.RequireTenantZeroOperator()
+	providersTenantZero := h.RequireTenantZeroStaged(tenantZeroSurfaceProviders)
 	providers := protected.Group("/providers")
-	providers.GET("/capabilities", legacyAdmin, h.GetProviderCapabilities)
+	providers.GET("/capabilities", legacyAdmin, providersTenantZero, h.GetProviderCapabilities)
 	providers.POST("/:provider/:action", func(c *gin.Context) {
 		if c.Param("provider") == "hetzner" {
 			tenantZero(c)
@@ -77,5 +84,9 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 			return
 		}
 		legacyAdmin(c)
-	}, h.HandleProviderOperation)
+	}, providersTenantZero, h.HandleProviderOperation)
+
+	// RFC 0102 IR-3: any authenticated principal may ask whether it is tenant
+	// zero; Dispatch's own gate asks on every request (tenant_zero_staged.go).
+	protected.GET("/tenant-zero/caller", h.TenantZeroCaller)
 }
