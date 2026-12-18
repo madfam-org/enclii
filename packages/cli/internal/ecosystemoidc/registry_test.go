@@ -308,6 +308,7 @@ func TestLoadRegistry_nautaPortalCallbacks(t *testing.T) {
 		"https://erp.creatumundo.mx/api/auth/callback/janua",
 		"https://erp.madfam.io/api/auth/callback",
 		"https://erp.madfam.io/api/auth/callback/janua",
+		"https://app.obra.run/api/auth/callback/janua",
 	}, p.JanuaClient.RedirectURIs)
 }
 
