@@ -15,6 +15,11 @@ commit, and the build date. Release builds get these values at link time
 (see `.github/workflows/cli-release.yml`); a plain `go build` prints the
 defaults `1.0.0-alpha`, `development` and `unknown`.
 
+On a terminal the text is preceded by the Enclii wordmark in ASCII art. The
+wordmark is left out when the output is piped or captured, so scripts read the
+same three lines as before, and it is drawn without colour when `NO_COLOR` is
+set or `TERM` is `dumb`. `--json` never prints it.
+
 It does not check for updates. Compare the output with the
 [releases page](https://github.com/madfam-org/enclii/releases).
 

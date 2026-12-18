@@ -1,0 +1,24 @@
+A three-lamp colour-light signal with no lamp lit: red on top, amber in the
+middle, green at the bottom. A lit lamp (lamp.art) is drawn over one of the
+three lamp rows, two columns in.
+
+glyphs
+|.-------.
+|| (   ) |
+|| (   ) |
+|| (   ) |
+|'---+---'
+|    |
+|    |
+|    |
+|   _|_
+paint
+|sssssssss
+|s ddddd s
+|s ddddd s
+|s ddddd s
+|sssssssss
+|    s
+|    s
+|    s
+|   sss
