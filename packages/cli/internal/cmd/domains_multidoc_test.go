@@ -72,7 +72,7 @@ func (r *recordingAPI) requested(path string) bool {
 	return false
 }
 
-func newRecordingAPI(t *testing.T) (*recordingAPI, string) {
+func newRecordingAPI(t *testing.T, domains ...map[string]any) (*recordingAPI, string) {
 	t.Helper()
 	api := &recordingAPI{serviceID: uuid.New(), envID: uuid.New()}
 
@@ -94,7 +94,7 @@ func newRecordingAPI(t *testing.T) (*recordingAPI, string) {
 				},
 			})
 		case strings.HasSuffix(req.URL.Path, "/domains") && req.Method == http.MethodGet:
-			_ = json.NewEncoder(w).Encode(map[string]any{"domains": []any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"domains": domains})
 		case strings.HasSuffix(req.URL.Path, "/domains") && req.Method == http.MethodPost:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id":         uuid.New(),
@@ -169,4 +169,22 @@ func TestDomainsList_TwoDocumentManifestWithoutServiceFlag(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, api.requested("/v1/services/"+api.serviceID.String()+"/domains"),
 		"expected the service name to come from the Service document, got %v", api.paths)
+}
+
+func TestDomainsStatusSeparatesStoredTLSFromPublicReachability(t *testing.T) {
+	manifest := writeTwoDocManifest(t)
+	_, endpoint := newRecordingAPI(t, map[string]any{
+		"id": uuid.New(), "domain": "app.example.test", "status": "verified", "verified": true, "tls_enabled": false,
+	})
+	cfg := &config.Config{APIEndpoint: endpoint, APIToken: "test-token"}
+	var err error
+	observed := captureStdoutStderr(t, func() {
+		err = runDomainsStatus(cfg, "app.example.test", "", "production", manifest, false)
+	})
+	require.NoError(t, err)
+	assert.Contains(t, observed, "TLS (stored):")
+	assert.Contains(t, observed, "disabled")
+	assert.Contains(t, observed, "✓ Verified")
+	assert.Contains(t, observed, "not tested")
+	assert.NotContains(t, observed, "serving traffic")
 }

@@ -268,9 +268,9 @@ func runDomainsList(cfg *config.Config, serviceName, envName, specFile string, s
 	// Print as table
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	if showAll {
-		_, _ = fmt.Fprintln(w, "DOMAIN\tSTATUS\tTLS\tVERIFIED\tCNAME\tCREATED")
+		_, _ = fmt.Fprintln(w, "DOMAIN\tSTATUS\tTLS(STORED)\tVERIFIED\tCNAME\tCREATED")
 	} else {
-		_, _ = fmt.Fprintln(w, "DOMAIN\tSTATUS\tTLS\tVERIFIED")
+		_, _ = fmt.Fprintln(w, "DOMAIN\tSTATUS\tTLS(STORED)\tVERIFIED")
 	}
 
 	for _, d := range domains {
@@ -422,8 +422,7 @@ func runDomainsVerify(cfg *config.Config, domain, serviceName, envName, specFile
 	// Check result
 	if result.Domain != nil && result.Domain.Verified {
 		fmt.Printf("✅ Domain %s verified successfully!\n", domain)
-		fmt.Println("🔒 TLS certificate will be provisioned automatically.")
-		fmt.Println("🌐 Your domain should be active within 5 minutes.")
+		fmt.Println("Domain verification does not check public HTTPS reachability.")
 	} else {
 		fmt.Printf("❌ Domain %s not verified\n\n", domain)
 		fmt.Println("Expected TXT record not found. Please add:")
@@ -482,7 +481,7 @@ func runDomainsStatus(cfg *config.Config, domain, serviceName, envName, specFile
 			tlsStatus = "enabled"
 		}
 	}
-	fmt.Printf("  TLS:            %s\n", tlsStatus)
+	fmt.Printf("  TLS (stored):   %s\n", tlsStatus)
 
 	verifiedStatus := "✗ Not verified"
 	if domainInfo.Verified {
@@ -499,7 +498,7 @@ func runDomainsStatus(cfg *config.Config, domain, serviceName, envName, specFile
 	if !domainInfo.Verified {
 		printDNSInstructions(domainInfo, service.Name)
 	} else {
-		fmt.Println("🌐 Domain is active and serving traffic.")
+		fmt.Println("Public TLS and HTTP reachability were not tested by this command.")
 	}
 
 	return nil

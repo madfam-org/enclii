@@ -114,13 +114,22 @@ func (c *Client) GetDNSRecordByType(ctx context.Context, domain, recordType stri
 
 // VerifyDomainDNS checks if a domain's DNS is correctly configured to point to the tunnel
 func (c *Client) VerifyDomainDNS(ctx context.Context, domain, expectedCNAME string) (*DNSVerificationResult, error) {
+	zone, err := c.FindZoneForDomain(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	return c.VerifyDomainDNSInZone(ctx, zone.ID, domain, expectedCNAME)
+}
+
+// VerifyDomainDNSInZone lets domain sync reuse the same zone for DNS and TLS.
+func (c *Client) VerifyDomainDNSInZone(ctx context.Context, zoneID, domain, expectedCNAME string) (*DNSVerificationResult, error) {
 	result := &DNSVerificationResult{
 		Domain:          domain,
 		ExpectedContent: expectedCNAME,
 	}
 
 	// First, try to find a CNAME record
-	record, err := c.GetDNSRecordByType(ctx, domain, "CNAME")
+	record, err := c.GetDNSRecordByTypeInZone(ctx, zoneID, domain, "CNAME")
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify DNS for %s: %w", domain, err)
 	}
@@ -135,7 +144,7 @@ func (c *Client) VerifyDomainDNS(ctx context.Context, domain, expectedCNAME stri
 	}
 
 	// If no CNAME, check for A record (proxied domains might use A records)
-	record, err = c.GetDNSRecordByType(ctx, domain, "A")
+	record, err = c.GetDNSRecordByTypeInZone(ctx, zoneID, domain, "A")
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify DNS for %s: %w", domain, err)
 	}
