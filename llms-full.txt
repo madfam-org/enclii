@@ -252,8 +252,9 @@ enforces it and documents how to add npm back. Baseline: `README.md` ->
   `docs/runbooks/TENANT_SCOPE_ENFORCEMENT_ROLLOUT.md`.
 - RFC 0102 IR-3 (2026-12-16): every Dispatch surface (`/v1/admin/*`,
   `/v1/ops/*`, `/v1/providers/*`, Dispatch's own gate) answers to tenant zero
-  (platform rank AND membership of `ENCLII_TENANT_ZERO_TEAM`), staged:
-  report-only until `ENCLII_TENANT_ZERO_ENFORCE=true`. Dry run:
+  (platform rank AND membership of `ENCLII_TENANT_ZERO_TEAM`). Enforced in
+  production (`ENCLII_TENANT_ZERO_ENFORCE=true` on the API and on Dispatch);
+  report-only wherever that switch is off. Dry run:
   `enclii admin tenant-zero dry-run`;
   `docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md`.
 - RFC 0102 estate pages: the hetzner provider (#1093) and the Cloudflare
