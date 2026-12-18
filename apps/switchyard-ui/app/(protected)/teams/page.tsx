@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { apiGet, apiPost } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { InvitationAccountNote } from '@/components/teams/invitation-account-note';
 import {
   Dialog,
   DialogContent,
@@ -38,6 +40,7 @@ interface Invitation {
 }
 
 export default function TeamsPage() {
+  const { user, authMode, loginWithOIDC } = useAuth();
   const [teams, setTeams] = useState<Team[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -203,6 +206,15 @@ export default function TeamsPage() {
               ))}
             </div>
           </div>
+        )}
+
+        {invitations.length === 0 && user?.email && (
+          <InvitationAccountNote
+            email={user.email}
+            onSwitchAccount={
+              authMode === 'oidc' ? () => loginWithOIDC({ prompt: 'select_account' }) : undefined
+            }
+          />
         )}
 
         {/* Create Team Modal */}
