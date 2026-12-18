@@ -40,8 +40,23 @@ func TypeScript() string {
 	b.WriteString("export type AsciiRun = readonly [text: string, colour: AsciiColour | \"\", lit?: true];\n\n")
 	b.WriteString("export interface AsciiSprite {\n  readonly width: number;\n  readonly rows: ReadonlyArray<ReadonlyArray<AsciiRun>>;\n}\n")
 
+	type named struct {
+		name   string
+		sprite Sprite
+	}
+	var drawings []named
 	for _, name := range Names() {
-		sprite := MustLoad(name)
+		drawings = append(drawings, named{name, MustLoad(name)})
+	}
+	// The signal showing each aspect, composed here so that no other surface
+	// has to know where a lamp goes.
+	drawings = append(drawings,
+		named{"signalGreen", LitSignal('G')},
+		named{"signalAmber", LitSignal('A')},
+		named{"signalRed", LitSignal('R')},
+	)
+	for _, drawing := range drawings {
+		name, sprite := drawing.name, drawing.sprite
 		fmt.Fprintf(&b, "\nexport const %s: AsciiSprite = {\n  width: %d,\n  rows: [\n", name, sprite.Width())
 		for _, runs := range Of(sprite).Runs() {
 			// The unpainted spaces that end a row are left out.

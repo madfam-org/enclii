@@ -85,10 +85,13 @@ is derived from the code, not from a plan. Surfaces that have adopted it:
 - the pages the CLI serves at the end of `enclii login`
   (`packages/cli/internal/loginpage`);
 - the wordmark `enclii version` prints on a terminal;
-- the wordmark on the dashboard's login page (`apps/switchyard-ui`).
+- the dashboard (`apps/switchyard-ui`), as a whole: type, shapes, frames,
+  status marks, and the loading, error, empty and not-found states.
 
-The rest of the dashboard, Dispatch, the landing page and the docs site still
-use their own component styles, which this document does not describe.
+Dispatch, the landing page and the docs site still use their own component
+styles, which this document does not describe. In the dashboard, two things
+are untouched: the circular usage gauges and the last-resort `global-error`
+page.
 
 ## Overview
 
@@ -165,8 +168,9 @@ dashboard's stylesheet repeat them, and tests fail when they drift.
 ## Typography
 
 **One family:** the reader's own monospace (`ui-monospace`, then SF Mono,
-Menlo, Consolas, Cascadia Mono, Liberation Mono, DejaVu Sans Mono). No web
-font is loaded. In the dashboard the art uses the application's mono font.
+Menlo, Consolas, Cascadia Mono, Liberation Mono, DejaVu Sans Mono). The pages
+the CLI serves load no web font. The dashboard is set in Geist Mono
+throughout, text and art alike; it loads no other family.
 
 ### Hierarchy
 
@@ -215,7 +219,9 @@ the dashboard (`apps/switchyard-ui/lib/ascii-art/art.generated.ts`, drawn by
 ### Wordmark
 
 `enclii` in block letters eight rows tall, in bands of green, cyan, blue and
-violet. No stroke is split between two hues.
+violet. No stroke is split between two hues. In a bar, such as the
+dashboard's header, the same drawing is scaled down as a whole; a thinner
+four-row lettering was tried there and could not be read.
 
 ### Signal
 
@@ -240,6 +246,39 @@ spoken form for a screen reader.
 
 A command the reader should run: a `$` prompt, the command in bold, on the
 wash with a 1px rule. The text wraps instead of scrolling.
+
+### Frame
+
+A card, dialog, menu or list box stands in a frame of `+`, `-` and `|`. The
+frame is a border image (`--ascii-frame` in the dashboard's stylesheet), so it
+takes the room of a border, 14px above and below and 8px at the sides, and is
+never clipped by its own box. Controls inside a frame keep a plain 1px border.
+
+### Token and bracket
+
+A badge is a bracketed token, `[ production ]`. The current item in a
+navigation bar stands in brackets too, and every item keeps room for them so
+nothing moves when the page changes. A status badge leads with a lamp, `(@)`
+lit or `( )` dark.
+
+### Spinner and bar
+
+A spinner is the characters `| / - \` shown one at a time; with reduced
+motion it rests on the first. Progress is a bar of cells,
+`[########............]`, on an element that keeps the progressbar role and
+its values.
+
+### Small scenes
+
+The dashboard states are scenes on a track that runs the width of their box:
+a train held at a red signal for an error, a train waiting at amber while a
+page loads, and a buffer stop where a list is empty or an address leads
+nowhere.
+
+### Rule
+
+A rule between rows or sections is a dashed hairline, the way a row of
+hyphens is.
 
 ### Terminal
 
@@ -273,7 +312,8 @@ the output is not a terminal.
 - **Don't** paint scenery green, amber or red, or draw anything but a lamp
   with `@`.
 - **Don't** light more than one thing in a picture.
-- **Don't** round corners or add shadows.
+- **Don't** round corners or add shadows. The dashboard enforces both
+  globally: one rule squares every corner and the shadow tokens are empty.
 - **Don't** let a painted run end in spaces; a filled cell must be exactly as
   wide as what is drawn in it.
 - **Don't** print art into output that is not a terminal.

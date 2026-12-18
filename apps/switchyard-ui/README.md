@@ -163,6 +163,27 @@ pnpm dlx shadcn-ui@latest add button
 pnpm dlx shadcn-ui@latest add dialog
 ```
 
+## Visual Language
+
+The dashboard is drawn in Enclii's ASCII language, which
+[`DESIGN.md`](../../DESIGN.md) at the repository root records. In short:
+
+- **One monospace family, square corners, no shadows.** Set once in
+  `tailwind.config.js` and at the end of `app/globals.css`, not per component.
+- **Frames.** `Card`, dialogs, menus and list boxes stand in a frame of `+`,
+  `-` and `|` (the `.ascii-frame` rule; a border image).
+- **Art.** `components/ascii-art` draws from `lib/ascii-art/art.generated.ts`:
+  `AsciiArt` for one drawing, `AsciiScene` for a signal, train or buffer stop
+  on a track, `AsciiBar` for a bar of cells, `Brand` for the wordmark.
+- **States.** Use `AsciiScene` for error (`show="red"`), loading
+  (`show="amber" train="waiting"`) and empty or not-found (`show="end"`), and
+  always say the outcome in text beside it.
+
+The drawings and the palette live in `packages/cli/internal/asciiart`. After
+changing one, run `go generate ./internal/asciiart` in `packages/cli` to
+rewrite `art.generated.ts`; a Go test fails while the two differ. Bright green,
+amber and red, and the `@` glyph, are for status only.
+
 ## API Integration
 
 The UI uses TanStack Query for API calls:

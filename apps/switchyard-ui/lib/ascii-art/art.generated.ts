@@ -26,6 +26,16 @@ export interface AsciiSprite {
   readonly rows: ReadonlyArray<ReadonlyArray<AsciiRun>>;
 }
 
+export const buffer: AsciiSprite = {
+  width: 9,
+  rows: [
+    [[" ", ""], ["_______", "steel"]],
+    [["[___", "steel"], ["X", ""], ["___]", "steel"]],
+    [["  ", ""], ["|| ||", "steel"]],
+    [[" ", ""], ["/||_||\\", "steel"]],
+  ],
+};
+
 export const day: AsciiSprite = {
   width: 30,
   rows: [
@@ -106,5 +116,50 @@ export const wordmark: AsciiSprite = {
     [["######", "lamp-green"], ["  ", ""], ["##  ##", "blue"], ["  ", ""], ["##", "violet"], ["      ", ""], ["##", "lamp-green"], ["  ", ""], ["##", "cyan"], ["  ", ""], ["##", "blue"]],
     [["##", "cyan"], ["      ", ""], ["##", "blue"], ["  ", ""], ["##  ##", "violet"], ["      ", ""], ["##  ##", "cyan"], ["  ", ""], ["##", "blue"]],
     [[" ", ""], ["####", "cyan"], ["   ", ""], ["##", "blue"], ["  ", ""], ["##", "violet"], ["   ", ""], ["####", "lamp-green"], ["   ", ""], ["### ##", "cyan"], ["  ", ""], ["##", "blue"]],
+  ],
+};
+
+export const signalGreen: AsciiSprite = {
+  width: 9,
+  rows: [
+    [[".-------.", "steel"]],
+    [["|", "steel"], [" ", ""], ["(   )", "dim"], [" ", ""], ["|", "steel"]],
+    [["|", "steel"], [" ", ""], ["(   )", "dim"], [" ", ""], ["|", "steel"]],
+    [["|", "steel"], [" ", ""], ["(@@@)", "lamp-green", true], [" ", ""], ["|", "steel"]],
+    [["'---+---'", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["   ", ""], ["_|_", "steel"]],
+  ],
+};
+
+export const signalAmber: AsciiSprite = {
+  width: 9,
+  rows: [
+    [[".-------.", "steel"]],
+    [["|", "steel"], [" ", ""], ["(   )", "dim"], [" ", ""], ["|", "steel"]],
+    [["|", "steel"], [" ", ""], ["(@@@)", "lamp-amber", true], [" ", ""], ["|", "steel"]],
+    [["|", "steel"], [" ", ""], ["(   )", "dim"], [" ", ""], ["|", "steel"]],
+    [["'---+---'", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["   ", ""], ["_|_", "steel"]],
+  ],
+};
+
+export const signalRed: AsciiSprite = {
+  width: 9,
+  rows: [
+    [[".-------.", "steel"]],
+    [["|", "steel"], [" ", ""], ["(@@@)", "lamp-red", true], [" ", ""], ["|", "steel"]],
+    [["|", "steel"], [" ", ""], ["(   )", "dim"], [" ", ""], ["|", "steel"]],
+    [["|", "steel"], [" ", ""], ["(   )", "dim"], [" ", ""], ["|", "steel"]],
+    [["'---+---'", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["    ", ""], ["|", "steel"]],
+    [["   ", ""], ["_|_", "steel"]],
   ],
 };

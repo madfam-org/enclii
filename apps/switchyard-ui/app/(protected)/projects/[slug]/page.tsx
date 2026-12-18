@@ -16,11 +16,12 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from "@enclii/ui-components/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { toast } from 'sonner';
-import { ChevronRight, Rocket, Webhook, ArrowRightLeft, Play, Github, Loader2, Plus } from 'lucide-react';
+import { ChevronRight, Webhook, ArrowRightLeft, Play, Github, Loader2, Plus } from 'lucide-react';
 import { HealthBadge } from '@/components/dashboard/health-badge';
 import { SentryErrorBadge } from '@/components/dashboard/sentry-error-badge';
 import { formatRelativeTime } from '@/lib/formatting';
 import { githubRepoHref, stripGithubRemoteUrl } from '@/lib/github-repo';
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 interface Project {
   id: string;
@@ -340,7 +341,7 @@ export default function ProjectDetailPage() {
         <div className="space-y-6">
           {services.length === 0 ? (
             <div className="border-border rounded-lg border border-dashed py-16 text-center">
-              <Rocket className="text-muted-foreground mx-auto mb-3 h-10 w-10" />
+              <AsciiScene show="end" className="mb-6" />
               <h3 className="text-lg font-medium text-foreground">No services found</h3>
               <p className="text-muted-foreground mt-1 mb-4">Add your first service to get started.</p>
               <Button onClick={() => setShowCreateServiceForm(true)}>

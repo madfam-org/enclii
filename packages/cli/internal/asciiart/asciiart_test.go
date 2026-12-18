@@ -12,7 +12,7 @@ import (
 )
 
 func TestEveryDrawingLoads(t *testing.T) {
-	assert.Equal(t, []string{"day", "headlight", "lamp", "night", "signal", "track", "train", "wordmark"}, Names())
+	assert.Equal(t, []string{"buffer", "day", "headlight", "lamp", "night", "signal", "track", "train", "wordmark"}, Names())
 	for _, name := range Names() {
 		s, err := Load(name)
 		require.NoError(t, err, name)
@@ -102,6 +102,34 @@ func TestTrain_FillRuleReplacesEveryMark(t *testing.T) {
 		}
 	}
 	assert.Positive(t, body)
+}
+
+func TestLitSignal(t *testing.T) {
+	for key, row := range map[byte]int{'R': 1, 'A': 2, 'G': 3} {
+		s := LitSignal(key)
+		for y := 1; y <= 3; y++ {
+			if y == row {
+				assert.Equal(t, "| (@@@) |", s.Glyphs[y], "%c row %d", key, y)
+				assert.Equal(t, "s "+strings.Repeat(string([]byte{key}), 5)+" s", s.Paint[y])
+			} else {
+				assert.Equal(t, "| (   ) |", s.Glyphs[y], "%c row %d", key, y)
+			}
+		}
+	}
+	// Unlit, it is the signal drawing itself (a canvas pads its rows).
+	dark := LitSignal(0)
+	for y, row := range MustLoad("signal").Glyphs {
+		assert.Equal(t, row, strings.TrimRight(dark.Glyphs[y], " "), "row %d", y)
+	}
+	for _, row := range dark.Paint {
+		assert.False(t, strings.ContainsAny(row, "GAR"))
+	}
+}
+
+func TestCanvas_SpriteRoundTrips(t *testing.T) {
+	train := MustLoad("train")
+	again := Of(Of(train).Sprite())
+	assert.Equal(t, Of(train).HTML(), again.HTML())
 }
 
 func TestRepaint(t *testing.T) {
@@ -282,9 +310,10 @@ func TestTypeScript(t *testing.T) {
 	assert.Contains(t, ts, `  "steel": { dark: "#8a9ca6", light: "#51635b" },`)
 	assert.Equal(t, 1, strings.Count(ts, `"lamp-green":`), "a lit key adds no second palette entry")
 	assert.Contains(t, ts, `export type AsciiColour = "steel" | "dim" | "cyan" | "blue" | "violet" | "moss" | "gold" | "lamp-green" | "lamp-amber" | "lamp-red";`)
-	for _, name := range Names() {
+	for _, name := range append(Names(), "signalGreen", "signalAmber", "signalRed") {
 		assert.Contains(t, ts, "export const "+name+": AsciiSprite = {", name)
 	}
+	assert.Contains(t, ts, `["(@@@)", "lamp-red", true]`, "a lit lamp is exported as a lit run")
 	assert.Contains(t, ts, `    [["`+strings.Repeat(" ", 24)+`", ""], ["##", "lamp-green"]],`, "the first row of the wordmark")
 	assert.Contains(t, ts, `["\\", "steel"]`, "a backslash is escaped")
 	assert.Equal(t, ts, TypeScript(), "the output is deterministic")

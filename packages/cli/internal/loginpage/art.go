@@ -16,8 +16,6 @@ const (
 	sceneHeight = 10
 	trainX      = 0
 	signalX     = 41
-	// The lit lamp sits two columns inside the signal housing.
-	lampInset = 2
 )
 
 // aspect is what the signal shows.
@@ -30,26 +28,14 @@ const (
 	aspectRed                 // stop
 )
 
-// lamps says, for each aspect, which row of the signal lights up and in which
-// colour: red on top, amber in the middle, green at the bottom. The lit lamp
-// differs by position and glyph as well as by colour, so the aspect does not
-// depend on telling hues apart.
-var lamps = map[aspect]struct {
-	row int
-	key byte
-}{
-	aspectRed:   {row: 1, key: 'R'},
-	aspectAmber: {row: 2, key: 'A'},
-	aspectGreen: {row: 3, key: 'G'},
-}
+// lampKeys is the paint key of the lit lamp for each aspect. The dark aspect
+// has none.
+var lampKeys = map[aspect]byte{aspectRed: 'R', aspectAmber: 'A', aspectGreen: 'G'}
 
 // drawSignal draws the signal showing an aspect, with its top left corner at
 // column x, row y.
 func drawSignal(c asciiart.Canvas, a aspect, x, y int) {
-	c.Draw(asciiart.MustLoad("signal"), x, y)
-	if lamp, lit := lamps[a]; lit {
-		c.Draw(asciiart.MustLoad("lamp").Repaint(asciiart.LampPlaceholder, lamp.key), x+lampInset, y+lamp.row)
-	}
+	c.Draw(asciiart.LitSignal(lampKeys[a]), x, y)
 }
 
 // scene is the illustration for one page: a sky and a signal that stand

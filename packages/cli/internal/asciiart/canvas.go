@@ -49,6 +49,23 @@ func (c Canvas) Draw(s Sprite, x, y int) {
 	}
 }
 
+// Sprite returns what is drawn on the canvas as one sprite, so a composed
+// picture can be drawn again or exported.
+func (c Canvas) Sprite() Sprite {
+	s := Sprite{Glyphs: c.Rows(), Paint: make([]string, len(c))}
+	for y, row := range c {
+		line := make([]byte, len(row))
+		for x, cell := range row {
+			line[x] = ' '
+			if _, known := colourOf[cell.paint]; known && cell.glyph != ' ' {
+				line[x] = cell.paint
+			}
+		}
+		s.Paint[y] = string(line)
+	}
+	return s
+}
+
 // Rows returns the canvas as text, one string per row, without colour.
 func (c Canvas) Rows() []string {
 	rows := make([]string, len(c))
