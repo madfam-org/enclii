@@ -101,6 +101,14 @@ spec:
         # step with components/environment/production.env.
         - name: ENCLII_TENANT_ZERO_TEAM
           value: "madfam-infra"
+        # RFC 0102 IR-3, STAGE 3 (enforced): /v1/admin/*, /v1/ops/* and
+        # /v1/providers/* refuse a caller that is not tenant zero. Stage 2's
+        # dry run (2026-12-17) reported 0 principals and 0 API tokens losing
+        # reach. Rollback: set this to "false" here, in production.env and in
+        # apps/admin-console/k8s/deployment.yaml, and record why.
+        # Procedure: docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md
+        - name: ENCLII_TENANT_ZERO_ENFORCE
+          value: "true"
         # Forwarded client-IP headers are believed only from peers in these
         # ranges (#783): the cluster pod network, where cloudflared runs
         # (k3s cluster_cidr, infra/terraform/main.tf). Set 2026-10-18 by the

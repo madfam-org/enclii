@@ -46,8 +46,8 @@ provider credential of its own and calls no provider directly.
   estate surfaces enforce it always: the Hetzner provider and the Cloudflare
   tunnel, R2 bucket and Access reads. Every other Switchyard surface Dispatch
   uses (`/v1/admin/*`, `/v1/ops/*`, `/v1/providers/*`) and Dispatch's own gate
-  enforce it once `ENCLII_TENANT_ZERO_ENFORCE` is on, and until then report
-  whom they would refuse. Dispatch asks Switchyard; it never decides tenant
+  enforce it while `ENCLII_TENANT_ZERO_ENFORCE` is on (it is on enclii.dev),
+  and with it off only report whom they would refuse. Dispatch asks Switchyard; it never decides tenant
   zero from token claims. A refusal lands on `/access-denied?reason=<code>`,
   which names the missing half and the next step
   ([runbook](../../docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md)).

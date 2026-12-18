@@ -143,8 +143,8 @@ but they are not under `/v1/admin/*`, they carry no tenant-owned identifier, and
 moving them belongs with a review of the operator contract rather than with
 this one. RFC 0102 IR-3 (2026-12-16) settled them: they, and the platform
 routes above, answer to tenant zero, staged behind `ENCLII_TENANT_ZERO_ENFORCE`
-([runbook](TENANT_ZERO_DISPATCH_ROLLOUT.md)). Until that switch is on, most of
-them still admit the `admin` role.
+([runbook](TENANT_ZERO_DISPATCH_ROLLOUT.md)). That switch is on in
+production; with it off, most of them still admit the `admin` role.
 
 ---
 

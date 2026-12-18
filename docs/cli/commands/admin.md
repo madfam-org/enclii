@@ -12,7 +12,7 @@ enclii admin <subcommand> [flags]
 
 The `admin` subtree exposes operator-only commands that mirror the **admin-console** web portal at `admin.enclii.dev`. **These subcommands require the `platform_admin` rank (ADR-003), not the `admin` role.** The rank is held by principals an operator has named in the API's `ENCLII_PLATFORM_ADMIN_EMAILS` allow-list; it cannot be granted by a role claim or an API-token scope. A tenant administrator is scoped to its own tenant and is refused here with `403 Forbidden`.
 
-**Tenant zero (RFC 0102 IR-3).** These routes, `/v1/ops/*` and `/v1/providers/*` also answer to tenant zero: the platform rank **and** membership of the team the API names in `ENCLII_TENANT_ZERO_TEAM`. The guard is report-only until the owner sets `ENCLII_TENANT_ZERO_ENFORCE=true`. A refusal from it is explained as `answers to tenant zero only`, with the missing half as its reason. See [Tenant zero](#tenant-zero).
+**Tenant zero (RFC 0102 IR-3).** These routes, `/v1/ops/*` and `/v1/providers/*` also answer to tenant zero: the platform rank **and** membership of the team the API names in `ENCLII_TENANT_ZERO_TEAM`. The guard enforces where `ENCLII_TENANT_ZERO_ENFORCE=true` (production) and is report-only elsewhere. A refusal from it is explained as `answers to tenant zero only`, with the missing half as its reason. See [Tenant zero](#tenant-zero).
 
 Subcommands are read-only by default; mutations require `--force` so they cannot be executed by accident in CI scripts that pass through every flag. Read subcommands accept `--json` for stable machine-readable output.
 
