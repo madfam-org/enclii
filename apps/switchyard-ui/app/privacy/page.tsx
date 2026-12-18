@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Brand } from "@/components/ascii-art/brand";
 
 /**
  * Privacy Policy — public legal page.
@@ -20,7 +21,7 @@ export default function PrivacyPage() {
     <div className="bg-background flex min-h-screen flex-col">
       <header className="border-border w-full border-b">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <h1 className="text-enclii-blue text-2xl font-bold">Enclii</h1>
+          <Brand size="sm" as="div" className="justify-start" />
           <a href="/signup" className="text-muted-foreground hover:text-foreground text-sm">
             Back to signup
           </a>

@@ -97,7 +97,7 @@ func TestSignal_OneLampLitPerAspect(t *testing.T) {
 // lit, drawn with '@', or painted in the lamp's green, amber or red. The
 // wordmark keeps the brand green.
 func TestOnlyTheSignalUsesTheLampGlyphAndColours(t *testing.T) {
-	for _, name := range []string{"train", "headlight", "night", "day", "track", "signal"} {
+	for _, name := range []string{"train", "headlight", "night", "day", "track", "signal", "buffer"} {
 		s := asciiart.MustLoad(name)
 		for y, row := range s.Glyphs {
 			assert.NotContains(t, row, "@", "%s row %d", name, y)

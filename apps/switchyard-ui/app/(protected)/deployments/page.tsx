@@ -15,6 +15,7 @@ import { AuthorAvatar, CommitLink } from "@/components/git";
 import { GitBranch } from "lucide-react";
 import { apiGet } from "@/lib/api";
 import type { Deployment, DeploymentsListResponse } from "@/components/deployments/types";
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 interface LifecycleEvent {
   id: string;
@@ -364,9 +365,7 @@ export default function DeploymentsPage() {
         <CardContent>
           {deployments.length === 0 ? (
             <div className="text-center py-12">
-              <div className="mx-auto w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
-                <Activity className="w-6 h-6 text-muted-foreground" />
-              </div>
+              <AsciiScene show="end" className="mb-6" />
               <p className="text-lg font-medium text-foreground">No deployments found</p>
               <p className="text-sm text-muted-foreground mt-2 max-w-md mx-auto">
                 Once you deploy a service, your deployment history will appear here.

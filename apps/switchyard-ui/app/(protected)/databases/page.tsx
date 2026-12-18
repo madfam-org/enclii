@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { CreateDatabaseModal } from "@/components/databases/CreateDatabaseModal";
 import { DatabaseCard } from "@/components/databases/DatabaseCard";
 import { Database, Plus, RefreshCw } from "lucide-react";
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 // Database addon types matching the API
 export type DatabaseAddonType = 'postgres' | 'redis' | 'mysql';
@@ -232,9 +233,7 @@ export default function DatabasesPage() {
         <Card>
           <CardContent className="py-16">
             <div className="text-center">
-              <div className="mx-auto w-16 h-16 mb-4 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20">
-                <Database className="w-8 h-8 text-primary" />
-              </div>
+              <AsciiScene show="end" className="mb-6" />
               <h3 className="text-lg font-medium mb-2 text-foreground">No databases yet</h3>
               <p className="text-muted-foreground mb-6 max-w-md mx-auto">
                 Create a managed PostgreSQL or Redis database and bind it to your services

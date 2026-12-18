@@ -60,6 +60,25 @@ func (s Sprite) Repaint(from, to byte) Sprite {
 	return out
 }
 
+// LampInset is how many columns inside the signal housing a lit lamp sits.
+const LampInset = 2
+
+// lampRows says which row of the signal each lit key lights: red on top,
+// amber in the middle, green at the bottom.
+var lampRows = map[byte]int{'R': 1, 'A': 2, 'G': 3}
+
+// LitSignal returns the signal with one lamp lit. key is 'R', 'A' or 'G'; any
+// other key returns the signal with no lamp lit. The lit lamp differs from an
+// unlit one by position and glyph as well as by colour, so the aspect does
+// not depend on telling hues apart.
+func LitSignal(key byte) Sprite {
+	c := Of(MustLoad("signal"))
+	if row, lit := lampRows[key]; lit {
+		c.Draw(MustLoad("lamp").Repaint(LampPlaceholder, key), LampInset, row)
+	}
+	return c.Sprite()
+}
+
 // Tile returns a sprite of the given width in which every row is its own
 // pattern repeated. Rows may have different periods, as the rail, the
 // sleepers and the grass of a track do.

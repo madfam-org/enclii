@@ -4,9 +4,8 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { SignIn } from "@janua/ui";
-import { AsciiArt } from "@/components/ascii-art/ascii-art";
+import { Brand } from "@/components/ascii-art/brand";
 import { Spinner } from "@/components/ui/spinner";
-import { wordmark } from "@/lib/ascii-art/art.generated";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -55,10 +54,7 @@ export default function LoginPage() {
       <div className="max-w-md w-full space-y-8">
         {/* Header */}
         <div className="text-center">
-          <h1 className="mb-3 flex justify-center">
-            <AsciiArt sprite={wordmark} className="text-[0.625rem] sm:text-xs" />
-            <span className="sr-only">Enclii</span>
-          </h1>
+          <Brand className="mb-3" />
           <p className="text-muted-foreground text-sm mb-6">Switchyard Platform</p>
         </div>
 

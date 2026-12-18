@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AsciiArt } from "@/components/ascii-art/ascii-art";
+import { mark } from "@/lib/ascii-art/art.generated";
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
@@ -43,13 +45,16 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
     <Link
       href={item.href}
       data-tour={item.tourId}
-      className={`px-2 lg:px-3 py-2 text-sm font-medium transition-colors duration-150 whitespace-nowrap ${
-        isActive
-          ? 'text-enclii-blue border-b-2 border-enclii-blue'
-          : 'text-muted-foreground hover:text-enclii-blue hover:border-b-2 hover:border-border'
+      aria-current={isActive ? 'page' : undefined}
+      className={`group px-1 lg:px-2 py-2 text-sm font-medium transition-colors duration-150 whitespace-nowrap ${
+        isActive ? 'text-enclii-blue font-bold' : 'text-muted-foreground hover:text-enclii-blue'
       }`}
     >
+      {/* The current page stands in brackets. Every link keeps room for them,
+          so nothing moves when the page changes. */}
+      <span aria-hidden="true" className={isActive ? 'ascii-dim' : 'ascii-dim opacity-0 group-hover:opacity-100'}>[</span>
       {item.name}
+      <span aria-hidden="true" className={isActive ? 'ascii-dim' : 'ascii-dim opacity-0 group-hover:opacity-100'}>]</span>
     </Link>
   );
 }
@@ -159,7 +164,8 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
             <div className="flex items-center min-w-0 flex-1">
               <div className="flex-shrink-0 flex items-center gap-2">
                 <Link href="/" className="flex items-center">
-                  <span className="text-2xl font-bold text-enclii-blue">🚂 Enclii</span>
+                  <AsciiArt sprite={mark} className="text-[0.5625rem]" />
+                  <span className="sr-only">Enclii</span>
                   <span className="ml-2 text-sm text-muted-foreground font-medium hidden sm:inline">Switchyard</span>
                 </Link>
                 {/* Scope Switcher - Vercel-style team/personal context */}
