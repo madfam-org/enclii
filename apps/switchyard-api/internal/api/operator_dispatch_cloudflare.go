@@ -24,6 +24,8 @@ func (h *Handler) cloudflareDryRunDispatch(ctx context.Context, action, operatio
 		return h.handleProviderCloudflareZoneAddApplyDryRun(ctx, operation, req), true
 	case "zone-settings-apply":
 		return h.handleProviderCloudflareZoneSettingsApplyDryRun(ctx, operation, req), true
+	case "web-analytics-apply":
+		return h.handleProviderCloudflareWebAnalyticsApplyDryRun(ctx, operation, req), true
 	case "redirect-apply":
 		return h.handleProviderCloudflareRedirectApplyDryRun(ctx, operation, req), true
 	case cloudflareRouteDeleteAction:
@@ -44,6 +46,9 @@ func (h *Handler) cloudflareApplyDispatch(ctx context.Context, action, operation
 		return resp, statusCode, true
 	case "zone-settings-apply":
 		resp, statusCode := h.handleProviderCloudflareZoneSettingsApply(ctx, operation, req)
+		return resp, statusCode, true
+	case "web-analytics-apply":
+		resp, statusCode := h.handleProviderCloudflareWebAnalyticsApply(ctx, operation, req)
 		return resp, statusCode, true
 	case "redirect-apply":
 		resp, statusCode := h.handleProviderCloudflareRedirectApply(ctx, operation, req)

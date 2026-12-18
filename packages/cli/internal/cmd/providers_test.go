@@ -36,7 +36,7 @@ func TestProviderCloudflare_Subcommands(t *testing.T) {
 	cloudflare := findSubcommand(NewProvidersCommand(cfg), "cloudflare")
 	require.NotNil(t, cloudflare)
 
-	for _, want := range []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnels-apply", "route-delete", "access", "r2", "hostnames"} {
+	for _, want := range []string{"zones", "zone-add-apply", "zone-settings-apply", "web-analytics-apply", "dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnels-apply", "route-delete", "access", "r2", "hostnames"} {
 		assert.NotNil(t, findSubcommand(cloudflare, want), "expected providers cloudflare %s", want)
 	}
 }
@@ -102,7 +102,7 @@ func TestProviderPath_CloudflareZoneActions(t *testing.T) {
 // drift rather than letting the CLI silently offer or omit a verb.
 func TestProviderCloudflare_MatchesServerCapabilityActions(t *testing.T) {
 	serverActions := []string{
-		"zones", "zone-add-apply", "zone-settings-apply",
+		"zones", "zone-add-apply", "zone-settings-apply", "web-analytics-apply",
 		"dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnel", "tunnels-apply", "route-delete",
 		"access", "r2", "r2-bucket", "hostnames", "credentials",
 	}

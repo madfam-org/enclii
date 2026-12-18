@@ -44,7 +44,7 @@ returns `adapter_unconfigured`.
 |---------|---------|
 | `enclii providers capabilities` | List server-supported provider capabilities |
 | `enclii providers github runs|rerun|cancel|secrets|packages|protection` | GitHub Actions, repo secrets, GHCR, branch protection |
-| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnel|tunnels-apply|route-delete|access|r2|r2-bucket|hostnames` | Credential readiness, zones, DNS, edge redirects, tunnels, Access, R2, custom hostnames. `tunnel`, `r2-bucket` and `access` are tenant zero only |
+| `enclii providers cloudflare credentials|zones|zone-add-apply|zone-settings-apply|web-analytics-apply|dns|dns-apply|redirects|redirect-apply|tunnels|tunnel|tunnels-apply|route-delete|access|r2|r2-bucket|hostnames` | Credential readiness, zones, Web Analytics injection, DNS, edge redirects, tunnels, Access, R2, custom hostnames. `tunnel`, `r2-bucket` and `access` are tenant zero only |
 | `enclii providers porkbun credentials|ping|domains|dns|dns-apply|renewals|nameservers|nameservers-apply|auto-renew-apply` | Domain inventory, DNS create fallback, renewal state, auto-renew, registrar delegation — per registrar account |
 | `enclii providers hetzner nodes|lb|vswitch|storage|storage-snapshot-apply|storage-protection-apply|storage-snapshot-plan-apply|storage-writer-apply|firewall` | Tenant zero only. Storage Boxes (read, manual snapshot, delete protection, automatic snapshot plan, a subaccount and writer per backup stream); Robot/Cloud nodes, DR LB, vSwitch and firewall are contract-only |
 | `enclii providers resend credentials|domains|domain|domain-add-apply|domain-dns-apply|domain-verify-apply|emails|send-test-apply` | Resend transactional email: API key and sender readiness, domain inventory and DNS records, register a domain, apply its DNS records via Cloudflare, trigger verification, recent sends, test send |
@@ -58,6 +58,7 @@ enclii providers github packages madfam-org/enclii --json
 enclii providers cloudflare zones --json
 enclii providers cloudflare zone-add-apply kalya.app --apply --reason "create Cloudflare zone for newly acquired apex"
 enclii providers cloudflare zone-settings-apply kalya.app --apply --reason "apply Enclii HTTPS posture to kalya.app"
+enclii providers cloudflare web-analytics-apply example.com --injection off
 enclii providers cloudflare dns cotiza.studio
 enclii providers cloudflare dns-apply app.example.com --project example --service web --apply --reason "point app host at Enclii tunnel"
 enclii providers cloudflare tunnels --json
@@ -307,6 +308,32 @@ curl -sSI http://example.com/ | head -1   # expect: HTTP/1.1 301 Moved Permanent
 `zone_absent` in the dry-run means the zone was never created — run
 `zone-add-apply` first. A setting reported `not-editable` is a zone-plan
 limitation, not a failure.
+
+## Cloudflare Web Analytics injection
+
+Cloudflare enables Web Analytics on proxied zones by default and injects its
+beacon (`static.cloudflareinsights.com/beacon.min.js`) into the HTML a browser
+receives. A site whose Content-Security-Policy allows only its own scripts
+blocks it: every page logs a CSP error and nothing is measured.
+`web-analytics-apply` sets the one switch that decides this, the `auto_install`
+field of the account's Web Analytics site for the zone. It is not a zone
+setting, so `zone-settings-apply` cannot reach it.
+
+```bash
+enclii providers cloudflare web-analytics-apply example.com --injection off
+enclii providers cloudflare web-analytics-apply example.com --injection off --apply --reason "CSP blocks the injected beacon"
+curl -s -A 'Mozilla/5.0' https://example.com/ | grep -c cloudflareinsights   # expect 0 (allow a minute)
+```
+
+The injection only reaches browser-like requests, so check with a browser user
+agent. `--injection on` turns it back on. The operation writes nothing else: it
+does not create or delete Web Analytics sites, rules or the EU exclusion. A
+zone with no Web Analytics site already injects nothing (`off` is a no-op,
+`on` answers `site_absent`).
+
+The reads and writes need **Account Settings: Read** and **Account Settings:
+Edit** on switchyard-api's Cloudflare token. A dry run that answers
+`provider_read_failed` with a refused token names the permission to add.
 
 ## Cloudflare redirects
 
