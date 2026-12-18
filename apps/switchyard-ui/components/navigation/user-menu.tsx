@@ -57,7 +57,7 @@ export function AccountAvatar({ identity, className = '' }: { identity: AccountI
   return (
     <span
       aria-hidden="true"
-      className={`bg-primary/10 text-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold leading-none tracking-wide ${className}`}
+      className={`bg-primary/10 text-foreground flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold leading-none tracking-wide ${className}`}
     >
       {identity.initials || <User className="h-4 w-4" />}
     </span>
@@ -168,7 +168,7 @@ export function UserMenu({ user, onLogout, onSwitchAccount }: UserMenuProps) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={onLogout}
-          className="text-destructive focus:text-destructive cursor-pointer"
+          className="text-status-error-muted-foreground focus:bg-status-error-muted focus:text-status-error-muted-foreground cursor-pointer"
         >
           <LogOut className="mr-2 h-4 w-4" />
           Sign out

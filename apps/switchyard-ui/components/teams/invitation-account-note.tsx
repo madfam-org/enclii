@@ -17,7 +17,7 @@ export function InvitationAccountNote({ email, onSwitchAccount }: InvitationAcco
   return (
     <p className="text-muted-foreground mb-8 max-w-prose text-sm">
       No pending invitations for{' '}
-      <span className="text-foreground break-all font-medium">{email}</span>. An invitation sent to
+      <span className="text-foreground font-medium [overflow-wrap:anywhere]">{email}</span>. An invitation sent to
       another address shows only while you are signed in with that address.
       {onSwitchAccount && (
         <>
@@ -25,7 +25,7 @@ export function InvitationAccountNote({ email, onSwitchAccount }: InvitationAcco
           <button
             type="button"
             onClick={onSwitchAccount}
-            className="text-enclii-blue focus-visible:ring-enclii-blue rounded-sm font-medium underline underline-offset-4 hover:no-underline focus-visible:outline-none focus-visible:ring-2"
+            className="text-primary focus-visible:ring-ring rounded-sm font-medium underline underline-offset-4 hover:no-underline focus-visible:outline-none focus-visible:ring-2"
           >
             Switch account
           </button>

@@ -53,7 +53,7 @@ export function AccountPanel({ user, onLogout, onSwitchAccount }: AccountPanelPr
       <button
         type="button"
         onClick={onLogout}
-        className="text-destructive hover:bg-destructive/10 focus-visible:ring-destructive mt-2 w-full rounded-md px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
+        className="text-status-error-muted-foreground hover:bg-status-error-muted focus-visible:ring-status-error mt-2 w-full rounded-md px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
       >
         Sign out
       </button>
