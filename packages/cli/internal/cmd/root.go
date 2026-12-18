@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -193,6 +194,9 @@ func NewVersionCommand() *cobra.Command {
 				))
 				return
 			}
+			// On a terminal the wordmark comes first; anywhere else the
+			// output is these three lines and nothing more.
+			cmd.Print(banner(cmd.OutOrStderr(), os.Getenv))
 			cmd.Printf("enclii version %s\n", Version)
 			cmd.Printf("Commit:     %s\n", Commit)
 			cmd.Printf("Build date: %s\n", BuildDate)

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/madfam-org/enclii/packages/cli/internal/asciiart"
 )
 
 var allOutcomes = map[string]Outcome{
@@ -279,6 +281,29 @@ func TestRender_SceneToneFollowsTheLamp(t *testing.T) {
 	assert.Contains(t, render(t, Pending, Detail{}), `<div class="scene tone-a" aria-hidden="true">`)
 	assert.Contains(t, render(t, ExchangeFailed, Detail{}), `<div class="scene tone-r" aria-hidden="true">`)
 	assert.Contains(t, render(t, NotFound, Detail{}), `<div class="scene" aria-hidden="true">`)
+}
+
+// The page's stylesheet and the art package must name the same colours: the
+// terminal and the dashboard draw the same art from the package's palette.
+func TestStylesheetMatchesTheArtPalette(t *testing.T) {
+	light, dark, found := strings.Cut(pageHTML, "@media (prefers-color-scheme: dark)")
+	require.True(t, found)
+	dark = dark[:strings.Index(dark, "* { box-sizing")]
+	for _, c := range asciiart.Palette {
+		assert.Contains(t, light, "--"+c.Name+": "+c.Light.Hex()+";", "light %s", c.Name)
+		assert.Contains(t, dark, "--"+c.Name+": "+c.Dark.Hex()+";", "dark %s", c.Name)
+	}
+	assert.Contains(t, light, "--ground: "+asciiart.LightGround.Hex()+";")
+	assert.Contains(t, dark, "--ground: "+asciiart.DarkGround.Hex()+";")
+	assert.Contains(t, light, "--ink: "+asciiart.LightInk.Hex()+";")
+	assert.Contains(t, dark, "--ink: "+asciiart.DarkInk.Hex()+";")
+
+	// Every class the art can be painted with has a rule.
+	for _, c := range asciiart.Palette {
+		for _, class := range strings.Fields(asciiart.Class(c.Key)) {
+			assert.Contains(t, pageHTML, "\n."+class+" {", "no rule for .%s", class)
+		}
+	}
 }
 
 func TestRender_UnknownOutcomeFallsBackToNotFound(t *testing.T) {

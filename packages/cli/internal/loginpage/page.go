@@ -337,12 +337,7 @@ func newView(o Outcome, d Detail) view {
 }
 
 var (
-	markHTML = func() template.HTML {
-		painted := brandMark()
-		c := newCanvas(painted.width(), len(painted.glyphs))
-		c.draw(painted, 0, 0)
-		return c.html()
-	}()
+	markHTML  = brandMark()
 	trackHTML = track()
 )
 

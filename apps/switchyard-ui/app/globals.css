@@ -438,3 +438,72 @@
     content: "🌿 ";
   }
 }
+
+/* =============================================================================
+   ASCII ART (see DESIGN.md at the repository root)
+
+   The colours of Enclii's ASCII art, drawn by components/ascii-art. They are
+   the palette of packages/cli/internal/asciiart; a test compares the two, so
+   change them there and regenerate lib/ascii-art/art.generated.ts.
+   ============================================================================= */
+
+:root {
+  --ascii-steel: #51635b;
+  --ascii-dim: #7f9288;
+  --ascii-cyan: #008fa6;
+  --ascii-blue: #1668f2;
+  --ascii-violet: #7a45e6;
+  --ascii-moss: #3f8f52;
+  --ascii-gold: #ad8200;
+  --ascii-lamp-green: #009c62;
+  --ascii-lamp-amber: #d67400;
+  --ascii-lamp-red: #e5283f;
+}
+
+.dark,
+[data-theme="solarpunk"] {
+  --ascii-steel: #8a9ca6;
+  --ascii-dim: #5b6b74;
+  --ascii-cyan: #39e0e0;
+  --ascii-blue: #5cabff;
+  --ascii-violet: #b792ff;
+  --ascii-moss: #4fae6b;
+  --ascii-gold: #ffd166;
+  --ascii-lamp-green: #00ff9d;
+  --ascii-lamp-amber: #ffb347;
+  --ascii-lamp-red: #ff5c5c;
+}
+
+/* These rules are outside any layer on purpose: the colour classes are built
+   from the palette at run time, so Tailwind would not find them to keep. */
+
+/* A drawing is bold monospace on a 1.2 line; size it with a font-size class.
+   Two things keep its grid intact wherever it is placed: rows are of unequal
+   length, so they must start at the left even inside centred text; and
+   Tailwind's font-size utilities carry their own line-height and are emitted
+   after this rule, so the line-height here has to win. */
+.ascii-art {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  line-height: 1.2 !important;
+  text-align: left;
+  white-space: pre;
+}
+
+.ascii-steel { color: var(--ascii-steel); }
+.ascii-dim { color: var(--ascii-dim); }
+.ascii-cyan { color: var(--ascii-cyan); }
+.ascii-blue { color: var(--ascii-blue); }
+.ascii-violet { color: var(--ascii-violet); }
+.ascii-moss { color: var(--ascii-moss); }
+.ascii-gold { color: var(--ascii-gold); }
+.ascii-lamp-green { color: var(--ascii-lamp-green); }
+.ascii-lamp-amber { color: var(--ascii-lamp-amber); }
+.ascii-lamp-red { color: var(--ascii-lamp-red); }
+
+/* A lit cell is filled with its colour, the glyph drawn in the ground. */
+.ascii-lit {
+  background: currentColor;
+  -webkit-text-fill-color: hsl(var(--background));
+}

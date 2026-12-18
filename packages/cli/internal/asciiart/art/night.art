@@ -1,0 +1,13 @@
+The night sky: a full moon and stars. Below its first row it stays clear of
+the right-hand nine columns, where a signal may stand.
+
+glyphs
+|    .        +          .              *        .
+|         *                .-.
+|  +              .       (   )      +
+|        .                 '-'    .
+paint
+|    d        c          d              v        d
+|         v
+|  c              d                  c
+|        d                        d
