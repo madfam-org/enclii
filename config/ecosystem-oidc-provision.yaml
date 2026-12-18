@@ -282,6 +282,7 @@ platforms:
         - https://erp.creatumundo.mx/api/auth/callback/janua
         - https://erp.madfam.io/api/auth/callback
         - https://erp.madfam.io/api/auth/callback/janua
+        - https://app.obra.run/api/auth/callback/janua
       allowed_scopes:
         - openid
         - profile
