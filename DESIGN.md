@@ -263,6 +263,8 @@ the output is not a terminal.
   the resting state as the default.
 - **Do** make a drawing's size follow its container, so it never scrolls
   sideways.
+- **Do** centre a drawing as a block. Its rows always start at the left and
+  sit on a 1.2 line, whatever the text around it does.
 
 ### Don't:
 
