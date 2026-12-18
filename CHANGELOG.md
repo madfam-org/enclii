@@ -6,6 +6,13 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 
 ## [Unreleased]
 
+> Boundary checkpoint (2026-12-18, docs change, pending maintainer review): the
+> four entries added today (the ASCII visual language, the CLI login pages and
+> version banner, the dashboard restyle) describe user-facing behaviour in
+> public-safe terms. They name no deployment, host or operational detail, so
+> nothing was withheld to a private sink. Policy:
+> [docs/PUBLIC_REPO_BOUNDARY.md](docs/PUBLIC_REPO_BOUNDARY.md).
+
 ### Added
 - ASCII visual language, recorded in `DESIGN.md`: coloured 7-bit ASCII art from one set of art files (`packages/cli/internal/asciiart`), rendered as HTML, as ANSI for a terminal, and through a generated module for the dashboard
 - CLI: the browser pages at the end of `enclii login` are redrawn, one per outcome, and report the real result of the login (the token exchange and the save included)
