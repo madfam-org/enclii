@@ -22,6 +22,7 @@ type fakeWebAnalytics struct {
 	sites    []cloudflare.WebAnalyticsSite
 	refuse   bool // answer the site list with 403 / code 10000
 	keepOn   bool // accept the PUT but leave auto_install on
+	emptyPut bool // accept the PUT and answer with an empty result
 	writes   []string
 	lastBody map[string]any
 }
@@ -51,10 +52,14 @@ func (f *fakeWebAnalytics) serve(w http.ResponseWriter, r *http.Request) {
 		f.lastBody = map[string]any{}
 		_ = json.Unmarshal(body, &f.lastBody)
 		tag := strings.TrimPrefix(r.URL.Path, "/accounts/a/rum/site_info/")
+		if f.emptyPut {
+			write(http.StatusOK, map[string]any{"success": true, "errors": []any{}, "messages": []any{}, "result": map[string]any{}})
+			return
+		}
 		for i := range f.sites {
 			if f.sites[i].SiteTag == tag {
 				if v, ok := f.lastBody["auto_install"].(bool); ok && !f.keepOn {
-					f.sites[i].AutoInstall = v
+					f.sites[i].AutoInstall = &v
 				}
 				write(http.StatusOK, cloudflare.APIResponse[cloudflare.WebAnalyticsSite]{Success: true, Result: f.sites[i]})
 				return
@@ -85,8 +90,8 @@ const webAnalyticsOp = "providers.cloudflare.web-analytics-apply"
 
 func injectingSite() []cloudflare.WebAnalyticsSite {
 	return []cloudflare.WebAnalyticsSite{
-		{SiteTag: "other", AutoInstall: true, Ruleset: &cloudflare.WebAnalyticsSiteRuleset{Enabled: true, ZoneTag: "elsewhere"}},
-		{SiteTag: "s1", AutoInstall: true, Ruleset: &cloudflare.WebAnalyticsSiteRuleset{Enabled: true, ZoneTag: "z1"}},
+		{SiteTag: "other", AutoInstall: boolPtr(true), Ruleset: &cloudflare.WebAnalyticsSiteRuleset{Enabled: true, ZoneTag: "elsewhere"}},
+		{SiteTag: "s1", AutoInstall: boolPtr(true), Ruleset: &cloudflare.WebAnalyticsSiteRuleset{Enabled: true, ZoneTag: "z1"}},
 	}
 }
 
@@ -177,6 +182,45 @@ func TestWebAnalyticsApplyWithoutASite(t *testing.T) {
 	}
 	if len(fake.writes) != 0 {
 		t.Fatalf("writes = %v, want none", fake.writes)
+	}
+}
+
+// A 200 whose result does not carry auto_install confirms nothing. Decoded
+// into a plain bool it would read as false, the "off" asked for, and the
+// apply would report a success Cloudflare never stated.
+func TestWebAnalyticsApplyAnUnconfirmedWriteIsNotASuccess(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite(), emptyPut: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_apply_unverified" {
+		t.Fatalf("apply = %d %q, want 502 provider_apply_unverified", code, resp.Status)
+	}
+}
+
+// A site listed without auto_install is unknown, not off: no plan, no write.
+func TestWebAnalyticsApplyUnknownStateIsAReadFailure(t *testing.T) {
+	sites := injectingSite()
+	sites[1].AutoInstall = nil
+	fake := &fakeWebAnalytics{sites: sites}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_read_failed" || len(fake.writes) != 0 {
+		t.Fatalf("apply = %d %q with writes %v, want 502 provider_read_failed and no write", code, resp.Status, fake.writes)
+	}
+}
+
+// The switch covers the whole zone, so a subdomain target is refused rather
+// than silently widened to its zone.
+func TestWebAnalyticsApplyRefusesASubdomain(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite()}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	req := operatorOperationRequest{Args: map[string]string{"target": "www.site.example", "injection": "off"}}
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, req)
+	if code != http.StatusBadRequest || resp.Status != "invalid_request" || len(fake.writes) != 0 {
+		t.Fatalf("apply = %d %q with writes %v, want 400 invalid_request and no write", code, resp.Status, fake.writes)
 	}
 }
 

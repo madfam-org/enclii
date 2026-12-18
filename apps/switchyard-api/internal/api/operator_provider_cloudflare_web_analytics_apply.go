@@ -24,11 +24,15 @@ import (
 //
 // The switch is the `auto_install` field of the account's Web Analytics site for
 // the zone, not a zone setting, so it cannot ride on zone-settings-apply (which
-// enclii#877 asks to widen for zone settings). The operation writes that one
-// field and nothing else: it does not create or delete sites, and it does not
-// touch rules or the EU exclusion.
+// enclii#877 asks to widen for zone settings). The operation sends that one
+// field (and the zone it belongs to) and nothing else: it does not create or
+// delete sites. Cloudflare does not document whether its PUT keeps fields it
+// is not sent, so the apply compares what it can read (whether the site is
+// measuring) before and after and warns on a change; the EU exclusion is not
+// readable at all and is named in the response for the operator to check.
 //
-// args.target    apex domain of the zone
+// args.target    apex domain of the zone (a subdomain is refused: the site,
+//                and so the switch, covers the whole zone)
 // args.injection "off" (Cloudflare injects nothing) or "on" (automatic injection)
 
 const cloudflareWebAnalyticsWhy = "Cloudflare injects its analytics beacon into every page while automatic setup is on; a strict Content-Security-Policy blocks it, so each page logs an error and nothing is measured"
@@ -98,6 +102,9 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 	}
 	data["zone_id"] = zone.ID
 	data["zone"] = zone.Name
+	if !strings.EqualFold(strings.TrimSuffix(zone.Name, "."), strings.TrimSuffix(target, ".")) {
+		return invalid(fmt.Sprintf("cloudflare.web-analytics-apply acts on a whole zone: pass its apex %s, not %s", zone.Name, target))
+	}
 
 	site, err := client.FindWebAnalyticsSiteForZone(ctx, zone.ID)
 	if errors.Is(err, cloudflare.ErrWebAnalyticsSiteNotFound) {
@@ -146,18 +153,34 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 		return resp
 	}
 
+	if site.AutoInstall == nil {
+		// Unknown is not "off": treating an absent field as false would report
+		// the injection already off for a site that may still be injecting.
+		return operatorOperationResponse{
+			OperationID: newOperationID(),
+			Operation:   operation,
+			Status:      "provider_read_failed",
+			DryRun:      true,
+			Summary:     fmt.Sprintf("Cloudflare did not report auto_install for the Web Analytics site of %s", target),
+			Data:        data,
+			Steps:       steps,
+			Warnings:    []string{"auto_install missing from the site listing"},
+		}
+	}
+
 	entry := gin.H{
 		"site_tag": site.SiteTag,
 		"setting":  "auto_install",
-		"current":  site.AutoInstall,
+		"current":  *site.AutoInstall,
 		"desired":  desired,
 		"why":      cloudflareWebAnalyticsWhy,
 	}
 	if site.Ruleset != nil {
 		entry["measuring"] = site.Ruleset.Enabled
+		data["measuring"] = site.Ruleset.Enabled
 	}
 	changes := 0
-	if site.AutoInstall == desired {
+	if *site.AutoInstall == desired {
 		entry["action"] = "noop"
 	} else {
 		entry["action"] = "set"
@@ -238,34 +261,55 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 
 	// Report what Cloudflare says the value IS, never what was asked for: a
 	// handler that echoes its own input reports success for a change that did
-	// not happen.
+	// not happen. The reply must name the same site and carry the field; a
+	// reply without it confirms nothing.
 	status := "succeeded"
 	code := http.StatusOK
 	var warnings []string
-	if result.AutoInstall != desired {
+	outData := gin.H{"target": target, "zone_id": zoneID, "site_tag": siteTag}
+	switch {
+	case result.SiteTag != siteTag || result.AutoInstall == nil:
+		status = "provider_apply_unverified"
+		code = http.StatusBadGateway
+		warnings = append(warnings, "Cloudflare accepted the write but its reply did not report auto_install for this site; rerun the dry run to read the live value")
+	case *result.AutoInstall != desired:
 		status = "provider_apply_failed"
 		code = http.StatusBadGateway
+		outData["auto_install"] = *result.AutoInstall
 		warnings = append(warnings, fmt.Sprintf(
-			"auto_install reads %t after writing %t: Cloudflare did not accept the requested value", result.AutoInstall, desired))
+			"auto_install reads %t after writing %t: Cloudflare did not accept the requested value", *result.AutoInstall, desired))
+	default:
+		outData["auto_install"] = *result.AutoInstall
+	}
+	if before, ok := data["measuring"].(bool); ok && result.Ruleset != nil && result.Ruleset.Enabled != before {
+		warnings = append(warnings, fmt.Sprintf(
+			"the site's measuring flag changed from %t to %t with this write; Cloudflare's PUT did not keep it", before, result.Ruleset.Enabled))
 	}
 
+	summary := fmt.Sprintf("automatic Web Analytics injection for %s now reads %s", target, injectionState(result.AutoInstall))
+	next := []string{
+		"verify from outside with a browser user agent: the page HTML should " + cloudflareWebAnalyticsVerifyPhrase(desired) + " (allow a minute for the edge)",
+	}
+	if desired {
+		next = append(next, "check the site's EU setting in the Cloudflare dashboard (Web Analytics, Manage site): the API cannot read it, and its docs do not say whether this write kept it")
+	}
 	return operatorOperationResponse{
 		OperationID: newOperationID(),
 		Operation:   operation,
 		Status:      status,
 		DryRun:      false,
-		Summary:     fmt.Sprintf("automatic Web Analytics injection for %s now reads %s", target, onOff(result.AutoInstall)),
-		Data: gin.H{
-			"target":       target,
-			"zone_id":      zoneID,
-			"site_tag":     siteTag,
-			"auto_install": result.AutoInstall,
-		},
-		Warnings: warnings,
-		Next: []string{
-			"verify from outside with a browser user agent: the page HTML should " + cloudflareWebAnalyticsVerifyPhrase(desired) + " (allow a minute for the edge)",
-		},
+		Summary:     summary,
+		Data:        outData,
+		Warnings:    warnings,
+		Next:        next,
 	}, code
+}
+
+func injectionState(v *bool) string {
+	if v == nil {
+		return "unknown"
+	}
+	return onOff(*v)
 }
 
 func cloudflareWebAnalyticsVerifyPhrase(on bool) string {

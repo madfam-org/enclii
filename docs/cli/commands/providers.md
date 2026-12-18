@@ -326,10 +326,15 @@ curl -s -A 'Mozilla/5.0' https://example.com/ | grep -c cloudflareinsights   # e
 ```
 
 The injection only reaches browser-like requests, so check with a browser user
-agent. `--injection on` turns it back on. The operation writes nothing else: it
-does not create or delete Web Analytics sites, rules or the EU exclusion. A
-zone with no Web Analytics site already injects nothing (`off` is a no-op,
-`on` answers `site_absent`).
+agent. `--injection on` turns it back on. The target must be the zone's apex,
+because the switch covers the whole zone. The operation sends only
+`auto_install` and the zone; it does not create or delete Web Analytics sites.
+Cloudflare does not document whether that update keeps fields it is not sent:
+the apply warns if the site's measuring flag changed, and the EU exclusion,
+which the API cannot read, is worth checking in the dashboard after turning
+injection back on. A zone with no Web Analytics site already injects nothing
+(`off` is a no-op, `on` answers `site_absent`). The operation needs platform
+rank, as it writes an account-level site for any zone in the account.
 
 The reads and writes need **Account Settings: Read** and **Account Settings:
 Edit** on switchyard-api's Cloudflare token. A dry run that answers

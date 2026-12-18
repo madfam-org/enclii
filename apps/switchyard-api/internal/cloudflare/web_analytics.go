@@ -36,9 +36,14 @@ import (
 // The site token and the encoded snippet are deliberately not decoded: nothing
 // here needs them, and an operator response that echoes them would copy them
 // into audit logs for no reason.
+//
+// AutoInstall is a pointer because the API marks it optional. Decoded into a
+// plain bool, a reply that leaves it out reads as false, which is exactly the
+// "off" an operator asked for: a write Cloudflare never confirmed would report
+// success.
 type WebAnalyticsSite struct {
 	SiteTag     string                   `json:"site_tag"`
-	AutoInstall bool                     `json:"auto_install"`
+	AutoInstall *bool                    `json:"auto_install,omitempty"`
 	Created     string                   `json:"created,omitempty"`
 	Ruleset     *WebAnalyticsSiteRuleset `json:"ruleset,omitempty"`
 }
@@ -142,7 +147,10 @@ func (c *Client) FindWebAnalyticsSiteForZone(ctx context.Context, zoneID string)
 //
 // The body names the zone as well as auto_install. The update endpoint is a
 // PUT, and sending the zone keeps the site tied to it whatever the endpoint
-// does with fields left out. No other field is sent.
+// does with fields left out. No other field is sent. Cloudflare's docs do not
+// say whether a PUT keeps fields it is not sent (the EU exclusion `lite` is
+// not even readable from the list), so callers compare what they can read
+// before and after.
 func (c *Client) SetWebAnalyticsAutoInstall(ctx context.Context, siteTag, zoneID string, autoInstall bool) (*WebAnalyticsSite, error) {
 	if c.accountID == "" {
 		return nil, fmt.Errorf("cloudflare: account id is required to update a Web Analytics site")
@@ -176,9 +184,8 @@ func (c *Client) SetWebAnalyticsAutoInstall(ctx context.Context, siteTag, zoneID
 	}
 
 	logrus.WithFields(logrus.Fields{
-		"site_tag":     siteTag,
-		"zone_id":      zoneID,
-		"auto_install": resp.Result.AutoInstall,
+		"site_tag": siteTag,
+		"zone_id":  zoneID,
 	}).Info("Updated Cloudflare Web Analytics site")
 
 	return &resp.Result, nil

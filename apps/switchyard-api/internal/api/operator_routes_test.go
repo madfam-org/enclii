@@ -46,6 +46,10 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		// tunnel and a shared zone: platform rank, dry run included.
 		{http.MethodPost, "/v1/providers/cloudflare/route-delete"},
 		{http.MethodPost, "/v1/providers/cloudflare/%72oute-delete"},
+		// The Web Analytics switch writes an account-level site for any zone in
+		// the shared account: platform rank, dry run included.
+		{http.MethodPost, "/v1/providers/cloudflare/web-analytics-apply"},
+		{http.MethodPost, "/v1/providers/cloudflare/%77eb-analytics-apply"},
 	}
 	for _, enforce := range []string{"true", "false"} {
 		t.Run("tenant_enforce="+enforce, func(t *testing.T) {

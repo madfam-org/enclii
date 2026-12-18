@@ -10,7 +10,7 @@ import (
 )
 
 func waSite(tag, zoneTag string, autoInstall bool) WebAnalyticsSite {
-	return WebAnalyticsSite{SiteTag: tag, AutoInstall: autoInstall, Ruleset: &WebAnalyticsSiteRuleset{Enabled: true, ZoneTag: zoneTag}}
+	return WebAnalyticsSite{SiteTag: tag, AutoInstall: &autoInstall, Ruleset: &WebAnalyticsSiteRuleset{Enabled: true, ZoneTag: zoneTag}}
 }
 
 // TestFindWebAnalyticsSiteForZoneReadsEveryPage pins the account-level path and
@@ -113,7 +113,41 @@ func TestSetWebAnalyticsAutoInstallWritesOnlyTheSwitch(t *testing.T) {
 	if len(gotBody) != 2 || gotBody["auto_install"] != false || gotBody["zone_tag"] != "zone123" {
 		t.Errorf("body = %v, want exactly auto_install=false and zone_tag=zone123", gotBody)
 	}
-	if !got.AutoInstall {
+	if got.AutoInstall == nil || !*got.AutoInstall {
 		t.Error("result must be Cloudflare's reported value (true here), not the requested false")
+	}
+}
+
+// A listing whose result_info carries total_pages null decodes TotalPages to
+// 0. That must not end the listing after page one: the zone's site could be on
+// page two, and "not found" would then report the injection already off.
+func TestListWebAnalyticsSitesRefusesANullTotalPagesOnAFullPage(t *testing.T) {
+	full := make([]WebAnalyticsSite, 50)
+	for i := range full {
+		full[i] = waSite("s", "other", true)
+	}
+	client, done := newSettingsTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body, _ := json.Marshal(APIResponse[[]WebAnalyticsSite]{Success: true, Result: full})
+		// Splice in result_info with a null total_pages, as the API allows.
+		out := append(body[:len(body)-1], []byte(`,"result_info":{"page":1,"per_page":50,"total_pages":null}}`)...)
+		_, _ = w.Write(out)
+	})
+	defer done()
+
+	_, err := client.FindWebAnalyticsSiteForZone(context.Background(), "zone123")
+	if err == nil || errors.Is(err, ErrWebAnalyticsSiteNotFound) {
+		t.Fatalf("err = %v, want a refusal of the undecidable listing, not the not-found sentinel", err)
+	}
+}
+
+// auto_install left out of a site decodes as unknown (nil), never as false.
+func TestWebAnalyticsSiteAutoInstallAbsentIsUnknown(t *testing.T) {
+	var s WebAnalyticsSite
+	if err := json.Unmarshal([]byte(`{"site_tag":"s1","ruleset":{"zone_tag":"z"}}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.AutoInstall != nil {
+		t.Fatalf("AutoInstall = %v, want nil for an absent field", *s.AutoInstall)
 	}
 }

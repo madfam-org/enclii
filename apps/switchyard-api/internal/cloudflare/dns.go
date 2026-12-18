@@ -450,16 +450,20 @@ func (c *Client) listZonesPaginated(ctx context.Context, baseQuery url.Values) (
 // starting another — so the common stub/response shape with no result_info and
 // fewer than per_page results is accepted. Only a FULL page with no pagination
 // metadata is undecidable, and that is refused.
+//
+// Some listings type total_pages as "integer or null". A null decodes to 0,
+// and `page >= 0` used to end every such listing after page one, so a
+// result_info without a positive total_pages is treated as missing.
 func lastPage(info *ResultInfo, page, perPage, got int, what string) (bool, error) {
-	if info != nil {
+	if info != nil && info.TotalPages > 0 {
 		return page >= info.TotalPages, nil
 	}
 	if got < perPage {
 		return true, nil
 	}
 	return false, fmt.Errorf(
-		"cloudflare: %s returned a full page (%d results) with no result_info, so whether more pages exist is unknown; "+
-			"refusing to report a possibly truncated listing as complete", what, got)
+		"cloudflare: %s returned a full page (%d results) with no usable result_info (absent, or total_pages null), "+
+			"so whether more pages exist is unknown; refusing to report a possibly truncated listing as complete", what, got)
 }
 
 // ErrZoneNotFound is returned by FindZoneForDomain when the account genuinely
