@@ -12,7 +12,7 @@ import (
 )
 
 func TestEveryDrawingLoads(t *testing.T) {
-	assert.Equal(t, []string{"buffer", "day", "headlight", "lamp", "mark", "night", "signal", "track", "train", "wordmark"}, Names())
+	assert.Equal(t, []string{"buffer", "day", "headlight", "lamp", "night", "signal", "track", "train", "wordmark"}, Names())
 	for _, name := range Names() {
 		s, err := Load(name)
 		require.NoError(t, err, name)

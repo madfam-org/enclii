@@ -7,6 +7,10 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 ## [Unreleased]
 
 ### Added
+- ASCII visual language, recorded in `DESIGN.md`: coloured 7-bit ASCII art from one set of art files (`packages/cli/internal/asciiart`), rendered as HTML, as ANSI for a terminal, and through a generated module for the dashboard
+- CLI: the browser pages at the end of `enclii login` are redrawn, one per outcome, and report the real result of the login (the token exchange and the save included)
+- CLI: `enclii version` prints the wordmark on a terminal; piped output and `--json` are unchanged
+- Dashboard: restyled in the ASCII language (one monospace family, square corners, framed cards, dialogs and menus, bracketed tokens, ASCII spinner and progress bar, railway scenes for error, loading, empty and not-found states)
 - Cloudflare tunnel routes for vault.madfam.io and analytics.madfam.io (backends pending deploy)
 - ArgoCD network-policies app for GitOps-managed NetworkPolicy enforcement
 - PostHog Helm values, ArgoCD app, Go/frontend SDKs (pending cluster deploy)

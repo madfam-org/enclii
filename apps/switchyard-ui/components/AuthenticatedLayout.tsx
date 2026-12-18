@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AsciiArt } from "@/components/ascii-art/ascii-art";
-import { mark } from "@/lib/ascii-art/art.generated";
+import { Brand } from "@/components/ascii-art/brand";
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
@@ -164,8 +163,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
             <div className="flex items-center min-w-0 flex-1">
               <div className="flex-shrink-0 flex items-center gap-2">
                 <Link href="/" className="flex items-center">
-                  <AsciiArt sprite={mark} className="text-[0.5625rem]" />
-                  <span className="sr-only">Enclii</span>
+                  <Brand size="sm" as="span" />
                   <span className="ml-2 text-sm text-muted-foreground font-medium hidden sm:inline">Switchyard</span>
                 </Link>
                 {/* Scope Switcher - Vercel-style team/personal context */}

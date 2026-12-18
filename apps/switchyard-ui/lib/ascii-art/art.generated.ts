@@ -59,16 +59,6 @@ export const lamp: AsciiSprite = {
   ],
 };
 
-export const mark: AsciiSprite = {
-  width: 24,
-  rows: [
-    [["               ", ""], ["_", "blue"], ["  ", ""], ["_  _", "violet"]],
-    [[" ", ""], ["___", "lamp-green"], ["  ", ""], ["_ _", "cyan"], ["   ", ""], ["__ |", "blue"], [" ", ""], ["|(_)(_", "violet"], [")", "lamp-green"]],
-    [["/ -_", "lamp-green"], [")| ' \\", "cyan"], [" ", ""], ["/ _||", "blue"], [" ", ""], ["|| ||", "violet"], [" ", ""], ["|", "lamp-green"]],
-    [["\\__", "lamp-green"], ["_||_||", "cyan"], ["_|\\__|", "blue"], ["|_||_|", "violet"], ["|_|", "lamp-green"]],
-  ],
-};
-
 export const night: AsciiSprite = {
   width: 49,
   rows: [

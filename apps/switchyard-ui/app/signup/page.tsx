@@ -212,7 +212,7 @@ export default function SignupPage() {
     <div className="min-h-screen flex flex-col bg-background">
       <header className="w-full border-b border-border">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
-          <Brand />
+          <Brand size="sm" />
           <a href="/login" className="text-sm text-muted-foreground hover:text-foreground">
             Already have an account? Sign in
           </a>

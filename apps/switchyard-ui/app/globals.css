@@ -615,7 +615,13 @@ th,
 }
 
 /* A scene: drawings standing on a track that runs the width of its box. */
+/* The track is far wider than any box, so a scene takes its container's
+   width and never its own: without this it would stretch a centred column. */
 .ascii-scene {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 .ascii-scene-stage {
@@ -649,6 +655,13 @@ th,
   to {
     transform: translateX(6ch);
   }
+}
+
+/* The wordmark at the size of a bar. It is scaled as a whole instead of set
+   in a tiny font, which some browsers would round up. */
+.ascii-art-sm {
+  font-size: 0.625rem;
+  zoom: 0.55;
 }
 
 /* A lit cell glows in the dark. */

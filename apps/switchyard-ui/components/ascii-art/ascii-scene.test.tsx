@@ -101,10 +101,11 @@ describe("Brand", () => {
     expect(container.querySelector("pre")?.textContent?.split("\n")).toHaveLength(8);
   });
 
-  it("uses the four-row mark at the small size, without a heading unless asked", () => {
+  it("scales the same wordmark for a bar, without a heading unless asked", () => {
     const { container } = render(<Brand size="sm" as="div" />);
     expect(screen.queryByRole("heading")).toBeNull();
     expect(container.textContent).toContain("Enclii");
-    expect(container.querySelector("pre")?.textContent?.split("\n")).toHaveLength(4);
+    expect(container.querySelector("pre")).toHaveClass("ascii-art-sm");
+    expect(container.querySelector("pre")?.textContent?.split("\n")).toHaveLength(8);
   });
 });

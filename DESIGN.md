@@ -219,8 +219,9 @@ the dashboard (`apps/switchyard-ui/lib/ascii-art/art.generated.ts`, drawn by
 ### Wordmark
 
 `enclii` in block letters eight rows tall, in bands of green, cyan, blue and
-violet. No stroke is split between two hues. A four-row version (`mark`)
-serves bars too small for the block letters, such as the dashboard's header.
+violet. No stroke is split between two hues. In a bar, such as the
+dashboard's header, the same drawing is scaled down as a whole; a thinner
+four-row lettering was tried there and could not be read.
 
 ### Signal
 
