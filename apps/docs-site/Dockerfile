@@ -64,7 +64,17 @@ FROM docker.io/library/nginx:alpine AS runner
 # image scan on main run 41579933604. Alpine v3.24 fixes both in
 # libexpat 2.10.0-r0; refresh the cached upgrade and require that floor.
 # https://pkgs.alpinelinux.org/package/v3.24/main/x86_64/libexpat
-ARG APK_SECURITY_REFRESH=2026-11-03
+# 2026-12-17: CVE-2026-38754 (busybox, busybox-binsh and ssl_client
+# 1.37.0-r32, fixed 1.37.0-r33) and CVE-2026-124747 (fixed 1.37.0-r35)
+# failed `Scan: docs-site` on main runs 50204501132 (#1107), 50223076587
+# (#1108) and 50228223510 (#1109), so the docs image built three times and
+# was never pinned. Alpine v3.24 main serves 1.37.0-r35 for x86_64, the architecture
+# CI builds; refreshing the cached upgrade picks it up. No hard floor, for
+# the reason given in apps/switchyard-api/Dockerfile on the same date: the
+# aarch64 index still serves 1.37.0-r32, so a floor would fail every arm64
+# build until Alpine publishes the fix there. Add the floor once it does.
+# https://secdb.alpinelinux.org/v3.24/main.json
+ARG APK_SECURITY_REFRESH=2026-12-17
 RUN echo "apk security refresh: ${APK_SECURITY_REFRESH}" && \
     apk upgrade --no-cache && \
     apk add --no-cache 'libexpat>=2.10.0-r0' 'pcre2>=10.49-r0' 'libuuid>=2.42.3-r0' 'libx11>=1.8.14-r0' 'curl>=8.23.0-r0' 'libcurl>=8.23.0-r0'
