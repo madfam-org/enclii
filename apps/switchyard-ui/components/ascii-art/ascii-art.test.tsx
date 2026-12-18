@@ -82,6 +82,17 @@ describe("the generated art", () => {
     }
   });
 
+  it("keeps its grid inside centred text and beside font-size utilities", () => {
+    const css = fs.readFileSync(path.join(__dirname, "../../app/globals.css"), "utf8");
+    const rule = css.match(/\.ascii-art\s*{([^}]*)}/)?.[1] ?? "";
+
+    // Rows differ in length, so centring them would shear the drawing.
+    expect(rule).toContain("text-align: left;");
+    // Tailwind's text-* utilities set a line-height after this rule.
+    expect(rule).toContain("line-height: 1.2 !important;");
+    expect(rule).toContain("white-space: pre;");
+  });
+
   it("has every palette colour in app/globals.css, for light and for dark", () => {
     const css = fs.readFileSync(path.join(__dirname, "../../app/globals.css"), "utf8");
     const [, light, dark] =

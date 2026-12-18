@@ -477,12 +477,17 @@
 /* These rules are outside any layer on purpose: the colour classes are built
    from the palette at run time, so Tailwind would not find them to keep. */
 
-/* A drawing is bold monospace on a 1.2 line; size it with a font-size class. */
+/* A drawing is bold monospace on a 1.2 line; size it with a font-size class.
+   Two things keep its grid intact wherever it is placed: rows are of unequal
+   length, so they must start at the left even inside centred text; and
+   Tailwind's font-size utilities carry their own line-height and are emitted
+   after this rule, so the line-height here has to win. */
 .ascii-art {
   margin: 0;
   font-family: var(--font-mono);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.2 !important;
+  text-align: left;
   white-space: pre;
 }
 
