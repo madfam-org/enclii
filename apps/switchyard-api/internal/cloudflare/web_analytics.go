@@ -100,7 +100,9 @@ func (c *Client) ListWebAnalyticsSites(ctx context.Context) ([]WebAnalyticsSite,
 
 		all = append(all, resp.Result...)
 
-		done, err := lastPage(resp.ResultInfo, page, perPage, len(resp.Result), "Web Analytics site listing")
+		// estateLastPage, not lastPage: when total_pages is null the list
+		// still carries total_count, which proves where the listing ends.
+		done, err := estateLastPage(resp.ResultInfo, page, perPage, len(resp.Result), "Web Analytics site listing")
 		if err != nil {
 			return nil, err
 		}

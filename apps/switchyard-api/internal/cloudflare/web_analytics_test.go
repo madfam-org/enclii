@@ -141,6 +141,32 @@ func TestListWebAnalyticsSitesRefusesANullTotalPagesOnAFullPage(t *testing.T) {
 	}
 }
 
+// With total_pages null but total_count present, the listing still knows it
+// has a second page, so an account with more sites than a page holds keeps
+// working.
+func TestListWebAnalyticsSitesFollowsTotalCountWhenTotalPagesIsNull(t *testing.T) {
+	full := make([]WebAnalyticsSite, 50)
+	for i := range full {
+		full[i] = waSite("s", "other", true)
+	}
+	client, done := newSettingsTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		result := full
+		if r.URL.Query().Get("page") == "2" {
+			result = []WebAnalyticsSite{waSite("s51", "zone123", true)}
+		}
+		body, _ := json.Marshal(APIResponse[[]WebAnalyticsSite]{Success: true, Result: result})
+		out := append(body[:len(body)-1], []byte(`,"result_info":{"page":1,"per_page":50,"total_pages":null,"total_count":51}}`)...)
+		_, _ = w.Write(out)
+	})
+	defer done()
+
+	got, err := client.FindWebAnalyticsSiteForZone(context.Background(), "zone123")
+	if err != nil || got.SiteTag != "s51" {
+		t.Fatalf("got %v, %v; want site s51 from page two", got, err)
+	}
+}
+
 // auto_install left out of a site decodes as unknown (nil), never as false.
 func TestWebAnalyticsSiteAutoInstallAbsentIsUnknown(t *testing.T) {
 	var s WebAnalyticsSite
