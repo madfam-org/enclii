@@ -144,8 +144,8 @@ func issueTokens(w http.ResponseWriter, _ *http.Request) {
 
 func assertNoSecrets(t *testing.T, body, state string) {
 	t.Helper()
-	for _, secret := range []string{state, testCode, "ACCESS-TOKEN-b7Qd", "REFRESH-TOKEN-x2Lm"} {
-		assert.NotContains(t, body, secret)
+	for _, value := range []string{state, testCode, "ACCESS-TOKEN-b7Qd", "REFRESH-TOKEN-x2Lm"} {
+		assert.NotContains(t, body, value)
 	}
 }
 
