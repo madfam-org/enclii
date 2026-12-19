@@ -22,7 +22,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@enclii/ui-components/select"
-import { Plus, Trash2, GitBranch } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 const strategyColors: Record<PlacementStrategy, string> = {
   Spread: 'bg-blue-500/20 text-blue-400',
@@ -96,7 +98,7 @@ export function PolicyList() {
   }
 
   if (loading) {
-    return <div className="flex justify-center py-12"><div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
+    return <div className="flex justify-center py-12"><Spinner size="md" /></div>
   }
 
   return (
@@ -109,15 +111,15 @@ export function PolicyList() {
       </div>
 
       {policies.length === 0 ? (
-        <div className="rounded-lg border border-border bg-card/50 p-8 text-center">
-          <GitBranch className="size-12 mx-auto mb-4 text-muted-foreground" />
+        <div className="ascii-frame bg-card/50 p-8 text-center">
+          <AsciiScene show="end" className="mb-6" />
           <h3 className="text-lg font-semibold mb-2">No Propagation Policies</h3>
           <p className="text-muted-foreground mb-4">Create a policy to control how resources propagate across clusters.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {policies.map((p) => (
-            <div key={p.id} className="rounded-lg border border-border bg-card/50 p-4">
+            <div key={p.id} className="ascii-frame bg-card/50 p-4">
               <div className="flex items-center justify-between mb-2">
                 <h4 className="font-semibold">{p.name}</h4>
                 <Badge className={strategyColors[p.placement_strategy]}>{p.placement_strategy}</Badge>

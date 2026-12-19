@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { formatBytes, NotConfiguredPanel as EstateNotConfiguredPanel } from '@/components/providers/estate-parts'
 import type { OperatorResponse } from '@/types/providers'
 import type { StorageBoxUsage, StreamFreshness } from '@/types/hetzner'
+import { filledCells } from '@/components/ascii-art/ascii-bar'
 
 export { formatAge, formatBytes } from '@/components/providers/estate-parts'
 
@@ -39,20 +40,28 @@ export function FreshnessBadge({ status }: { status: StreamFreshness }) {
 // exact figures beside it, never a decoration in place of them.
 export function UsageMeter({ usage, compact = false }: { usage: StorageBoxUsage; compact?: boolean }) {
   const pct = Math.max(0, Math.min(100, usage.used_percent ?? 0))
-  const tone = pct >= 90 ? 'bg-status-error' : pct >= 75 ? 'bg-status-warning' : 'bg-primary'
+  const tone = pct >= 90 ? 'text-status-error' : pct >= 75 ? 'text-status-warning' : 'text-primary'
   const dataPct = usage.quota_bytes > 0 ? (usage.data_bytes / usage.quota_bytes) * 100 : 0
+  // Data is #, what snapshots hold on top of it is +, free space is a dot.
+  const cells = compact ? 20 : 32
+  const used = filledCells(pct / 100, cells)
+  const data = Math.min(filledCells(dataPct / 100, cells), used)
   return (
     <div className={compact ? 'min-w-[160px]' : ''}>
       <div
-        className="bg-muted relative h-2 overflow-hidden rounded-full"
+        className={cn('ascii-bar overflow-hidden text-xs', tone)}
         role="meter"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Number(pct.toFixed(1))}
         aria-label="Share of the quota in use"
       >
-        <div className={cn('absolute inset-y-0 left-0 opacity-50', tone)} style={{ width: `${pct}%` }} />
-        <div className={cn('absolute inset-y-0 left-0', tone)} style={{ width: `${Math.min(dataPct, pct)}%` }} />
+        <span aria-hidden="true">
+          <span className="ascii-dim">[</span>
+          {'#'.repeat(data)}
+          {'+'.repeat(used - data)}
+          <span className="ascii-dim">{'.'.repeat(cells - used)}]</span>
+        </span>
       </div>
       <div className="text-muted-foreground mt-1.5 text-xs tabular-nums">
         <span className="text-foreground font-medium">{formatBytes(usage.used_bytes)}</span> of{' '}

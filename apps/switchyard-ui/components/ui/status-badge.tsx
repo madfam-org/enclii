@@ -1,5 +1,6 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { AsciiLamp } from "@/components/ascii-art/ascii-lamp"
 import { cn } from "@/lib/utils"
 
 /**
@@ -106,11 +107,11 @@ const statusBadgeVariants = cva(
 // The lamp drawn before the label, so a status is told by a glyph as well
 // as by colour: lit for an outcome, dark for none.
 const lamps = {
-  success: "(@)",
-  warning: "(@)",
-  error: "(@)",
-  info: "(i)",
-  neutral: "( )",
+  success: "lit",
+  warning: "lit",
+  error: "lit",
+  info: "info",
+  neutral: "dark",
 } as const
 
 export interface StatusBadgeProps
@@ -134,9 +135,7 @@ function StatusBadge({
       {...props}
     >
       {icon && <span className="mr-1 -ml-0.5">{icon}</span>}
-      <span aria-hidden="true" className="mr-[0.5ch] font-bold">
-        {lamps[status ?? "neutral"]}
-      </span>
+      <AsciiLamp show={lamps[status ?? "neutral"]} className="mr-[0.5ch]" />
       {children}
     </div>
   )

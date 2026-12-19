@@ -10,8 +10,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@enclii/ui-components/dropdown-menu"
-import { Radio, LogOut, User, ChevronDown, Users, UserPlus, ExternalLink } from 'lucide-react'
+import { LogOut, User, ChevronDown, Users, UserPlus, ExternalLink } from 'lucide-react'
 import { MobileSidebarToggle } from './sidebar'
+import { Brand } from '@/components/ascii-art/brand'
 
 export function AdminHeader() {
   const { user, isAuthorized, login, openAccountInNewTab, logout } = useAuth()
@@ -23,16 +24,14 @@ export function AdminHeader() {
       : 'OPERATOR'
 
   return (
-    <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-50">
+    <header className="border-b border-border sticky bg-background top-0 z-50">
       <div className="px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <MobileSidebarToggle />
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
-            <Radio className="size-5 text-primary" />
-          </div>
           <div className="min-w-0">
-            <h1 className="font-mono font-semibold text-foreground text-lg tracking-tight truncate">
-              ENCLII ADMIN
+            <h1 className="flex items-center gap-[1ch] text-lg font-bold text-foreground">
+              <Brand as="span" size="sm" />
+              <span className="truncate">ADMIN</span>
             </h1>
             <p className="text-xs text-muted-foreground hidden sm:block">Universal Control Plane</p>
           </div>
@@ -45,9 +44,7 @@ export function AdminHeader() {
                 <User className="size-4" />
                 <span className="hidden sm:inline font-mono truncate max-w-[180px]">{user?.email}</span>
                 {isAuthorized && (
-                  <span className="hidden sm:inline px-1.5 py-0.5 rounded text-xs bg-primary/20 text-primary border border-primary/30">
-                    {displayRole}
-                  </span>
+                  <span className="hidden whitespace-nowrap text-xs text-primary sm:inline">[ {displayRole} ]</span>
                 )}
                 <ChevronDown className="size-4 opacity-60" />
               </Button>

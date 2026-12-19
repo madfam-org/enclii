@@ -6,8 +6,9 @@ import { useRouter } from 'next/navigation'
 import { providerApi } from '@/lib/provider-api'
 import { ProviderStatusCard } from '@/components/providers/provider-status-card'
 import { Button } from '@enclii/ui-components/button'
-import { RefreshCw, Plug } from 'lucide-react'
+import { Plug } from 'lucide-react'
 import type { ProviderCatalogResponse } from '@/types/providers'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 export function ProvidersOverview() {
   const router = useRouter()
@@ -45,7 +46,7 @@ export function ProvidersOverview() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
+          <div className="p-2">
             <Plug className="size-5 text-primary" />
           </div>
           <div>
@@ -56,7 +57,7 @@ export function ProvidersOverview() {
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
-          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={loading} />
           Refresh
         </Button>
       </div>

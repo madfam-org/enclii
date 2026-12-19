@@ -76,7 +76,7 @@ function HealthBand({ data }: { data: R2BucketDetail }) {
   const ops = data.usage.month?.bucket_operations
   const errors = ops?.available ? ops.user_errors + ops.internal_errors : undefined
   return (
-    <section aria-label="Health" className="border-border bg-card/50 rounded-lg border p-5">
+    <section aria-label="Health" className="ascii-frame bg-card/50 p-5">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -255,7 +255,7 @@ function UsagePanel({ data }: { data: R2BucketDetail }) {
   const month = usage.month
   const limits = usage.account_against_free_allowance
   return (
-    <section aria-labelledby="usage-heading" className="border-border bg-card/50 space-y-4 rounded-lg border p-4">
+    <section aria-labelledby="usage-heading" className="ascii-frame bg-card/50 space-y-4 p-4">
       <div>
         <h3 id="usage-heading" className="text-sm font-semibold">
           Usage against limits

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Archive, CalendarClock, Camera, KeyRound, RefreshCw, ShieldCheck, UserPlus } from 'lucide-react'
+import { ArrowLeft, Archive, CalendarClock, Camera, KeyRound, ShieldCheck, UserPlus } from 'lucide-react'
 import { Button } from '@enclii/ui-components/button'
 import { Badge } from '@enclii/ui-components/badge'
 import { providerApi } from '@/lib/provider-api'
@@ -28,6 +28,7 @@ import {
   SnapshotPlanForm,
   type SnapshotPlanDraft,
 } from '@/components/providers/hetzner/snapshot-plan-form'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 function describeAccess(access: HetznerAccessSettings): string {
   const on = [
@@ -92,7 +93,7 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="bg-primary/10 border-primary/20 rounded-lg border p-2">
+          <div className="p-2">
             <Archive className="text-primary size-5" />
           </div>
           <div>
@@ -110,7 +111,7 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
-          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={loading} />
           Refresh
         </Button>
       </div>
@@ -235,7 +236,7 @@ export function StorageBoxDetailView({ boxId }: { boxId: string }) {
 function HealthBand({ data }: { data: StorageBoxDetail }) {
   const box = data.storage_box
   return (
-    <section aria-label="Health" className="border-border bg-card/50 rounded-lg border p-5">
+    <section aria-label="Health" className="ascii-frame bg-card/50 p-5">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="space-y-3">
           <div className="flex items-center gap-2">
@@ -452,7 +453,7 @@ function OperationsPanel({ data, onOperation }: { data: StorageBoxDetail; onOper
   const box = data.storage_box
   const writeReady = data.credential.write_configured
   return (
-    <section aria-labelledby="operations-heading" className="border-border bg-card/50 rounded-lg border p-4">
+    <section aria-labelledby="operations-heading" className="ascii-frame bg-card/50 p-4">
       <h3 id="operations-heading" className="text-sm font-semibold">
         Operations
       </h3>

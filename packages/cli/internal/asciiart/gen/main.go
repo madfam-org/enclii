@@ -1,5 +1,6 @@
-// Command gen writes the drawings as a TypeScript module for the dashboard.
-// It is run by `go generate ./internal/asciiart`.
+// Command gen writes the art, the stylesheet and the drawing components of
+// every web application that shows Enclii's ASCII art (see
+// asciiart.WebFiles). It is run by `go generate ./internal/asciiart`.
 package main
 
 import (
@@ -12,18 +13,31 @@ import (
 )
 
 func main() {
-	out := flag.String("out", "", "file to write")
+	root := flag.String("root", "", "the repository root")
 	flag.Parse()
-	if *out == "" {
-		fmt.Fprintln(os.Stderr, "gen: -out is required")
+	if *root == "" {
+		fmt.Fprintln(os.Stderr, "gen: -root is required")
 		os.Exit(2)
 	}
-	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
+	if err := write(*root); err != nil {
 		fmt.Fprintln(os.Stderr, "gen:", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(*out, []byte(asciiart.TypeScript()), 0o644); err != nil { // #nosec G306 -- a source file, readable like the rest of the repository
-		fmt.Fprintln(os.Stderr, "gen:", err)
-		os.Exit(1)
+}
+
+func write(root string) error {
+	files, err := asciiart.WebFiles(root)
+	if err != nil {
+		return err
 	}
+	for name, text := range files {
+		out := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(out, []byte(text), 0o644); err != nil { // #nosec G306 -- a source file, readable like the rest of the repository
+			return err
+		}
+	}
+	return nil
 }

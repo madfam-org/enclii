@@ -83,8 +83,8 @@ describe('FleetGrid loading', () => {
 
     render(<FleetGrid />)
 
-    // The loading spinner has animate-spin class
-    const spinner = document.querySelector('.animate-spin')
+    // The loading spinner is the character spinner
+    const spinner = document.querySelector('.ascii-spinner')
     expect(spinner).toBeTruthy()
   })
 })
@@ -248,8 +248,9 @@ describe('FleetGrid power state indicators', () => {
     render(<FleetGrid />)
 
     await waitFor(() => {
-      const indicator = document.querySelector('.bg-green-400')
-      expect(indicator).toBeTruthy()
+      const lamp = screen.getByRole('img', { name: 'Power: on' })
+      expect(lamp).toHaveTextContent('(@)')
+      expect(lamp).toHaveClass('text-status-success')
     })
   })
 
@@ -261,8 +262,9 @@ describe('FleetGrid power state indicators', () => {
     render(<FleetGrid />)
 
     await waitFor(() => {
-      const indicator = document.querySelector('.bg-red-400')
-      expect(indicator).toBeTruthy()
+      const lamp = screen.getByRole('img', { name: 'Power: off' })
+      expect(lamp).toHaveTextContent('(@)')
+      expect(lamp).toHaveClass('text-status-error')
     })
   })
 })

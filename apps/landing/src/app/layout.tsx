@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
+import './ascii.css'
 import { StructuredData } from '@/components/structured-data'
 
 export const viewport: Viewport = {

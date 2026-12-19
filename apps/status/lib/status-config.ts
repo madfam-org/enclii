@@ -37,41 +37,35 @@ export const STATUS_LABELS: Record<ServiceStatus, string> = {
 }
 
 /**
- * Full status config for badges (dot, background, text classes)
+ * Full status config for badges (background, text classes)
  */
 export const STATUS_CONFIG: Record<ServiceStatus, {
   label: string
-  dotClass: string
   bgClass: string
   textClass: string
 }> = {
   operational: {
     label: 'Operational',
-    dotClass: 'bg-status-operational',
     bgClass: 'bg-status-operational-muted',
     textClass: 'text-status-operational',
   },
   degraded: {
     label: 'Degraded',
-    dotClass: 'bg-status-degraded',
     bgClass: 'bg-status-degraded-muted',
     textClass: 'text-status-degraded',
   },
   outage: {
     label: 'Major Outage',
-    dotClass: 'bg-status-outage',
     bgClass: 'bg-status-outage-muted',
     textClass: 'text-status-outage',
   },
   maintenance: {
     label: 'Maintenance',
-    dotClass: 'bg-status-maintenance',
     bgClass: 'bg-status-maintenance-muted',
     textClass: 'text-status-maintenance',
   },
   unknown: {
     label: 'Unknown',
-    dotClass: 'bg-muted-foreground',
     bgClass: 'bg-muted',
     textClass: 'text-muted-foreground',
   },
@@ -122,17 +116,6 @@ export const RESPONSE_TIME_LABELS: Record<ResponseTimeStatus, string> = {
   slow: 'Slow',
   critical: 'Very Slow',
   unknown: 'Unknown',
-}
-
-/**
- * Response time bar background colors
- */
-export const RESPONSE_TIME_BAR_COLORS: Record<ResponseTimeStatus, string> = {
-  fast: 'bg-status-operational',
-  normal: 'bg-status-degraded',
-  slow: 'bg-status-degraded',
-  critical: 'bg-status-degraded',
-  unknown: 'bg-muted',
 }
 
 /**

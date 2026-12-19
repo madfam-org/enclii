@@ -1,102 +1,183 @@
 /**
- * Enclii Docs - Custom CSS
- * Based on Docusaurus Classic theme with MADFAM branding
+ * Enclii Docs: the day and night schemes of Enclii's ASCII language over the
+ * Docusaurus classic theme (DESIGN.md at the repository root). The art and the
+ * shared rules are in ascii.css, which docusaurus.config.ts loads after this
+ * file.
  */
 
 :root {
-  --ifm-color-primary: #6366f1;
-  --ifm-color-primary-dark: #4f46e5;
-  --ifm-color-primary-darker: #4338ca;
-  --ifm-color-primary-darkest: #3730a3;
-  --ifm-color-primary-light: #818cf8;
-  --ifm-color-primary-lighter: #a5b4fc;
-  --ifm-color-primary-lightest: #c7d2fe;
-  --ifm-code-font-size: 95%;
-  --docusaurus-highlighted-code-line-bg: rgba(99, 102, 241, 0.1);
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', 'Liberation Mono',
+    'DejaVu Sans Mono', monospace;
+  --ifm-font-family-base: var(--font-mono);
+  --ifm-font-family-monospace: var(--font-mono);
+  --ifm-heading-font-family: var(--font-mono);
+  --ifm-font-size-base: 94%;
+  --ifm-code-font-size: 100%;
+  --ifm-global-radius: 0;
+  --ifm-global-shadow-lw: none;
+  --ifm-global-shadow-md: none;
+  --ifm-global-shadow-tl: none;
+  --ifm-navbar-shadow: none;
+  --ifm-link-decoration: underline;
+  --ifm-link-hover-decoration: underline;
+
+  --ifm-background-color: #f2f7f4;
+  --ifm-background-surface-color: #f2f7f4;
+  --ifm-font-color-base: #0b1a14;
+  --ifm-font-color-secondary: #41534a;
+  --ifm-heading-color: #0b1a14;
+  --docs-wash: #e5efe9;
+  --docs-rule: #c3d3ca;
+  --ifm-color-primary: #00794f;
+  --ifm-color-primary-dark: #006d47;
+  --ifm-color-primary-darker: #006743;
+  --ifm-color-primary-darkest: #005537;
+  --ifm-color-primary-light: #008557;
+  --ifm-color-primary-lighter: #008b5b;
+  --ifm-color-primary-lightest: #009d67;
+
+  --ifm-toc-border-color: var(--docs-rule);
+  --ifm-table-border-color: var(--docs-rule);
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-head-background: var(--docs-wash);
+  --ifm-hr-background-color: transparent;
+  --ifm-code-background: var(--docs-wash);
+  --ifm-menu-color: var(--ifm-font-color-secondary);
+  --ifm-menu-color-background-active: transparent;
+  --ifm-menu-color-background-hover: var(--docs-wash);
+  --ifm-navbar-background-color: var(--ifm-background-color);
+  --ifm-footer-background-color: var(--ifm-background-color);
+  --docusaurus-highlighted-code-line-bg: var(--docs-rule);
 }
 
 [data-theme='dark'] {
-  --ifm-color-primary: #818cf8;
-  --ifm-color-primary-dark: #6366f1;
-  --ifm-color-primary-darker: #4f46e5;
-  --ifm-color-primary-darkest: #4338ca;
-  --ifm-color-primary-light: #a5b4fc;
-  --ifm-color-primary-lighter: #c7d2fe;
-  --ifm-color-primary-lightest: #e0e7ff;
-  --docusaurus-highlighted-code-line-bg: rgba(129, 140, 248, 0.2);
+  --ifm-background-color: #0b0e13;
+  --ifm-background-surface-color: #0b0e13;
+  --ifm-font-color-base: #e4efe9;
+  --ifm-font-color-secondary: #9fb2a9;
+  --ifm-heading-color: #e4efe9;
+  --docs-wash: #121821;
+  --docs-rule: #26313a;
+  --ifm-color-primary: #00ff9d;
+  --ifm-color-primary-dark: #00e68d;
+  --ifm-color-primary-darker: #00d985;
+  --ifm-color-primary-darkest: #00b36e;
+  --ifm-color-primary-light: #1affa7;
+  --ifm-color-primary-lighter: #26ffac;
+  --ifm-color-primary-lightest: #4dffbb;
 }
 
-/* Navbar styling */
+/* Rules between regions are dashed, the way a row of hyphens is. */
 .navbar {
-  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  border-bottom: 1px dashed var(--docs-rule);
 }
-
-.navbar__title {
-  font-weight: 700;
-  letter-spacing: -0.025em;
-}
-
-/* Sidebar styling */
 .theme-doc-sidebar-container {
-  border-right: 1px solid var(--ifm-toc-border-color);
+  border-right: 1px dashed var(--docs-rule) !important;
+}
+.table-of-contents__left-border {
+  border-left-style: dashed;
+}
+.markdown hr {
+  height: 0;
+  border: 0;
+  border-top: 1px dashed var(--docs-rule);
 }
 
-/* Code blocks */
-.theme-code-block {
-  border-radius: 8px;
+/* The current page stands in brackets; every item keeps room for them. */
+.menu__link::before,
+.menu__link:not(.menu__link--sublist-caret)::after {
+  content: '[';
+  margin-right: 0.5ch;
+  font-weight: 700;
+  visibility: hidden;
+}
+.menu__link:not(.menu__link--sublist-caret)::after {
+  content: ']';
+  margin: 0 0 0 0.5ch;
+}
+.menu__link--active[aria-current='page']::before,
+.menu__link--active[aria-current='page']:not(.menu__link--sublist-caret)::after {
+  visibility: visible;
 }
 
-/* Links */
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
 .markdown a {
-  text-decoration: none;
+  text-underline-offset: 0.25em;
 }
 
-.markdown a:hover {
-  text-decoration: underline;
+/* Code is set on the wash with a rule, like the command block. */
+.theme-code-block {
+  border: 1px solid var(--docs-rule);
 }
-
-/* Tables */
+.markdown code {
+  border-color: var(--docs-rule);
+}
 .markdown table {
-  display: table;
+  display: block;
   width: 100%;
+  overflow-x: auto;
 }
 
-.markdown table th {
-  background-color: var(--ifm-table-head-background);
+/* An admonition is a ruled box on the wash; its title and icon carry the
+   kind. The theme's bar down one side is dropped. */
+.theme-admonition {
+  border: 1px solid var(--docs-rule);
+  background: var(--docs-wash);
+  color: inherit;
+}
+.theme-admonition.alert--success,
+.theme-admonition.alert--info {
+  --ifm-alert-border-color: var(--ifm-color-primary);
+}
+.theme-admonition > :first-child {
+  color: var(--docs-note, var(--ascii-cyan));
+}
+.theme-admonition.alert--warning {
+  --docs-note: var(--ascii-lamp-amber);
+}
+.theme-admonition.alert--danger {
+  --docs-note: var(--ascii-lamp-red);
 }
 
-/* Footer */
+.pagination-nav__link {
+  border: 1px solid var(--docs-rule);
+}
+
 .footer {
-  background-color: var(--ifm-footer-background-color);
+  --ifm-footer-color: var(--ifm-font-color-secondary);
+  --ifm-footer-link-color: var(--ifm-font-color-secondary);
+  --ifm-footer-title-color: var(--ifm-font-color-base);
+  border-top: 1px dashed var(--docs-rule);
 }
-
 .footer__title {
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* Hero section for landing */
-.hero {
-  background: linear-gradient(135deg, var(--ifm-color-primary-darkest) 0%, var(--ifm-color-primary) 100%);
+/* The art's components are shared with applications that use Tailwind; these
+   are the few utilities they need here. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-
-/* Admonitions */
-.admonition {
-  border-radius: 8px;
+.ascii-track > span {
+  display: block;
 }
-
-/* Search bar */
-.navbar__search-input {
-  border-radius: 6px;
+.ascii-scene {
+  font-size: min(0.75rem, calc((100vw - 2rem) / 32));
 }
-
-/* TOC */
-.table-of-contents__link--active {
-  font-weight: 600;
-}
-
-/* Version badge */
-.badge {
-  border-radius: 4px;
-  font-size: 0.75rem;
-  padding: 0.25rem 0.5rem;
+.ascii-scene .ascii-art,
+.navbar .ascii-art {
+  padding: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
 }

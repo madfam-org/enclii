@@ -215,7 +215,7 @@ export function CanvasTimelineBar({ timeline, onSlotHover, onSlotLeave }: Canvas
       <div ref={containerRef} className="relative">
         <canvas
           ref={canvasRef}
-          className="w-full rounded-[2px] cursor-crosshair"
+          className="w-full cursor-crosshair"
           style={{ height: `${BAR_HEIGHT}px` }}
           role="img"
           aria-label={ariaLabel}

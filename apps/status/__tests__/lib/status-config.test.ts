@@ -49,12 +49,11 @@ describe('STATUS_LABELS', () => {
 })
 
 describe('STATUS_CONFIG', () => {
-  it('has label, dotClass, bgClass, and textClass for each status', () => {
+  it('has label, bgClass, and textClass for each status', () => {
     for (const status of ALL_SERVICE_STATUSES) {
       const config = STATUS_CONFIG[status]
       expect(config).toBeDefined()
       expect(typeof config.label).toBe('string')
-      expect(typeof config.dotClass).toBe('string')
       expect(typeof config.bgClass).toBe('string')
       expect(typeof config.textClass).toBe('string')
     }

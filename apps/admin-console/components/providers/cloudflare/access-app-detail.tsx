@@ -70,7 +70,7 @@ export function AccessAppDetailView({ appId }: { appId: string }) {
               <PoliciesSection policies={data.policies} />
             </div>
             <aside className="space-y-6">
-              <section aria-labelledby="limits-heading" className="border-border bg-card/50 space-y-4 rounded-lg border p-4">
+              <section aria-labelledby="limits-heading" className="ascii-frame bg-card/50 space-y-4 p-4">
                 <h3 id="limits-heading" className="text-sm font-semibold">
                   Usage against limits
                 </h3>
@@ -91,7 +91,7 @@ function HealthBand({ data }: { data: AccessAppDetail }) {
   const app = data.application
   const h = data.health
   return (
-    <section aria-label="Health" className="border-border bg-card/50 rounded-lg border p-5">
+    <section aria-label="Health" className="ascii-frame bg-card/50 p-5">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">

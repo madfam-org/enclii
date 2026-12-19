@@ -169,7 +169,7 @@ The dashboard is drawn in Enclii's ASCII language, which
 [`DESIGN.md`](../../DESIGN.md) at the repository root records. In short:
 
 - **One monospace family, square corners, no shadows.** Set once in
-  `tailwind.config.js` and at the end of `app/globals.css`, not per component.
+  `tailwind.config.js` and `app/ascii.css`, not per component.
 - **Frames.** `Card`, dialogs, menus and list boxes stand in a frame of `+`,
   `-` and `|` (the `.ascii-frame` rule; a border image).
 - **Art.** `components/ascii-art` draws from `lib/ascii-art/art.generated.ts`:
@@ -180,8 +180,10 @@ The dashboard is drawn in Enclii's ASCII language, which
   always say the outcome in text beside it.
 
 The drawings and the palette live in `packages/cli/internal/asciiart`. After
-changing one, run `go generate ./internal/asciiart` in `packages/cli` to
-rewrite `art.generated.ts`; a Go test fails while the two differ. Bright green,
+changing one, run `go generate ./internal/asciiart` in `packages/cli`. It
+rewrites `art.generated.ts` and `app/ascii.css` here, and the same files plus a
+copy of these components in Dispatch, the status page, the landing page and the
+docs site; a Go test fails while any of them differ. Bright green,
 amber and red, and the `@` glyph, are for status only.
 
 ## API Integration

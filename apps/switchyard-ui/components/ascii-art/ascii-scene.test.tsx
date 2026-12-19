@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 
 import { AsciiBar, filledCells } from "./ascii-bar";
+import { AsciiLamp } from "./ascii-lamp";
 import { AsciiScene } from "./ascii-scene";
 import { AsciiTrack } from "./ascii-track";
 import { Brand } from "./brand";
@@ -90,6 +91,17 @@ describe("AsciiBar", () => {
       expect(container.textContent).toMatch(/^\[#*\.*\]$/);
       unmount();
     }
+  });
+});
+
+describe("AsciiLamp", () => {
+  it("tells lit from dark by glyph, hidden unless it is given a label", () => {
+    const { container, rerender } = render(<AsciiLamp />);
+    expect(container.textContent).toBe("(@)");
+    expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
+
+    rerender(<AsciiLamp show="dark" label="Power: off" />);
+    expect(screen.getByRole("img", { name: "Power: off" }).textContent).toBe("( )");
   });
 });
 

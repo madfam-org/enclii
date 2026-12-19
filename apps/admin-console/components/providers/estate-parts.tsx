@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, KeyRound, RefreshCw, Terminal } from 'lucide-react'
+import { ArrowLeft, KeyRound, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Badge } from '@enclii/ui-components/badge'
 import { Button } from '@enclii/ui-components/button'
 import { cn } from '@/lib/utils'
 import type { OperatorResponse } from '@/types/providers'
+import { RefreshIcon } from '@/components/refresh-icon'
+import { AsciiBar } from '@/components/ascii-art/ascii-bar'
 
 // Building blocks shared by the estate-resource pages (one page per resource
 // the operating organization runs: a Storage Box, a tunnel, a bucket, an Access
@@ -89,7 +91,7 @@ export function SkeletonBlock({ className }: { className?: string }) {
 // creates it, and the command that stores it. No value is ever typed here.
 export function NotConfiguredPanel({ title, response }: { title: string; response: OperatorResponse }) {
   return (
-    <div className="border-border bg-card/50 rounded-lg border p-5">
+    <div className="ascii-frame bg-card/50 p-5">
       <div className="flex items-start gap-3">
         <KeyRound className="text-muted-foreground mt-0.5 size-5 shrink-0" />
         <div className="space-y-2 text-sm">
@@ -178,7 +180,7 @@ export function ReadStates({
 export function RefreshButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
   return (
     <Button variant="outline" size="sm" onClick={onClick} disabled={loading} className="gap-2">
-      <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+      <RefreshIcon spinning={loading} />
       Refresh
     </Button>
   )
@@ -213,7 +215,7 @@ export function ResourceHeader({
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="bg-primary/10 border-primary/20 rounded-lg border p-2">
+          <div className="p-2">
             <Icon className="text-primary size-5" />
           </div>
           <div className="min-w-0">
@@ -260,7 +262,7 @@ export function LimitMeter({
   note?: React.ReactNode
 }) {
   const pct = Math.max(0, Math.min(100, row.used_percent ?? (row.limit > 0 ? (row.used / row.limit) * 100 : 0)))
-  const tone = pct >= 90 ? 'bg-status-error' : pct >= 75 ? 'bg-status-warning' : 'bg-primary'
+  const tone = pct >= 90 ? 'text-status-error' : pct >= 75 ? 'text-status-warning' : 'text-primary'
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -268,14 +270,14 @@ export function LimitMeter({
         <span className="text-muted-foreground text-xs tabular-nums">{pct < 0.1 && row.used > 0 ? '<0.1' : pct.toFixed(pct < 10 ? 1 : 0)}%</span>
       </div>
       <div
-        className="bg-muted relative h-2 overflow-hidden rounded-full"
+        className={cn('overflow-hidden text-xs', tone)}
         role="meter"
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Number(pct.toFixed(1))}
       >
-        <div className={cn('absolute inset-y-0 left-0', tone)} style={{ width: `${Math.max(pct, row.used > 0 ? 0.5 : 0)}%` }} />
+        <AsciiBar fraction={pct / 100} cells={32} />
       </div>
       <p className="text-muted-foreground text-xs tabular-nums">
         <span className="text-foreground font-medium">{format(row.used)}</span> of {format(row.limit)} {row.unit}
@@ -299,7 +301,7 @@ export type EstateOperation = {
 // first and applies only the reviewed plan with a reason.
 export function OperationsList({ operations }: { operations: EstateOperation[] }) {
   return (
-    <section aria-labelledby="operations-heading" className="border-border bg-card/50 rounded-lg border p-4">
+    <section aria-labelledby="operations-heading" className="ascii-frame bg-card/50 p-4">
       <h3 id="operations-heading" className="text-sm font-semibold">
         Operations
       </h3>

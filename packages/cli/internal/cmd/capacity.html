@@ -11,17 +11,24 @@
     <style>
       :root {
         color-scheme: dark;
-        --ground: hsl(220 20% 6%);
-        --base: hsl(220 18% 10%);
-        --fg: hsl(160 10% 92%);
-        --muted: #a4b9b2;
-        --line: hsl(180 15% 18%);
-        --accent: #00ffa8;
-        --warn: #f7c37e;
-        --loss: #ff958d;
-        --data: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+        /* The night scheme of DESIGN.md; a test keeps the art colours equal to
+           the palette of package asciiart. */
+        --ground: #0b0e13;
+        --base: #121821;
+        --fg: #e4efe9;
+        --muted: #9fb2a9;
+        --line: #26313a;
+        --steel: #8a9ca6;
+        --dim: #5b6b74;
+        --cyan: #39e0e0;
+        --blue: #5cabff;
+        --violet: #b792ff;
+        --accent: #00ff9d;
+        --warn: #ffb347;
+        --loss: #ff5c5c;
+        --data: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
         accent-color: var(--accent);
-        scrollbar-color: #42564f var(--ground);
+        scrollbar-color: var(--dim) var(--ground);
       }
       * {
         box-sizing: border-box;
@@ -31,8 +38,7 @@
         color: var(--fg);
         background: var(--ground);
         font:
-          15px/1.5 system-ui,
-          sans-serif;
+          15px/1.5 var(--data);
         font-variant-numeric: tabular-nums;
       }
       ::selection {
@@ -66,8 +72,26 @@
         color: var(--fg);
         gap: 9px;
       }
-      .brand svg {
+      /* The wordmark, drawn by package asciiart and scaled as a whole. */
+      .mark {
+        margin: 0;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: pre;
+        zoom: 0.5;
+      }
+      .mark .g {
         color: var(--accent);
+      }
+      .mark .c {
+        color: var(--cyan);
+      }
+      .mark .b {
+        color: var(--blue);
+      }
+      .mark .v {
+        color: var(--violet);
       }
       header span {
         color: var(--muted);
@@ -79,7 +103,7 @@
       }
       .top {
         border-bottom: 1px solid var(--line);
-        background: hsl(220 18% 8%);
+        background: var(--ground);
       }
       h1,
       h2,
@@ -115,8 +139,7 @@
         font: inherit;
         color: var(--fg);
         background: var(--base);
-        border: 1px solid #445857;
-        border-radius: 5px;
+        border: 1px solid var(--dim);
         padding: 9px 11px;
         min-height: 44px;
         width: 100%;
@@ -142,7 +165,7 @@
         color: var(--fg);
       }
       button:active {
-        background: #194038;
+        background: var(--line);
       }
       :focus-visible {
         outline: 2px solid var(--accent);
@@ -198,10 +221,9 @@
         align-items: baseline;
         gap: 12px;
         flex-wrap: wrap;
-        background: #11251f;
+        background: var(--base);
         padding: 15px 20px;
-        border: 1px solid #285142;
-        border-radius: 6px;
+        border: 1px solid var(--line);
       }
       .answer strong {
         font-size: 20px;
@@ -210,11 +232,10 @@
       }
       .answer span {
         font-size: 14px;
-        color: #bed4ca;
+        color: var(--muted);
       }
       .answer.blocked {
-        background: #2c1b1b;
-        border-color: #693c37;
+        border-color: var(--loss);
       }
       .answer.blocked strong,
       .neg {
@@ -251,40 +272,31 @@
         color: var(--fg);
         font-size: 14px;
       }
-      .track {
-        height: 9px;
-        background: #273138;
-        position: relative;
-        display: flex;
-        margin-top: 9px;
+      /* A bar of characters: [#####.......|...] */
+      .bar {
+        overflow: hidden;
+        margin-top: 4px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: pre;
+      }
+      .bar,
+      .free {
+        color: var(--dim);
       }
       .used {
-        background: #77968e;
-      }
-      .free {
-        background: var(--accent);
+        color: var(--cyan);
       }
       .line {
-        position: absolute;
-        top: -3px;
-        bottom: -3px;
-        width: 2px;
-        background: var(--warn);
+        color: var(--violet);
       }
       .legend {
         justify-content: flex-start;
         flex-wrap: wrap;
         gap: 7px 20px;
       }
-      .legend i {
-        display: inline-block;
-        width: 10px;
-        height: 10px;
-        margin-right: 7px;
-      }
-      .legend .floor {
-        background: var(--warn);
-        width: 2px;
+      .legend b {
+        margin-right: 1ch;
       }
       .note {
         margin-top: 12px;
@@ -306,7 +318,6 @@
         background: var(--base);
         border: 1px solid var(--line);
         padding: 19px 22px;
-        border-radius: 6px;
       }
       .impact p {
         font-size: 14px;
@@ -355,16 +366,14 @@
         font-size: 14px;
         border-bottom: 1px solid var(--line);
         color: var(--fg);
-        border-radius: 0;
         min-height: 47px;
       }
       .host:hover {
-        background: #1a2929;
+        background: var(--base);
       }
       .host[aria-pressed="true"] {
         color: var(--accent);
-        background: #12352b;
-        border-radius: 4px;
+        background: var(--line);
       }
       .hostnums {
         font-size: 14px;
@@ -480,9 +489,6 @@
         }
         .brand {
           font-size: 15px;
-        }
-        .brand svg {
-          width: 19px;
         }
         main {
           padding-top: 22px;
@@ -627,16 +633,7 @@
     <div class="top">
       <header>
         <div class="brand">
-          <svg
-            aria-hidden="true"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            fill="none"
-            stroke-width="1.8"
-          >
-            <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" stroke-linejoin="round" /></svg
+          <pre class="mark" aria-hidden="true">__WORDMARK__</pre
           >Dispatch<span>Enclii / Private worksheet</span>
         </div>
         <time id="snapshot"></time>
@@ -670,8 +667,9 @@
       <noscript>Enable JavaScript to calculate pod estimates in this file.</noscript>
       <div class="ledger">
         <div class="legend">
-          <span><i class="used"></i>Requested</span><span><i class="free"></i>Available</span
-          ><span><i class="floor"></i>Reserve boundary</span>
+          <span><b class="used" aria-hidden="true">#</b>Requested</span
+          ><span><b class="free" aria-hidden="true">.</b>Available</span
+          ><span><b class="line" aria-hidden="true">|</b>Reserve boundary</span>
         </div>
         <div id="workers"></div>
         <p class="note" id="demand"></p>
@@ -814,8 +812,13 @@
               "</small></div>" +
               left
                 .map((l, i) => {
-                  let portion = Math.min(100, (100 * demand[i]) / alloc[i]),
-                    free = Math.max(0, 100 - pct - portion);
+                  const cells = 18,
+                    used = Math.min(cells, Math.ceil((cells * demand[i]) / alloc[i] || 0)),
+                    edge = Math.round((cells * (100 - pct)) / 100);
+                  const part = (kind, glyph, from, to) =>
+                    '<span class="' + kind + '">' + glyph.repeat(Math.max(0, to - from)) + "</span>";
+                  const span = (from, to) =>
+                    part("used", "#", from, Math.min(used, to)) + part("free", ".", Math.max(used, from), to);
                   return (
                     '<div class="measure"><div class="row"><span>' +
                     units[i] +
@@ -823,13 +826,11 @@
                     (l < 0 ? "neg" : "") +
                     '">' +
                     value(l, i) +
-                    '</b></div><div aria-hidden="true" class="track"><span class="used" style="width:' +
-                    portion +
-                    '%"></span><span class="free" style="width:' +
-                    free +
-                    '%"></span><i class="line" style="left:' +
-                    (100 - pct) +
-                    '%"></i></div></div>'
+                    '</b></div><div aria-hidden="true" class="bar">[' +
+                    span(0, edge) +
+                    '<span class="line">|</span>' +
+                    span(edge, cells) +
+                    "]</div></div>"
                   );
                 })
                 .join("") +
