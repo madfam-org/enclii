@@ -59,7 +59,7 @@ configMapGenerator:
 # (commit-digests runs `kustomize edit set image roundhouse-worker=...`,
 # which rewrites both newName and digest). Do not hand-edit.
 images:
-- digest: sha256:b992de9f1caab2cb7d3ab36bafff0a4c32729f1ced66944827c1991ef2d97d48
+- digest: sha256:a94409dca3b46f978799d7ca4edacabb4bb59d5c4fb7162fe4fea2febb77b581
   name: docs-site
   newName: ghcr.io/madfam-org/enclii/docs-site
 - digest: sha256:3e9e1bae3c29bbd5a1b37bf04a0cfd381b9bd7f39c0ba2ae992c677faddbb11e
@@ -71,7 +71,7 @@ images:
 - digest: sha256:522fcf6b6156a705419a28517373b8f681d2750509b275b39dff4283295c30c4
   name: roundhouse-worker
   newName: ghcr.io/madfam-org/enclii/roundhouse-worker
-- digest: sha256:6fd3feaa6934d24176b24e87858b941e03525c8c638df853b4b62a1908bb93cf
+- digest: sha256:f168bc4596f8843f33ecac6861a7407c5c34d26eeb6666d58b2926196227b48d
   name: switchyard-api
   newName: ghcr.io/madfam-org/enclii/switchyard-api
 - digest: sha256:c9d3fbd4d415ba49211a3721116c75f7ca2e6ea183141e9f0e170a200d91bdef
