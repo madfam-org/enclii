@@ -283,7 +283,8 @@ type localDeliveryContract struct {
 }
 
 // localDeliveryPlatforms names the fixed workstation destinations from the
-// November 22 and 23 owner rulings. The Wave 2 entries additionally pin the
+// November 22 and 23 owner rulings, and Kalya's from the December 19 one
+// (internal-devops RFC 0105, PHC-8). Every entry after the first two pins the
 // Janua audience and scope before the existing intake and Keychain sequence.
 var localDeliveryPlatforms = map[string]localDeliveryContract{
 	"ops-agents-dhanam-cogs":        {service: "madfam-ops-agents-dhanam-cogs"},
@@ -293,6 +294,7 @@ var localDeliveryPlatforms = map[string]localDeliveryContract{
 	"ops-agents-nauta-cogs":         {service: "madfam-ops-agents-nauta-cogs", audience: "nauta-api", scope: "nauta-cogs:read"},
 	"ops-agents-enclii-cogs":        {service: "madfam-ops-agents-enclii-cogs", audience: "janua.dev", scope: "enclii-cogs:read"},
 	"ops-agents-phynd-crm-pipeline": {service: "madfam-ops-agents-phynd-crm-pipeline", audience: "phynd-crm", scope: "phynd-crm-pipeline:read"},
+	"ops-agents-kalya-premises":     {service: "madfam-ops-agents-kalya-premises", audience: "kalya", scope: "kalya:premises_read"},
 }
 
 // validateLocalDelivery refuses local_delivery anywhere but a reviewed
