@@ -234,6 +234,7 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 			DryRun:      false,
 			Summary:     dry.Summary,
 			Data:        data,
+			Next:        []string{"verify from outside with a browser user agent: the page HTML should " + cloudflareWebAnalyticsVerifyPhrase(strings.ToLower(strings.TrimSpace(req.Args["injection"])) == "on")},
 		}, http.StatusOK
 	}
 
@@ -389,12 +390,14 @@ func writesAttempted(applied []gin.H) int {
 }
 
 // rumSatisfies reports whether a zone rum value already gives the requested
-// injection state. "manual" means a hand-installed snippet: Cloudflare injects
-// nothing, so it satisfies "off". Cloudflare also reports "manual" right after
-// rum is switched off while the zone's Web Analytics site is in snippet mode
-// (seen on 2026-12-19): treating it as "not off" made the dry run propose a
-// change with no effect, forever, and the re-read after a site write flag a
-// correct apply as diverged.
+// injection state. Cloudflare's API lists "manual" without defining it; its
+// Web Analytics docs map the matching dashboard mode ("Enable with JS Snippet
+// installation") to a snippet that must be installed by hand, and a live zone
+// whose rum read "manual" served no beacon (checked with a browser user agent,
+// 2026-12-19 UTC). So "manual" is taken to satisfy "off"; the operation's
+// verify step (a browser-UA fetch of the page) stays the proof. Treating it as
+// "not off" made the dry run propose a change with no effect, forever, and the
+// checks after the writes flag a correct apply as failed.
 func rumSatisfies(value string, injectionOn bool) bool {
 	if injectionOn {
 		return value == "on"
