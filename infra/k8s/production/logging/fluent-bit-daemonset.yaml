@@ -130,7 +130,7 @@ data:
         storage.max_chunks_up 32
         storage.backlog.mem_limit 16M
 
-    # Tail all pod logs from the standard K8s log path
+    # Tail pod logs from the standard K8s log path
     [INPUT]
         Name              tail
         Tag               kube.*
@@ -143,6 +143,9 @@ data:
         # (2026-07-28 blackout follow-up #2). The symlink targets live under
         # /var/log/pods inside the same read-only /var/log hostPath mount.
         Path              /var/log/containers/*.log
+        # Keep delivery diagnostics in pod logs so a Loki error cannot
+        # generate more traffic to the same output.
+        Exclude_Path      /var/log/containers/fluent-bit-*_logging_fluent-bit-*.log,/var/log/containers/loki-*_logging_loki-*.log
         Parser            cri
         DB                /var/fluent-bit/state/tail-pods.db
         DB.locking        true
@@ -236,8 +239,8 @@ spec:
         # strings, not real checksums — a ConfigMap edit does NOT roll pods by
         # itself. Bump the rev suffix in the same commit as any config change
         # (2026-07-28: r2 Inotify_Watcher false; r3 containers path + tag prefix;
-        # 2026-10-17: r4 filesystem buffering).
-        checksum/config: "fluent-bit-config-r4"
+        # 2026-10-17: r4 filesystem buffering; r5 pipeline log exclusions).
+        checksum/config: "fluent-bit-config-r5"
         checksum/parsers: "fluent-bit-parsers"
     spec:
       serviceAccountName: fluent-bit
