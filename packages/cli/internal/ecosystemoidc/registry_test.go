@@ -989,7 +989,8 @@ func TestLoadRegistry_dhanamMachineEdgesSorted(t *testing.T) {
 // COGS MCP consumers (2026-11-06, RFC 0051 ruling M3): Selva's agent fleet and
 // the ops agents get ONE machine client each per platform with a native COGS
 // MCP. Each is org-bound to madfam-ecosystem, holds exactly the platform's
-// <platform>-cogs:read scope (one colon), and uses the platform's EXISTING API
+// <platform>-cogs:read scope (one colon; the ops agents' Dhanam client one more,
+// see below), and uses the platform's EXISTING API
 // audience, since Janua refuses client_credentials for a protected resource.
 func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	reg, err := LoadRegistry("")
@@ -1036,14 +1037,21 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 			assert.Equal(t, audience, jc.Audience, id)
 			assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 				"%s: org-bound to madfam-ecosystem so the token carries org_id and tenant_id", id)
-			assert.Equal(t, []string{platform + "-cogs:read"}, jc.AllowedScopes, id)
-			assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, jc.AllowedScopes[0],
-				"Janua registers only namespace:action scopes")
+			scopes, only := []string{platform + "-cogs:read"}, platform+"-cogs:read only"
+			if id == "ops-agents-dhanam-cogs" {
+				// internal-devops RFC 0105 PHC-8 (2026-12-19): one more read, for totals of the equipment register.
+				scopes, only = append(scopes, "dhanam:equipment-read"), "dhanam-cogs:read and dhanam:equipment-read only"
+			}
+			assert.Equal(t, scopes, jc.AllowedScopes, id)
+			for _, scope := range jc.AllowedScopes {
+				assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, scope,
+					"Janua registers only namespace:action scopes")
+			}
 			assert.Equal(t, []string{"client_credentials"}, jc.GrantTypes, id)
 			assert.Empty(t, jc.RedirectURIs, id)
 			require.NotNil(t, jc.IsConfidential, id)
 			assert.True(t, jc.confidential(), id)
-			assert.Contains(t, jc.Description, platform+"-cogs:read only", id)
+			assert.Contains(t, jc.Description, only, id)
 			// RFC 0051 §6 as amended 2026-11-22: only the ops agents' Karafiel
 			// client lists the bound tenant's fiscal identity tool.
 			assert.Equal(t, id == "ops-agents-karafiel-cogs", strings.Contains(jc.Description, "fiscal_tenant_identity"), id)
@@ -1139,7 +1147,7 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 		}
 	}
 	require.Equal(t, 28, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal and Kalya.
-	require.Equal(t, 49, machines) // Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2), Nauta's converge-dash estate census reader (RFC 0094 P4) and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 50, machines) // Includes the ops agents' Kalya premises reader (internal-devops RFC 0105). Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2), Nauta's converge-dash estate census reader (RFC 0094 P4) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()
