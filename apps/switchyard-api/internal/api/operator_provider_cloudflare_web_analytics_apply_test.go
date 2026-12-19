@@ -18,13 +18,23 @@ import (
 // fakeWebAnalytics is a Cloudflare API holding one zone (site.example) and the
 // account's Web Analytics sites. It records every write.
 type fakeWebAnalytics struct {
-	t        *testing.T
-	sites    []cloudflare.WebAnalyticsSite
-	refuse   bool // answer the site list with 403 / code 10000
-	keepOn   bool // accept the PUT but leave auto_install on
-	emptyPut bool // accept the PUT and answer with an empty result
-	writes   []string
-	lastBody map[string]any
+	t *testing.T
+	// rum is the zone's rum setting ("on" when empty); rumLocked makes it
+	// not editable; rumKeep accepts a PATCH but keeps the old value.
+	rum       string
+	rumLocked bool
+	rumKeep   bool
+	// rumRefuse answers the rum read with 403; rumWriteError fails the PATCH;
+	// siteResetsRum makes a site PUT move rum to "manual".
+	rumRefuse     bool
+	rumWriteError bool
+	siteResetsRum bool
+	sites         []cloudflare.WebAnalyticsSite
+	refuse        bool // answer the site list with 403 / code 10000
+	keepOn        bool // accept the PUT but leave auto_install on
+	emptyPut      bool // accept the PUT and answer with an empty result
+	writes        []string
+	lastBody      map[string]any
 }
 
 func (f *fakeWebAnalytics) serve(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +43,33 @@ func (f *fakeWebAnalytics) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(body)
 	}
+	if f.rum == "" {
+		f.rum = "on"
+	}
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/zones/z1/settings/rum":
+		if f.rumRefuse {
+			write(http.StatusForbidden, cloudflare.APIResponse[any]{Errors: []cloudflare.APIError{{Code: 10000, Message: "Authentication error"}}})
+			return
+		}
+		write(http.StatusOK, cloudflare.APIResponse[cloudflare.ZoneSetting]{Success: true,
+			Result: cloudflare.ZoneSetting{ID: "rum", Value: f.rum, Editable: !f.rumLocked}})
+	case r.Method == http.MethodPatch && r.URL.Path == "/zones/z1/settings/rum":
+		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
+		if f.rumWriteError {
+			write(http.StatusInternalServerError, cloudflare.APIResponse[any]{Errors: []cloudflare.APIError{{Code: 1000, Message: "internal error"}}})
+			return
+		}
+		var body struct {
+			Value string `json:"value"`
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		if !f.rumKeep {
+			f.rum = body.Value
+		}
+		write(http.StatusOK, cloudflare.APIResponse[cloudflare.ZoneSetting]{Success: true,
+			Result: cloudflare.ZoneSetting{ID: "rum", Value: f.rum, Editable: true}})
 	case r.Method == http.MethodGet && r.URL.Path == "/zones":
 		zones := []cloudflare.Zone{{ID: "z1", Name: "site.example", Status: "active"}}
 		write(http.StatusOK, cloudflare.APIResponse[[]cloudflare.Zone]{
@@ -52,6 +88,9 @@ func (f *fakeWebAnalytics) serve(w http.ResponseWriter, r *http.Request) {
 		f.lastBody = map[string]any{}
 		_ = json.Unmarshal(body, &f.lastBody)
 		tag := strings.TrimPrefix(r.URL.Path, "/accounts/a/rum/site_info/")
+		if f.siteResetsRum {
+			f.rum = "manual"
+		}
 		if f.emptyPut {
 			write(http.StatusOK, map[string]any{"success": true, "errors": []any{}, "messages": []any{}, "result": map[string]any{}})
 			return
@@ -111,8 +150,8 @@ func TestWebAnalyticsApplyExecutesThePlanTheDryRunShowed(t *testing.T) {
 		t.Fatalf("dry-run status = %q (%s), want ready_to_apply", dry.Status, dry.Summary)
 	}
 	data := dry.Data.(gin.H)
-	if data["changes"] != 1 || data["site_tag"] != "s1" {
-		t.Fatalf("dry-run data = %v, want one change on site s1", data)
+	if data["changes"] != 2 || data["site_tag"] != "s1" {
+		t.Fatalf("dry-run data = %v, want two changes (rum and site s1's auto_install)", data)
 	}
 	if len(fake.writes) != 0 {
 		t.Fatalf("the dry run wrote %v", fake.writes)
@@ -122,8 +161,12 @@ func TestWebAnalyticsApplyExecutesThePlanTheDryRunShowed(t *testing.T) {
 	if code != http.StatusOK || resp.Status != "succeeded" {
 		t.Fatalf("apply = %d %q (%s, %v), want 200 succeeded", code, resp.Status, resp.Summary, resp.Warnings)
 	}
-	if len(fake.writes) != 1 || fake.writes[0] != "PUT /accounts/a/rum/site_info/s1" {
-		t.Fatalf("writes = %v, want one PUT to site s1", fake.writes)
+	want := []string{"PATCH /zones/z1/settings/rum", "PUT /accounts/a/rum/site_info/s1"}
+	if len(fake.writes) != 2 || fake.writes[0] != want[0] || fake.writes[1] != want[1] {
+		t.Fatalf("writes = %v, want %v: the zone switch first, then the site", fake.writes, want)
+	}
+	if fake.rum != "off" {
+		t.Fatalf("rum = %q after the apply, want off", fake.rum)
 	}
 	if fake.lastBody["auto_install"] != false || fake.lastBody["zone_tag"] != "z1" || len(fake.lastBody) != 2 {
 		t.Fatalf("body = %v, want only auto_install=false and zone_tag=z1", fake.lastBody)
@@ -131,7 +174,7 @@ func TestWebAnalyticsApplyExecutesThePlanTheDryRunShowed(t *testing.T) {
 
 	// Run again: nothing left to do, nothing written.
 	again, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
-	if code != http.StatusOK || again.Status != "noop" || len(fake.writes) != 1 {
+	if code != http.StatusOK || again.Status != "noop" || len(fake.writes) != 2 {
 		t.Fatalf("second apply = %d %q with writes %v, want 200 noop and no new write", code, again.Status, fake.writes)
 	}
 }
@@ -172,16 +215,15 @@ func TestWebAnalyticsApplyWithoutASite(t *testing.T) {
 	fake := &fakeWebAnalytics{sites: []cloudflare.WebAnalyticsSite{}}
 	h := newWebAnalyticsTestHandler(t, fake)
 
-	off, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
-	if code != http.StatusOK || off.Status != "noop" {
-		t.Fatalf("off without a site = %d %q, want 200 noop", code, off.Status)
-	}
+	// "on" first: rum is already on, and there is no site to set.
 	on, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("on"))
-	if code != http.StatusConflict || on.Status != "site_absent" {
-		t.Fatalf("on without a site = %d %q, want 409 site_absent", code, on.Status)
+	if code != http.StatusConflict || on.Status != "site_absent" || len(fake.writes) != 0 {
+		t.Fatalf("on without a site = %d %q with writes %v, want 409 site_absent and no write", code, on.Status, fake.writes)
 	}
-	if len(fake.writes) != 0 {
-		t.Fatalf("writes = %v, want none", fake.writes)
+	// "off" still switches the zone's rum: that is what the edge follows.
+	off, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusOK || off.Status != "succeeded" || len(fake.writes) != 1 || fake.writes[0] != "PATCH /zones/z1/settings/rum" {
+		t.Fatalf("off without a site = %d %q with writes %v, want 200 succeeded and one rum PATCH", code, off.Status, fake.writes)
 	}
 }
 
@@ -221,6 +263,113 @@ func TestWebAnalyticsApplyRefusesASubdomain(t *testing.T) {
 	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, req)
 	if code != http.StatusBadRequest || resp.Status != "invalid_request" || len(fake.writes) != 0 {
 		t.Fatalf("apply = %d %q with writes %v, want 400 invalid_request and no write", code, resp.Status, fake.writes)
+	}
+}
+
+// The zone switch is the one the edge follows. If Cloudflare keeps it on, the
+// apply fails and does not go on to write the site: half a change reported as
+// done is the failure this operation first shipped with.
+func TestWebAnalyticsApplyStopsWhenTheZoneSwitchDoesNotMove(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite(), rumKeep: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_apply_failed" {
+		t.Fatalf("apply = %d %q, want 502 provider_apply_failed", code, resp.Status)
+	}
+	if len(fake.writes) != 1 || fake.writes[0] != "PATCH /zones/z1/settings/rum" {
+		t.Fatalf("writes = %v, want only the rum PATCH: no site write after the switch did not move", fake.writes)
+	}
+}
+
+func TestWebAnalyticsApplyRefusesANonEditableZoneSwitch(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite(), rumLocked: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusConflict || resp.Status != "not_editable" || len(fake.writes) != 0 {
+		t.Fatalf("apply = %d %q with writes %v, want 409 not_editable and no write", code, resp.Status, fake.writes)
+	}
+}
+
+// The state the first version left behind on the live zone: auto_install
+// already off, rum still on. The dry run must plan the rum change.
+func TestWebAnalyticsApplyPlansRumWhenOnlyTheSiteIsOff(t *testing.T) {
+	sites := injectingSite()
+	sites[1].AutoInstall = boolPtr(false)
+	fake := &fakeWebAnalytics{sites: sites}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	dry := h.handleProviderCloudflareWebAnalyticsApplyDryRun(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	data := dry.Data.(gin.H)
+	if dry.Status != "ready_to_apply" || data["changes"] != 1 {
+		t.Fatalf("dry run = %q with %v changes, want ready_to_apply with one change (rum)", dry.Status, data["changes"])
+	}
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusOK || resp.Status != "succeeded" || len(fake.writes) != 1 || fake.rum != "off" {
+		t.Fatalf("apply = %d %q with writes %v and rum %q, want 200 succeeded, one write, rum off", code, resp.Status, fake.writes, fake.rum)
+	}
+}
+
+// A refused rum read names the zone permission, and writes nothing.
+func TestWebAnalyticsApplyRefusedRumReadNamesZoneSettings(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite(), rumRefuse: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_read_failed" || len(fake.writes) != 0 {
+		t.Fatalf("apply = %d %q with writes %v, want 502 provider_read_failed and no write", code, resp.Status, fake.writes)
+	}
+	if len(resp.Next) == 0 || !strings.Contains(resp.Next[0], "Zone Settings") {
+		t.Fatalf("next = %v, want the Zone Settings permission named", resp.Next)
+	}
+}
+
+// A rum PATCH that errors stops the apply before the site.
+func TestWebAnalyticsApplyRumWriteErrorStopsBeforeTheSite(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite(), rumWriteError: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_apply_failed" || len(fake.writes) != 1 {
+		t.Fatalf("apply = %d %q with writes %v, want 502 provider_apply_failed after the rum PATCH only", code, resp.Status, fake.writes)
+	}
+}
+
+// Cloudflare couples the fields: a site write that moves rum back must not
+// read as success.
+func TestWebAnalyticsApplyReadsRumAgainAfterTheSiteWrite(t *testing.T) {
+	fake := &fakeWebAnalytics{sites: injectingSite(), siteResetsRum: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_apply_failed" {
+		t.Fatalf("apply = %d %q, want 502 provider_apply_failed when the site write moved rum", code, resp.Status)
+	}
+}
+
+// "manual" is named, and a value outside on/off/manual is a read failure.
+func TestWebAnalyticsApplyRumValues(t *testing.T) {
+	manual := &fakeWebAnalytics{sites: injectingSite(), rum: "Manual"}
+	dry := newWebAnalyticsTestHandler(t, manual).handleProviderCloudflareWebAnalyticsApplyDryRun(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if dry.Status != "ready_to_apply" || len(dry.Warnings) == 0 || !strings.Contains(dry.Warnings[0], "manual") {
+		t.Fatalf("manual: %q %v, want ready_to_apply with a warning naming manual", dry.Status, dry.Warnings)
+	}
+	odd := &fakeWebAnalytics{sites: injectingSite(), rum: "maybe"}
+	resp, code := newWebAnalyticsTestHandler(t, odd).handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusBadGateway || resp.Status != "provider_read_failed" || len(odd.writes) != 0 {
+		t.Fatalf("unrecognised rum = %d %q with writes %v, want 502 provider_read_failed and no write", code, resp.Status, odd.writes)
+	}
+}
+
+// Turning injection on for a site that is not measuring is warned about.
+func TestWebAnalyticsApplyWarnsOnForASiteNotMeasuring(t *testing.T) {
+	sites := injectingSite()
+	sites[1].Ruleset.Enabled = false
+	fake := &fakeWebAnalytics{sites: sites, rum: "off"}
+	dry := newWebAnalyticsTestHandler(t, fake).handleProviderCloudflareWebAnalyticsApplyDryRun(t.Context(), webAnalyticsOp, webAnalyticsReq("on"))
+	if dry.Status != "ready_to_apply" || len(dry.Warnings) == 0 || !strings.Contains(dry.Warnings[0], "not measuring") {
+		t.Fatalf("dry run = %q %v, want a warning that the site is not measuring", dry.Status, dry.Warnings)
 	}
 }
 
