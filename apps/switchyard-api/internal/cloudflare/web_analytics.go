@@ -21,15 +21,18 @@ import (
 // script, so every page logs a CSP error and the beacon measures nothing.
 // A managed client site hit exactly this on 2026-12-18.
 //
-// The switch is NOT a zone setting, so zone-settings-apply cannot reach it (see
-// enclii#877, which asks for wider zone-setting coverage). It lives on the
-// account's Web Analytics site for the zone:
+// Two fields decide it. The edge follows the ZONE setting `rum`
+// (/zones/{id}/settings/rum: on, off or manual), which the generic
+// GetZoneSetting/SetZoneSetting read and write. This file covers the other: the
+// account's Web Analytics site for the zone, whose `auto_install` is the mode
+// the dashboard lists ("Automatic setup" or "JS Snippet installation"):
 //
 //	GET /accounts/{account_id}/rum/site_info/list      (Account Settings Read)
 //	PUT /accounts/{account_id}/rum/site_info/{site_tag} (Account Settings Write)
 //
-// `auto_install` is the field that decides whether Cloudflare injects the
-// snippet into orange-clouded pages. It is the only field this client writes.
+// Writing auto_install alone does NOT stop the injection: on 2026-12-19 it read
+// false for 28 minutes while the zone's rum stayed "on" and every page still
+// carried the beacon. auto_install is the only field this client writes.
 
 // WebAnalyticsSite is one entry from the account's Web Analytics site list.
 //

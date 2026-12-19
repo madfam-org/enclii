@@ -315,30 +315,40 @@ Cloudflare enables Web Analytics on proxied zones by default and injects its
 beacon (`static.cloudflareinsights.com/beacon.min.js`) into the HTML a browser
 receives. A site whose Content-Security-Policy allows only its own scripts
 blocks it: every page logs a CSP error and nothing is measured.
-`web-analytics-apply` sets the one switch that decides this, the `auto_install`
-field of the account's Web Analytics site for the zone. It is not a zone
-setting, so `zone-settings-apply` cannot reach it.
+
+Two fields decide it, and `web-analytics-apply` sets both, in this order:
+
+1. The zone setting `rum` (`on`, `off` or `manual`), the switch the edge
+   follows.
+2. The `auto_install` field of the account's Web Analytics site for the zone,
+   the mode the dashboard lists ("Automatic setup" or "JS Snippet
+   installation").
+
+Setting only the second does not stop the injection: on 2026-12-19 a zone
+kept the beacon for 28 minutes with `auto_install` false and `rum` still `on`.
 
 ```bash
 enclii providers cloudflare web-analytics-apply example.com --injection off
 enclii providers cloudflare web-analytics-apply example.com --injection off --apply --reason "CSP blocks the injected beacon"
-curl -s -A 'Mozilla/5.0' https://example.com/ | grep -c cloudflareinsights   # expect 0 (allow a minute)
+curl -s -A 'Mozilla/5.0' https://example.com/ | grep -c cloudflareinsights   # expect 0 (allow a few minutes)
 ```
 
 The injection only reaches browser-like requests, so check with a browser user
-agent. `--injection on` turns it back on. The target must be the zone's apex,
-because the switch covers the whole zone. The operation sends only
-`auto_install` and the zone; it does not create or delete Web Analytics sites.
-Cloudflare does not document whether that update keeps fields it is not sent:
-the apply warns if the site's measuring flag changed, and the EU exclusion,
-which the API cannot read, is worth checking in the dashboard after turning
-injection back on. A zone with no Web Analytics site already injects nothing
-(`off` is a no-op, `on` answers `site_absent`). The operation needs platform
-rank, as it writes an account-level site for any zone in the account.
+agent. `--injection on` turns both back on. The target must be the zone's apex,
+because both fields cover the whole zone. If the zone switch does not move,
+the apply stops before the site and reports a failure. The operation does not
+create or delete Web Analytics sites. Cloudflare does not document whether the
+site update keeps fields it is not sent: the apply warns if the site's
+measuring flag changed, and the EU exclusion, which the API cannot read, is
+worth checking in the dashboard after turning injection back on. A zone with
+no Web Analytics site gets only its `rum` switched (`on` answers
+`site_absent`). The operation needs platform rank, as it writes an
+account-level site for any zone in the account.
 
-The reads and writes need **Account Settings: Read** and **Account Settings:
-Edit** on switchyard-api's Cloudflare token. A dry run that answers
-`provider_read_failed` with a refused token names the permission to add.
+The token needs **Zone Settings: Edit** (for `rum`) and **Account Settings:
+Read** and **Edit** (for the site; Cloudflare accepts only Read for listing
+sites). A dry run that answers `provider_read_failed` with a refused token
+names the permission to add.
 
 ## Cloudflare redirects
 
