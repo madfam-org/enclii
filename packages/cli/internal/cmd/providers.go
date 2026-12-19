@@ -35,6 +35,7 @@ once the server-side provider adapter supports the operation.`,
 		{name: "zones", short: "Inspect the account's Cloudflare zone inventory", readOnly: true},
 		{name: "zone-add-apply", short: "Create the Cloudflare zone for an apex domain", readOnly: false},
 		{name: "zone-settings-apply", short: "Apply Enclii's HTTPS posture to a zone", readOnly: false},
+		{name: "web-analytics-apply", short: "Turn Cloudflare's automatic Web Analytics beacon injection on or off for a zone", readOnly: false},
 		{name: "dns", short: "Inspect or plan DNS record changes", readOnly: true},
 		{name: "dns-apply", short: "Apply DNS record changes", readOnly: false},
 		{name: "redirects", short: "Inspect a zone's Redirect Rules and forwarding Page Rules", readOnly: true},
@@ -178,6 +179,7 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var allowLiveRecords bool
 	var snapshotDescription string
 	var deleteProtection string
+	var injection string
 	var snapshotPlan snapshotPlanFlags
 	var stream string
 	cmd := &cobra.Command{
@@ -247,6 +249,14 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 			}
 			if provider == "hetzner" && action == "storage-snapshot-apply" && strings.TrimSpace(snapshotDescription) != "" {
 				extra["description"] = strings.TrimSpace(snapshotDescription)
+			}
+			if provider == "cloudflare" && action == "web-analytics-apply" {
+				switch strings.ToLower(strings.TrimSpace(injection)) {
+				case "on", "off":
+					extra["injection"] = strings.ToLower(strings.TrimSpace(injection))
+				default:
+					return &exitcodes.ValidationError{Err: fmt.Errorf("--injection must be on or off")}
+				}
 			}
 			if provider == "hetzner" && action == "storage-protection-apply" {
 				switch strings.ToLower(strings.TrimSpace(deleteProtection)) {
@@ -338,6 +348,9 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	}
 	if provider == "hetzner" && action == "storage-protection-apply" {
 		cmd.Flags().StringVar(&deleteProtection, "delete-protection", "", "Desired delete protection: on or off (required)")
+	}
+	if provider == "cloudflare" && action == "web-analytics-apply" {
+		cmd.Flags().StringVar(&injection, "injection", "", "Cloudflare's automatic Web Analytics beacon injection: on or off (required)")
 	}
 	if provider == "hetzner" && action == "storage-snapshot-plan-apply" {
 		cmd.Long = snapshotPlanApplyLong

@@ -64,7 +64,9 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 	// actions that require platform rank like the operations above: the R2
 	// usage read answers for the platform's whole Cloudflare account, any
 	// bucket; an edge redirect answers for any hostname in a shared zone and
-	// so reaches every tenant's traffic there (dry run included).
+	// so reaches every tenant's traffic there (dry run included). The Web
+	// Analytics switch writes an account-level site for any zone in the
+	// account, so it needs the rank too.
 	//
 	// The hetzner provider addresses the operating organization's own estate
 	// (its servers, Storage Boxes and network), so every hetzner action,
@@ -81,7 +83,7 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 			tenantZero(c)
 			return
 		}
-		if c.Param("provider") == "cloudflare" && (c.Param("action") == "r2" || c.Param("action") == "redirect-apply" || c.Param("action") == cloudflareRouteDeleteAction) {
+		if c.Param("provider") == "cloudflare" && (c.Param("action") == "r2" || c.Param("action") == "redirect-apply" || c.Param("action") == cloudflareRouteDeleteAction || c.Param("action") == "web-analytics-apply") {
 			platformOperator(c)
 			return
 		}
