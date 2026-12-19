@@ -66,9 +66,9 @@ func TestStylesheet(t *testing.T) {
 			assert.Contains(t, rules, ".ascii-"+c.Name+" { color: var(--ascii-"+c.Name+"); }", app.Dir)
 		}
 		// The frame is drawn in the scheme's dim.
-		assert.Contains(t, light, "fill='%237f9288'")
-		assert.Contains(t, dark, "fill='%235b6b74'")
-		assert.Equal(t, 8, strings.Count(light, "%3Ctext "), "eight glyphs around an empty middle")
+		assert.Contains(t, light, "stroke='%237f9288'")
+		assert.Contains(t, dark, "stroke='%235b6b74'")
+		assert.NotContains(t, css, "%3Ctext", "Chrome 156 drops the edges of a frame made of SVG text")
 	}
 }
 

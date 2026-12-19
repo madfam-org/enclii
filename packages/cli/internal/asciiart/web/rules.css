@@ -87,17 +87,17 @@ th,
 /* Badges read as bracketed tokens: [ production ]. The selector is the class
    list the shared Badge and the dashboard's StatusBadge both start with; a
    badge an application draws itself carries the class ascii-token. */
-:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs.font-semibold) {
+:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs) {
   border-width: 0;
   padding-inline: 0.5ch;
   white-space: nowrap;
 }
-:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs.font-semibold)::before {
+:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs)::before {
   content: "[";
   margin-right: 0.5ch;
   opacity: 0.7;
 }
-:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs.font-semibold)::after {
+:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs)::after {
   content: "]";
   margin-left: 0.5ch;
   opacity: 0.7;

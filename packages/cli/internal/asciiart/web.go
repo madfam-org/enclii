@@ -82,9 +82,15 @@ func (a WebApp) Stylesheet() string {
 	return b.String()
 }
 
-// paletteCSS is the palette as custom properties, with the frame: + - and |
-// as a border image. An image cannot read a custom property, so the dim
-// colour is written into it.
+// framePath draws the frame's glyphs, a + in each corner, - above and below
+// and | at the sides, as strokes on a tile three cells by three. Strokes, not
+// text: Chrome 156 leaves out the edges of a border image made of SVG text
+// when it is repeated with `round`.
+const framePath = "M4 4v6M1 7h6M20 4v6M17 7h6M4 32v6M1 35h6M20 32v6M17 35h6M9.5 7h5M9.5 35h5M4 16v10M20 16v10"
+
+// paletteCSS is the palette as custom properties, with the frame as a border
+// image. An image cannot read a custom property, so the dim colour is written
+// into it.
 func paletteCSS(s Scheme, indent string) string {
 	var b strings.Builder
 	seen := map[string]bool{}
@@ -96,16 +102,8 @@ func paletteCSS(s Scheme, indent string) string {
 		fmt.Fprintf(&b, "%s--ascii-%s: %s;\n", indent, c.Name, c.on(s).Hex())
 	}
 	dim := strings.TrimPrefix(colourOf['d'].on(s).Hex(), "#")
-	var glyphs strings.Builder
-	for _, row := range []struct{ y, glyphs string }{{"10.5", "+-+"}, {"24.5", "| |"}, {"38.5", "+-+"}} {
-		for i, x := range []string{"4", "12", "20"} {
-			if glyph := row.glyphs[i]; glyph != ' ' {
-				fmt.Fprintf(&glyphs, "%%3Ctext x='%s' y='%s'%%3E%%%X%%3C/text%%3E", x, row.y, glyph)
-			}
-		}
-	}
-	fmt.Fprintf(&b, `%s--ascii-frame: url("data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42' font-family='ui-monospace,Menlo,Consolas,monospace' font-size='12' font-weight='700' fill='%%23%s' text-anchor='middle'%%3E%s%%3C/svg%%3E");`+"\n",
-		indent, dim, glyphs.String())
+	fmt.Fprintf(&b, `%s--ascii-frame: url("data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42' stroke='%%23%s' stroke-width='1.4'%%3E%%3Cpath d='%s'/%%3E%%3C/svg%%3E");`+"\n",
+		indent, dim, framePath)
 	return b.String()
 }
 

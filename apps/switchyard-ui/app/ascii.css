@@ -17,7 +17,7 @@
   --ascii-lamp-green: #009c62;
   --ascii-lamp-amber: #d67400;
   --ascii-lamp-red: #e5283f;
-  --ascii-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42' font-family='ui-monospace,Menlo,Consolas,monospace' font-size='12' font-weight='700' fill='%237f9288' text-anchor='middle'%3E%3Ctext x='4' y='10.5'%3E%2B%3C/text%3E%3Ctext x='12' y='10.5'%3E%2D%3C/text%3E%3Ctext x='20' y='10.5'%3E%2B%3C/text%3E%3Ctext x='4' y='24.5'%3E%7C%3C/text%3E%3Ctext x='20' y='24.5'%3E%7C%3C/text%3E%3Ctext x='4' y='38.5'%3E%2B%3C/text%3E%3Ctext x='12' y='38.5'%3E%2D%3C/text%3E%3Ctext x='20' y='38.5'%3E%2B%3C/text%3E%3C/svg%3E");
+  --ascii-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42' stroke='%237f9288' stroke-width='1.4'%3E%3Cpath d='M4 4v6M1 7h6M20 4v6M17 7h6M4 32v6M1 35h6M20 32v6M17 35h6M9.5 7h5M9.5 35h5M4 16v10M20 16v10'/%3E%3C/svg%3E");
   --ascii-glow: none;
 }
 
@@ -33,7 +33,7 @@
   --ascii-lamp-green: #00ff9d;
   --ascii-lamp-amber: #ffb347;
   --ascii-lamp-red: #ff5c5c;
-  --ascii-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42' font-family='ui-monospace,Menlo,Consolas,monospace' font-size='12' font-weight='700' fill='%235b6b74' text-anchor='middle'%3E%3Ctext x='4' y='10.5'%3E%2B%3C/text%3E%3Ctext x='12' y='10.5'%3E%2D%3C/text%3E%3Ctext x='20' y='10.5'%3E%2B%3C/text%3E%3Ctext x='4' y='24.5'%3E%7C%3C/text%3E%3Ctext x='20' y='24.5'%3E%7C%3C/text%3E%3Ctext x='4' y='38.5'%3E%2B%3C/text%3E%3Ctext x='12' y='38.5'%3E%2D%3C/text%3E%3Ctext x='20' y='38.5'%3E%2B%3C/text%3E%3C/svg%3E");
+  --ascii-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='42' stroke='%235b6b74' stroke-width='1.4'%3E%3Cpath d='M4 4v6M1 7h6M20 4v6M17 7h6M4 32v6M1 35h6M20 32v6M17 35h6M9.5 7h5M9.5 35h5M4 16v10M20 16v10'/%3E%3C/svg%3E");
   --ascii-glow: 0 0 0.6em currentColor, 0 0 1.8em currentColor;
 }
 
@@ -126,17 +126,17 @@ th,
 /* Badges read as bracketed tokens: [ production ]. The selector is the class
    list the shared Badge and the dashboard's StatusBadge both start with; a
    badge an application draws itself carries the class ascii-token. */
-:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs.font-semibold) {
+:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs) {
   border-width: 0;
   padding-inline: 0.5ch;
   white-space: nowrap;
 }
-:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs.font-semibold)::before {
+:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs)::before {
   content: "[";
   margin-right: 0.5ch;
   opacity: 0.7;
 }
-:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs.font-semibold)::after {
+:is(.ascii-token, .inline-flex.items-center.rounded-full.border.px-2\.5.py-0\.5.text-xs)::after {
   content: "]";
   margin-left: 0.5ch;
   opacity: 0.7;
