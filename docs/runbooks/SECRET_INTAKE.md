@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-19
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -147,6 +147,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `karafiel/dhanam-cost-events-client` | `secret/karafiel` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-cost-events`) |
 | `selva/<platform>-cogs-client` (six: `converge-dash`, `dhanam`, `enclii`, `karafiel`, `nauta`, `pravara`) | `secret/selva` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_…`): **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-<platform>-cogs`; see [COGS MCP consumer clients](#cogs-mcp-consumer-clients-2026-11-06)) |
 | `ops-agents/<platform>-cogs-client` (the same six, plus `selva`) | `secret/ops-agents` | the same keys (`selva` → `selva_cogs_client_id`, `selva_cogs_client_secret`): **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-<platform>-cogs`; same section) |
+| `ops-agents/kalya-premises-client` | `secret/ops-agents` | `kalya_premises_client_id`, `kalya_premises_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-kalya-premises`; see [Physical-census readers](#physical-census-readers-2026-12-19)) |
 | `karafiel/dhanam-bank-ledger-client` | `secret/karafiel` | `dhanam_bank_ledger_client_id`, `dhanam_bank_ledger_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-bank-ledger`; see [Karafiel bank-ledger reader and Selva cost events](#karafiel-bank-ledger-reader-and-selva-cost-events-2026-11-11)) |
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
@@ -649,14 +650,16 @@ client each per platform, plus an ops-agents client for Selva's own MCP
 (selva-office#362; a `selva-selva-cogs` client for Selva's fleet awaits an
 owner ruling). All thirteen are confidential, `client_credentials`
 only, org-bound to `madfam-ecosystem`
-(`1a6233ef-185f-43ee-9181-e2591fbb2643`), and hold exactly one scope on the
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`), and hold exactly one scope (the ops
+agents' Dhanam client one more, see
+[Physical-census readers](#physical-census-readers-2026-12-19)) on the
 platform's existing API audience (Janua refuses `client_credentials` for a
 protected resource, `invalid_target`).
 
 | Platform id | Audience | Scope | Target → Vault path | ExternalSecret |
 |---|---|---|---|---|
 | `selva-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `selva/dhanam-cogs-client` → `secret/selva` | `selva-dhanam-cogs-client` (planned, selva-office) |
-| `ops-agents-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `ops-agents/dhanam-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
+| `ops-agents-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read`, `dhanam:equipment-read` | `ops-agents/dhanam-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `selva/karafiel-cogs-client` → `secret/selva` | `selva-karafiel-cogs-client` (planned, selva-office) |
 | `ops-agents-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `ops-agents/karafiel-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `selva/converge-dash-cogs-client` → `secret/selva` | `selva-converge-dash-cogs-client` (planned, selva-office) |
@@ -1239,6 +1242,45 @@ verifiers keep accepting the previous signature until their cutover flag is
 turned off in the dhanam and karafiel repos. Do not rotate either key after
 that flip without a deploy window: both sides read the new value only when
 their pods restart.
+
+### Physical-census readers (2026-12-19)
+
+internal-devops RFC 0105 PHC-8 (owner ruling 2026-12-19): the ops agents read
+totals and dates of three physical classes, never a row. Pravara's count tool
+needs nothing new (`ops-agents-pravara-cogs`). The other two:
+
+| Platform | Audience | Scope | Target | Reader |
+|---|---|---|---|---|
+| `ops-agents-dhanam-cogs` (existing) | `dhanam-api` | adds `dhanam:equipment-read` | unchanged | the ops agents' macOS Keychain |
+| `ops-agents-kalya-premises` (new) | `kalya` | `kalya:premises_read` | `ops-agents/kalya-premises-client` → `secret/ops-agents` `kalya_premises_client_id` / `_secret` | the ops agents' macOS Keychain |
+
+Both scopes sit in namespaces Janua reserves whole (`dhanam:`, `kalya:`), so only
+a platform admin can put them on a client. Pravara's tool answers to the scope
+`pravara-cogs:read`, so `selva-pravara-cogs` reads it too.
+
+**Order.** Provision the Dhanam scope only once dhanam#1103 is live, and the Kalya
+client only once kalya#92 is live. Keep `kalya:premises_read` that client's only
+scope.
+
+The scopes come from the registry the CLI reads, not from the deployed API, so
+pass the one on `origin/main` until a CLI release embeds it. An older registry
+would rotate the Dhanam secret and add no scope.
+
+```bash
+REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii checkout> show origin/main:config/ecosystem-oidc-provision.yaml > "$REG"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-dhanam-cogs --keychain --rotate-secret --registry "$REG" --intake-profile default --json --reason "ops agents read the equipment totals (RFC 0105 PHC-8)"
+```
+
+Check that the answer says `allowed_scopes` was reconciled.
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premises --keychain --registry "$REG" --intake-profile default --json --reason "ops agents read the premises totals (RFC 0105 PHC-8)"
+```
+
+It prints the new `jnc_…` id: pin it in both registry copies.
 
 ### PhyndCRM native MCP reader (2026-11-14)
 
