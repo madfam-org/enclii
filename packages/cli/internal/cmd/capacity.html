@@ -93,7 +93,7 @@
       .mark .v {
         color: var(--violet);
       }
-      header span {
+      .brand > span {
         color: var(--muted);
         font-size: 13px;
         font-weight: 450;
@@ -273,8 +273,13 @@
         font-size: 14px;
       }
       /* A bar of characters: [#####.......|...] */
+      .measure {
+        container-type: inline-size;
+      }
       .bar {
         overflow: hidden;
+        /* 21 columns of about 0.6em, so the whole bar always fits. */
+        font-size: min(13px, 7.8cqi);
         margin-top: 4px;
         font-weight: 700;
         line-height: 1.2;
@@ -455,7 +460,7 @@
         .answer {
           gap: 4px;
         }
-        header span {
+        .brand > span {
           display: none;
         }
         .worker {

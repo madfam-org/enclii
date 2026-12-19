@@ -77,6 +77,8 @@ func TestCapacityPage_FollowsTheVisualLanguage(t *testing.T) {
 		require.Contains(t, capacityPage, "--"+c.property+": "+asciiart.ColourNamed(c.colour).Dark.Hex()+";")
 	}
 	require.Contains(t, capacityPage, "--ground: "+asciiart.DarkGround.Hex()+";")
+	// The wordmark is spans too, so no rule may reach every span of the header.
+	require.NotContains(t, capacityPage, "header span {")
 	for _, departure := range []string{"border-radius", "box-shadow", "system-ui", "sans-serif", "<svg"} {
 		require.NotContains(t, capacityPage, departure)
 	}
