@@ -145,7 +145,7 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 		data["plan"] = plan
 		data["changes"] = 0
 		return respond("not_editable", fmt.Sprintf("the rum setting of %s reads %q and is not editable on this zone", target, rumCurrent),
-			[]string{"rum is not editable on this zone's plan"})
+			append(warnings, "rum is not editable on this zone's plan"))
 	}
 
 	// 2. The Web Analytics site: the mode the dashboard lists.
@@ -246,6 +246,8 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 	applied := []gin.H{}
 	var warnings []string
 	failed, unverified := 0, 0
+	outData := gin.H{"target": target, "zone_id": zoneID}
+	var next []string
 	planned, _ := data["changes"].(int)
 	sets := 0
 	for _, entry := range plan {
@@ -256,11 +258,9 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 	if sets != planned {
 		// A plan that cannot be read back must not turn into "nothing written,
 		// succeeded".
-		return h.webAnalyticsApplyResult(operation, target, outData0(target, zoneID), nil,
+		return h.webAnalyticsApplyResult(operation, target, outData, nil,
 			[]string{fmt.Sprintf("the dry run planned %d change(s) but %d could be read back; nothing was written", planned, sets)}, nil, 1, 0, desired)
 	}
-	outData := gin.H{"target": target, "zone_id": zoneID}
-	var next []string
 
 	for _, entry := range plan {
 		if entry["action"] != "set" {
@@ -334,7 +334,7 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 			case strings.ToLower(after.StringValue()) != onOff(desired):
 				failed++
 				outData["rum"] = strings.ToLower(after.StringValue())
-				applied = append(applied, gin.H{"setting": "rum", "value": strings.ToLower(after.StringValue()), "status": "diverged"})
+				applied = append(applied, gin.H{"setting": "rum", "value": strings.ToLower(after.StringValue()), "status": "diverged", "check": true})
 				warnings = append(warnings, fmt.Sprintf("rum reads %q after the site write: the site update moved the zone switch", strings.ToLower(after.StringValue())))
 			default:
 				outData["rum"] = strings.ToLower(after.StringValue())
@@ -376,18 +376,12 @@ func cloudflareWebAnalyticsVerifyPhrase(on bool) string {
 	return "no longer carry static.cloudflareinsights.com/beacon.min.js"
 }
 
-func outData0(target, zoneID string) gin.H {
-	return gin.H{"target": target, "zone_id": zoneID}
-}
-
 // writesAttempted counts the writes the apply made, not the read-back checks
 // it records alongside them.
 func writesAttempted(applied []gin.H) int {
 	n := 0
-	seen := map[any]bool{}
 	for _, a := range applied {
-		if !seen[a["setting"]] {
-			seen[a["setting"]] = true
+		if a["check"] != true {
 			n++
 		}
 	}
