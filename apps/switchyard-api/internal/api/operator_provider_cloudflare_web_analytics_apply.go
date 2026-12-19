@@ -128,11 +128,11 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 	}
 	changes := 0
 	var warnings []string
-	if rumCurrent == "manual" {
-		warnings = append(warnings, `rum reads "manual": the site is set for a hand-installed snippet, and this operation replaces that mode with automatic injection on or off`)
+	if rumCurrent == "manual" && desired {
+		warnings = append(warnings, `rum reads "manual": the site is set for a hand-installed snippet, and this operation replaces that mode with automatic injection`)
 	}
 	switch {
-	case rumCurrent == rumDesired:
+	case rumSatisfies(rumCurrent, desired):
 		rumEntry["action"] = "noop"
 	case !rum.Editable:
 		rumEntry["action"] = "not-editable"
@@ -285,7 +285,7 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 			}
 			got := strings.ToLower(result.StringValue())
 			outData["rum"] = got
-			if got == onOff(desired) {
+			if rumSatisfies(got, desired) {
 				applied = append(applied, gin.H{"setting": "rum", "value": got, "status": "applied"})
 			} else {
 				failed++
@@ -331,7 +331,7 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 			case err != nil:
 				unverified++
 				warnings = append(warnings, fmt.Sprintf("rum could not be read again after the site write: %v", err))
-			case strings.ToLower(after.StringValue()) != onOff(desired):
+			case !rumSatisfies(strings.ToLower(after.StringValue()), desired):
 				failed++
 				outData["rum"] = strings.ToLower(after.StringValue())
 				applied = append(applied, gin.H{"setting": "rum", "value": strings.ToLower(after.StringValue()), "status": "diverged", "check": true})
@@ -386,4 +386,18 @@ func writesAttempted(applied []gin.H) int {
 		}
 	}
 	return n
+}
+
+// rumSatisfies reports whether a zone rum value already gives the requested
+// injection state. "manual" means a hand-installed snippet: Cloudflare injects
+// nothing, so it satisfies "off". Cloudflare also reports "manual" right after
+// rum is switched off while the zone's Web Analytics site is in snippet mode
+// (seen on 2026-12-19): treating it as "not off" made the dry run propose a
+// change with no effect, forever, and the re-read after a site write flag a
+// correct apply as diverged.
+func rumSatisfies(value string, injectionOn bool) bool {
+	if injectionOn {
+		return value == "on"
+	}
+	return value == "off" || value == "manual"
 }

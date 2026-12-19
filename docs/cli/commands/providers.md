@@ -337,9 +337,11 @@ The injection only reaches browser-like requests, so check with a browser user
 agent. `--injection on` turns both back on. The target must be the zone's apex,
 because both fields cover the whole zone. If the zone switch does not move,
 the apply stops before the site and reports a failure; after the site write it
-reads `rum` again, because Cloudflare couples the two. A current value of
-`manual` (a hand-installed snippet) is named in the dry run, and a value
-outside `on`, `off` and `manual` is a read failure. The operation does not
+reads `rum` again, because Cloudflare couples the two. `manual` (a
+hand-installed snippet) counts as off: Cloudflare injects nothing, and it is
+what `rum` reads after being switched off while the site is in snippet mode.
+Turning injection on from `manual` is named in the dry run. A value outside
+`on`, `off` and `manual` is a read failure. The operation does not
 create or delete Web Analytics sites. Cloudflare does not document whether the
 site update keeps fields it is not sent: the apply warns if the site's
 measuring flag changed, and the EU exclusion, which the API cannot read, is

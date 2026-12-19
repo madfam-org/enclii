@@ -336,24 +336,56 @@ func TestWebAnalyticsApplyRumWriteErrorStopsBeforeTheSite(t *testing.T) {
 	}
 }
 
-// Cloudflare couples the fields: a site write that moves rum back must not
-// read as success.
+// Cloudflare couples the fields: a site write that moves rum away from "on"
+// must not read as success when injection was asked for.
 func TestWebAnalyticsApplyReadsRumAgainAfterTheSiteWrite(t *testing.T) {
+	sites := injectingSite()
+	sites[1].AutoInstall = boolPtr(false)
+	fake := &fakeWebAnalytics{sites: sites, rum: "off", siteResetsRum: true}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("on"))
+	if code != http.StatusBadGateway || resp.Status != "provider_apply_failed" {
+		t.Fatalf("apply = %d %q, want 502 provider_apply_failed when the site write moved rum off \"on\"", code, resp.Status)
+	}
+}
+
+// The live case of 2026-12-19: switching off, the site write leaves rum at
+// "manual". Nothing is injected then, so the apply succeeded.
+func TestWebAnalyticsApplyManualAfterTheSiteWriteIsOff(t *testing.T) {
 	fake := &fakeWebAnalytics{sites: injectingSite(), siteResetsRum: true}
 	h := newWebAnalyticsTestHandler(t, fake)
 
 	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
-	if code != http.StatusBadGateway || resp.Status != "provider_apply_failed" {
-		t.Fatalf("apply = %d %q, want 502 provider_apply_failed when the site write moved rum", code, resp.Status)
+	if code != http.StatusOK || resp.Status != "succeeded" {
+		t.Fatalf("apply = %d %q %v, want 200 succeeded: manual means nothing is injected", code, resp.Status, resp.Warnings)
+	}
+}
+
+// The state left live after the fix: rum "manual", auto_install off. "off"
+// has nothing to do; the dry run must say so instead of proposing manual→off.
+func TestWebAnalyticsApplyManualAndSnippetModeIsAlreadyOff(t *testing.T) {
+	sites := injectingSite()
+	sites[1].AutoInstall = boolPtr(false)
+	fake := &fakeWebAnalytics{sites: sites, rum: "Manual"}
+	h := newWebAnalyticsTestHandler(t, fake)
+
+	dry := h.handleProviderCloudflareWebAnalyticsApplyDryRun(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if dry.Status != "ready_to_apply" || dry.Data.(gin.H)["changes"] != 0 || len(dry.Warnings) != 0 {
+		t.Fatalf("dry run = %q, %v change(s), warnings %v; want ready_to_apply with 0 changes and no warning", dry.Status, dry.Data.(gin.H)["changes"], dry.Warnings)
+	}
+	resp, code := h.handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	if code != http.StatusOK || resp.Status != "noop" || len(fake.writes) != 0 {
+		t.Fatalf("apply = %d %q with writes %v, want 200 noop and no write", code, resp.Status, fake.writes)
 	}
 }
 
 // "manual" is named, and a value outside on/off/manual is a read failure.
 func TestWebAnalyticsApplyRumValues(t *testing.T) {
 	manual := &fakeWebAnalytics{sites: injectingSite(), rum: "Manual"}
-	dry := newWebAnalyticsTestHandler(t, manual).handleProviderCloudflareWebAnalyticsApplyDryRun(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
+	dry := newWebAnalyticsTestHandler(t, manual).handleProviderCloudflareWebAnalyticsApplyDryRun(t.Context(), webAnalyticsOp, webAnalyticsReq("on"))
 	if dry.Status != "ready_to_apply" || len(dry.Warnings) == 0 || !strings.Contains(dry.Warnings[0], "manual") {
-		t.Fatalf("manual: %q %v, want ready_to_apply with a warning naming manual", dry.Status, dry.Warnings)
+		t.Fatalf("manual, on: %q %v, want ready_to_apply with a warning naming manual", dry.Status, dry.Warnings)
 	}
 	odd := &fakeWebAnalytics{sites: injectingSite(), rum: "maybe"}
 	resp, code := newWebAnalyticsTestHandler(t, odd).handleProviderCloudflareWebAnalyticsApply(t.Context(), webAnalyticsOp, webAnalyticsReq("off"))
