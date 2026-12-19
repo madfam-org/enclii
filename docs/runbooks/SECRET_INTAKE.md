@@ -1255,18 +1255,32 @@ needs nothing new (`ops-agents-pravara-cogs`). The other two:
 | `ops-agents-kalya-premises` (new) | `kalya` | `kalya:premises_read` | `ops-agents/kalya-premises-client` → `secret/ops-agents` `kalya_premises_client_id` / `_secret` | the ops agents' macOS Keychain |
 
 Both scopes sit in namespaces Janua reserves whole (`dhanam:`, `kalya:`), so only
-a platform admin can put them on a client. The owner's steps, once this registry
-is deployed and each platform's tool is live:
+a platform admin can put them on a client. Pravara's tool answers to the scope
+`pravara-cogs:read`, so `selva-pravara-cogs` reads it too.
+
+**Order.** Provision the Dhanam scope only once dhanam#1103 is live, and the Kalya
+client only once kalya#92 is live. Keep `kalya:premises_read` that client's only
+scope.
+
+The scopes come from the registry the CLI reads, not from the deployed API, so
+pass the one on `origin/main` until a CLI release embeds it. An older registry
+would rotate the Dhanam secret and add no scope.
 
 ```bash
-enclii --profile admin secrets provision oidc --platform ops-agents-dhanam-cogs --keychain --rotate-secret --intake-profile default --json --reason "ops agents read the equipment totals (RFC 0105 PHC-8)"
+REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii checkout> show origin/main:config/ecosystem-oidc-provision.yaml > "$REG"
 ```
 
 ```bash
-enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premises --keychain --intake-profile default --json --reason "ops agents read the premises totals (RFC 0105 PHC-8)"
+enclii --profile admin secrets provision oidc --platform ops-agents-dhanam-cogs --keychain --rotate-secret --registry "$REG" --intake-profile default --json --reason "ops agents read the equipment totals (RFC 0105 PHC-8)"
 ```
 
-The second prints the new `jnc_…` id: pin it in both registry copies.
+Check that the answer says `allowed_scopes` was reconciled.
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premises --keychain --registry "$REG" --intake-profile default --json --reason "ops agents read the premises totals (RFC 0105 PHC-8)"
+```
+
+It prints the new `jnc_…` id: pin it in both registry copies.
 
 ### PhyndCRM native MCP reader (2026-11-14)
 

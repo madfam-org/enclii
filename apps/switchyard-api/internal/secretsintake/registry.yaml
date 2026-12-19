@@ -2505,7 +2505,7 @@ targets:
 
   ops-agents/dhanam-cogs-client:
     label: Ops agents → Dhanam COGS MCP read client
-    description: Janua client_credentials pair (ops-agents-dhanam-cogs, scope dhanam-cogs:read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Dhanam's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-dhanam-cogs`.
+    description: Janua client_credentials pair (ops-agents-dhanam-cogs, scopes dhanam-cogs:read and dhanam:equipment-read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Dhanam's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-dhanam-cogs`.
     vault_path: secret/ops-agents
     keys:
       - dhanam_cogs_client_id

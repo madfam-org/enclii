@@ -2237,7 +2237,7 @@ platforms:
       name: selva-pravara-cogs
       client_key: selva-pravara-cogs  # pragma: allowlist secret
       audience: pravara-api
-      description: Machine client (client_credentials) for Selva's agent fleet to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption and mes_inventory_levels (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
+      description: Machine client (client_credentials) for Selva's agent fleet to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption, mes_inventory_levels and mes_count_totals (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
@@ -2259,7 +2259,7 @@ platforms:
       client_key: ops-agents-pravara-cogs  # pragma: allowlist secret
       client_id: jnc_Pw1ql214qOzQMgM_ag2ndEAObwC7p17l
       audience: pravara-api
-      description: Machine client (client_credentials) for the MADFAM ops agents to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption and mes_inventory_levels (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption, mes_inventory_levels and mes_count_totals (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
@@ -2270,8 +2270,8 @@ platforms:
   # Kalya's premises totals (internal-devops RFC 0105, PHC-8, owner ruling
   # 2026-12-19): the first machine client Kalya admits to its MCP. Audience
   # kalya, the audience its management API already verifies. The scope is a
-  # dedicated role, matched exactly: it opens POST /mcp and no management
-  # route, so no address or contact can be read with it.
+  # dedicated role, matched exactly, for POST /mcp. Keep it the client's only
+  # scope, and provision only once kalya#92 is live (SECRET_INTAKE.md).
   ops-agents-kalya-premises:
     intake_target: ops-agents/kalya-premises-client
     intake_key_map:
