@@ -324,7 +324,7 @@ Two fields decide it, and `web-analytics-apply` sets both, in this order:
    the mode the dashboard lists ("Automatic setup" or "JS Snippet
    installation").
 
-Setting only the second does not stop the injection: on 2026-12-19 a zone
+Setting only the second does not stop the injection: on 2026-12-19 (UTC) a zone
 kept the beacon for 28 minutes with `auto_install` false and `rum` still `on`.
 
 ```bash
@@ -336,7 +336,10 @@ curl -s -A 'Mozilla/5.0' https://example.com/ | grep -c cloudflareinsights   # e
 The injection only reaches browser-like requests, so check with a browser user
 agent. `--injection on` turns both back on. The target must be the zone's apex,
 because both fields cover the whole zone. If the zone switch does not move,
-the apply stops before the site and reports a failure. The operation does not
+the apply stops before the site and reports a failure; after the site write it
+reads `rum` again, because Cloudflare couples the two. A current value of
+`manual` (a hand-installed snippet) is named in the dry run, and a value
+outside `on`, `off` and `manual` is a read failure. The operation does not
 create or delete Web Analytics sites. Cloudflare does not document whether the
 site update keeps fields it is not sent: the apply warns if the site's
 measuring flag changed, and the EU exclusion, which the API cannot read, is

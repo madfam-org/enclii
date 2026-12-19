@@ -19,13 +19,13 @@ import (
 // beacon into every HTML page a browser receives. A site whose
 // Content-Security-Policy allows only its own scripts blocks that beacon, so
 // every page view logs a CSP error and the beacon measures nothing. For a
-// managed client site (2026-12-18) the only way to switch it off was the
+// managed client site (found 2026-12-18) the only way to switch it off was the
 // dashboard, which is break-glass for a zone Enclii manages.
 //
 // TWO FIELDS DECIDE IT, and the first version of this operation wrote only one.
 //   - The zone setting `rum` (/zones/{id}/settings/rum: on, off or manual) is
 //     the switch the edge follows. Writing only the site's auto_install left it
-//     "on", and the beacon kept being injected 28 minutes later.
+//     "on", and the beacon was still injected 28 minutes later (2026-12-19 UTC).
 //   - The account's Web Analytics site for the zone carries `auto_install`, the
 //     mode the dashboard lists ("Automatic setup" or "JS Snippet
 //     installation").
@@ -112,6 +112,11 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 		return resp
 	}
 	rumCurrent := strings.ToLower(rum.StringValue())
+	if rumCurrent != "on" && rumCurrent != "off" && rumCurrent != "manual" {
+		// Unknown is not "off", the same as a missing auto_install.
+		return respond("provider_read_failed", fmt.Sprintf("the rum setting of %s reads %q, which is not on, off or manual", target, rumCurrent),
+			[]string{"unrecognised rum value"})
+	}
 	rumDesired := onOff(desired)
 	rumEntry := gin.H{
 		"setting":  "rum",
@@ -123,6 +128,9 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 	}
 	changes := 0
 	var warnings []string
+	if rumCurrent == "manual" {
+		warnings = append(warnings, `rum reads "manual": the site is set for a hand-installed snippet, and this operation replaces that mode with automatic injection on or off`)
+	}
 	switch {
 	case rumCurrent == rumDesired:
 		rumEntry["action"] = "noop"
@@ -175,6 +183,9 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApplyDryRun(ctx context.Co
 		if site.Ruleset != nil {
 			siteEntry["measuring"] = site.Ruleset.Enabled
 			data["measuring"] = site.Ruleset.Enabled
+			if desired && !site.Ruleset.Enabled {
+				warnings = append(warnings, "the Web Analytics site is not measuring (disabled): turning injection on would serve a beacon that records nothing; enable the site in the dashboard first")
+			}
 		}
 		if *site.AutoInstall == desired {
 			siteEntry["action"] = "noop"
@@ -235,6 +246,19 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 	applied := []gin.H{}
 	var warnings []string
 	failed, unverified := 0, 0
+	planned, _ := data["changes"].(int)
+	sets := 0
+	for _, entry := range plan {
+		if entry["action"] == "set" {
+			sets++
+		}
+	}
+	if sets != planned {
+		// A plan that cannot be read back must not turn into "nothing written,
+		// succeeded".
+		return h.webAnalyticsApplyResult(operation, target, outData0(target, zoneID), nil,
+			[]string{fmt.Sprintf("the dry run planned %d change(s) but %d could be read back; nothing was written", planned, sets)}, nil, 1, 0, desired)
+	}
 	outData := gin.H{"target": target, "zone_id": zoneID}
 	var next []string
 
@@ -300,6 +324,21 @@ func (h *Handler) handleProviderCloudflareWebAnalyticsApply(ctx context.Context,
 				warnings = append(warnings, fmt.Sprintf(
 					"the site's measuring flag changed from %t to %t with this write; Cloudflare's PUT did not keep it", before, result.Ruleset.Enabled))
 			}
+			// Cloudflare couples the two fields. Read the zone switch again:
+			// a site write that moved it back must not report success.
+			after, err := client.GetZoneSetting(ctx, zoneID, cloudflareRUMSetting)
+			switch {
+			case err != nil:
+				unverified++
+				warnings = append(warnings, fmt.Sprintf("rum could not be read again after the site write: %v", err))
+			case strings.ToLower(after.StringValue()) != onOff(desired):
+				failed++
+				outData["rum"] = strings.ToLower(after.StringValue())
+				applied = append(applied, gin.H{"setting": "rum", "value": strings.ToLower(after.StringValue()), "status": "diverged"})
+				warnings = append(warnings, fmt.Sprintf("rum reads %q after the site write: the site update moved the zone switch", strings.ToLower(after.StringValue())))
+			default:
+				outData["rum"] = strings.ToLower(after.StringValue())
+			}
 		}
 	}
 	return h.webAnalyticsApplyResult(operation, target, outData, applied, warnings, next, failed, unverified, desired)
@@ -323,7 +362,7 @@ func (h *Handler) webAnalyticsApplyResult(operation, target string, outData gin.
 		Operation:   operation,
 		Status:      status,
 		DryRun:      false,
-		Summary:     fmt.Sprintf("Web Analytics injection for %s: %d setting(s) written, %d failed, %d unverified", target, len(applied), failed, unverified),
+		Summary:     fmt.Sprintf("Web Analytics injection for %s: %d write(s) attempted, %d failed, %d unverified", target, writesAttempted(applied), failed, unverified),
 		Data:        outData,
 		Warnings:    warnings,
 		Next:        next,
@@ -335,4 +374,22 @@ func cloudflareWebAnalyticsVerifyPhrase(on bool) string {
 		return "carry static.cloudflareinsights.com/beacon.min.js"
 	}
 	return "no longer carry static.cloudflareinsights.com/beacon.min.js"
+}
+
+func outData0(target, zoneID string) gin.H {
+	return gin.H{"target": target, "zone_id": zoneID}
+}
+
+// writesAttempted counts the writes the apply made, not the read-back checks
+// it records alongside them.
+func writesAttempted(applied []gin.H) int {
+	n := 0
+	seen := map[any]bool{}
+	for _, a := range applied {
+		if !seen[a["setting"]] {
+			seen[a["setting"]] = true
+			n++
+		}
+	}
+	return n
 }
