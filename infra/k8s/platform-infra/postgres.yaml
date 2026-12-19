@@ -18,6 +18,11 @@ data:
       psql -U postgres -c "CREATE DATABASE enclii OWNER enclii;"
     echo "Init complete"
 ---
+# The data volume of the shared Postgres: every database of the estate lives
+# here (more than 30 on 2026-12-14, 6.2 GiB used of 10). Grown from 10Gi to
+# 40Gi that month: the storage class allows expansion and Longhorn resizes an
+# attached volume in place. It cannot be shrunk again. Argo CD syncs this path
+# with selfHeal, so merging a new size IS the resize.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -29,7 +34,7 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: 10Gi
+      storage: 40Gi
   storageClassName: longhorn
 ---
 # P1.1: dedicated PVC for pgBackRest spool + async WAL queue. Kept separate
