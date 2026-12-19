@@ -2127,11 +2127,13 @@ platforms:
       client_key: ops-agents-dhanam-cogs  # pragma: allowlist secret
       audience: dhanam-api
       client_id: jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d
-      description: Machine client (client_credentials) for the MADFAM ops agents to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tools cogs_ledger_summary, cogs_reconciliation, cogs_cost_events, cogs_unclassified_spend and cogs_by_engagement over the ledger spaces. Scope dhanam-cogs:read only, so never cogs_submit_cost_events. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tools cogs_ledger_summary, cogs_reconciliation, cogs_cost_events, cogs_unclassified_spend and cogs_by_engagement over the ledger spaces, and, with its own scope, equipment_census (totals and dates of the equipment register, never an item; RFC 0105 PHC-8). Scopes dhanam-cogs:read and dhanam:equipment-read only, so never cogs_submit_cost_events; a token is asked for one of them at a time. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
         - dhanam-cogs:read
+        # Owner ruling 2026-12-19 (internal-devops RFC 0105, PHC-8).
+        - dhanam:equipment-read
       grant_types:
         - client_credentials
 
@@ -2262,6 +2264,30 @@ platforms:
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
         - pravara-cogs:read
+      grant_types:
+        - client_credentials
+
+  # Kalya's premises totals (internal-devops RFC 0105, PHC-8, owner ruling
+  # 2026-12-19): the first machine client Kalya admits to its MCP. Audience
+  # kalya, the audience its management API already verifies. The scope is a
+  # dedicated role, matched exactly: it opens POST /mcp and no management
+  # route, so no address or contact can be read with it.
+  ops-agents-kalya-premises:
+    intake_target: ops-agents/kalya-premises-client
+    intake_key_map:
+      kalya_premises_client_id: client_id
+      kalya_premises_client_secret: client_secret  # pragma: allowlist secret
+    local_delivery:
+      macos_keychain: madfam-ops-agents-kalya-premises
+    janua_client:
+      name: ops-agents-kalya-premises
+      client_key: ops-agents-kalya-premises  # pragma: allowlist secret
+      audience: kalya
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Kalya's native MCP (POST /mcp on kalya.app), tool premises_totals (totals and dates of the private sites, never a name, address or contact). Scope kalya:premises_read only. Org-bound to madfam-ecosystem, which is the tenant Kalya reads from tenant_id.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - kalya:premises_read
       grant_types:
         - client_credentials
 

@@ -2513,6 +2513,16 @@ targets:
     generate:
       disabled: true
 
+  ops-agents/kalya-premises-client:
+    label: Ops agents → Kalya premises totals client
+    description: Janua client_credentials pair (ops-agents-kalya-premises, scope kalya:premises_read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Kalya's native MCP (POST /mcp, totals of the private sites only, internal-devops RFC 0105 PHC-8). Filed by `enclii secrets provision oidc --platform ops-agents-kalya-premises`.
+    vault_path: secret/ops-agents
+    keys:
+      - kalya_premises_client_id
+      - kalya_premises_client_secret
+    generate:
+      disabled: true
+
   ops-agents/karafiel-cogs-client:
     label: Ops agents → Karafiel COGS MCP read client
     description: Janua client_credentials pair (ops-agents-karafiel-cogs, scope karafiel-cogs:read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Karafiel's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-karafiel-cogs`.

@@ -69,6 +69,7 @@ func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 		"ops-agents-nauta-cogs":         "madfam-ops-agents-nauta-cogs",
 		"ops-agents-enclii-cogs":        "madfam-ops-agents-enclii-cogs",
 		"ops-agents-phynd-crm-pipeline": "madfam-ops-agents-phynd-crm-pipeline",
+		"ops-agents-kalya-premises":     "madfam-ops-agents-kalya-premises",
 	}
 	for _, path := range []string{"", "../../../../config/ecosystem-oidc-provision.yaml"} {
 		reg, err := LoadRegistry(path)
@@ -95,6 +96,7 @@ func TestWaveTwoLocalDeliveryPinsCompanyReaderAndIntake(t *testing.T) {
 		{"ops-agents-nauta-cogs", "nauta-api", "nauta-cogs:read"},
 		{"ops-agents-enclii-cogs", "janua.dev", "enclii-cogs:read"},
 		{"ops-agents-phynd-crm-pipeline", "phynd-crm", "phynd-crm-pipeline:read"},
+		{"ops-agents-kalya-premises", "kalya", "kalya:premises_read"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			reg := embedded(t)
