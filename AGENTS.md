@@ -100,7 +100,9 @@ redirect and should not become the source of truth again.
   when it cannot merge an owner-approved PR (no identity, or a merge GitHub
   refused, e.g. a PR that changes `.github/workflows/`): a red `fusionar/tren`
   status and one comment per head; the PR stays approved. Agents never add
-  `aprobado-para-fusionar` and never merge. github-script@v7 cannot
+  `aprobado-para-fusionar` and never merge. The label
+  counts only from an account in `APROBADORES_FUSION`; `gh` on an agent's
+  machine is usually signed in as another one. github-script@v7 cannot
   `require('@actions/github')`; build extra clients with
   `new github.constructor({auth})`. Tested by
   `tests/scripts/test_fusionar_aprobado_train.py`.

@@ -40,6 +40,9 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - Status page reduced-motion accessibility support
 - Cluster operations deployment script (`scripts/cluster-ops-deploy.sh`)
 
+### Changed
+- API: the silent sign-in callback page is built in one place, and browsers are told not to store it
+
 ### Fixed
 - Dashboard: cards, dialogs and menus show their whole frame in current Chrome, not only its corners
 - Dispatch: the large sign-in button has its full height
