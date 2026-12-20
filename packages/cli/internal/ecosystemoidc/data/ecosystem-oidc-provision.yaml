@@ -2747,8 +2747,10 @@ platforms:
   #
   # madfam:silent_auth is reserved, so the run needs the Janua platform-admin
   # session (`--profile admin`, Vault intake through `--intake-profile default`).
-  # NOT pinned with a client_id: the first run creates the client; pin the
-  # printed jnc_… id here (both copies) after it.
+  # Bound to the MADFAM organization at provision time, not here (first-party SSO
+  # profiles carry no organization_id): every run needs
+  # `--organization-id 1a6233ef-185f-43ee-9181-e2591fbb2643`, and is refused
+  # without it. Janua issues a token only to that organization's active members.
   # ---------------------------------------------------------------------------
   nuit-one:
     intake_target: nuit-one/web-oidc
@@ -2759,6 +2761,7 @@ platforms:
       name: nuit-one
       client_key: nuit-one  # pragma: allowlist secret -- logical registration key; not a credential
       audience: nuit-one
+      client_id: jnc_XQ6JALWeLk7d-pK8G6W3NL_G-UeUDNVy
       description: Nuit One (nuit.one) — confidential OIDC authorization-code client for the SvelteKit server
       is_confidential: true
       website_url: https://nuit.one
