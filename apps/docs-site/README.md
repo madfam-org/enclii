@@ -19,6 +19,15 @@ The build reads the repository's `docs/` directory and produces `build/` for the
 nginx runtime. It keeps the Markdown API reference and its link to the canonical
 OpenAPI specification. No Node.js dependencies are copied into that runtime.
 
+## Visual language
+
+The site wears Enclii's ASCII language over the Docusaurus classic theme; see
+[`DESIGN.md`](../../DESIGN.md). Colours and type are in `src/css/custom.css`.
+`src/css/ascii.css`, `src/lib/ascii-art` and `src/components/ascii-art` are
+generated: change their source and run `go generate ./internal/asciiart` in
+`packages/cli`. `src/theme` replaces two theme components, the navigation
+bar's logo and the 404 page.
+
 ## Dependency security
 
 The October 2026 dependency remediation removes `redocusaurus`: it was not

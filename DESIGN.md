@@ -262,10 +262,10 @@ wash with a 1px rule. The text wraps instead of scrolling.
 ### Frame
 
 A card, dialog, menu or list box stands in a frame of `+`, `-` and `|`. The
-frame is a border image (`--ascii-frame` in `ascii.css`, the characters drawn
-as strokes so every browser repeats them), so it
-takes the room of a border, 14px above and below and 8px at the sides, and is
-never clipped by its own box. Controls inside a frame keep a plain 1px border.
+frame is a border image (`--ascii-frame` in `ascii.css`), so it takes the room
+of a border, 14px above and below and 8px at the sides, and is never clipped by
+its own box. The image draws the characters as strokes, not text, because
+Chrome 156 does not repeat the edges of an image made of text. Controls inside a frame keep a plain 1px border.
 
 ### Token and bracket
 

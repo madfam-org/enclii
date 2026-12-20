@@ -41,6 +41,9 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - Cluster operations deployment script (`scripts/cluster-ops-deploy.sh`)
 
 ### Fixed
+- Dashboard: cards, dialogs and menus show their whole frame in current Chrome, not only its corners
+- Dispatch: the large sign-in button has its full height
+- Landing page and docs site: the tab icon is a valid file
 - NetworkPolicy default-deny across all namespaces
 - Cosign image verification (Audit mode, Enforce pending verification)
 
