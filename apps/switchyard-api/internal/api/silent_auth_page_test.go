@@ -71,6 +71,26 @@ func TestOIDCSilentCallback_ValuesStayData(t *testing.T) {
 	assert.Equal(t, odd, message["error_description"])
 }
 
+// The page's own script is the only one its policy runs, and only pages of the
+// same origin, the one the result is posted to, may frame it.
+func TestOIDCSilentCallback_Policy(t *testing.T) {
+	nonces := map[string]bool{}
+	for range 2 {
+		response := silentCallback(nil, url.Values{"error": {"login_required"}}, "")
+		_, rest, found := strings.Cut(response.Body.String(), `<script nonce="`)
+		require.True(t, found)
+		nonce, _, _ := strings.Cut(rest, `"`)
+		require.NotEmpty(t, nonce)
+		nonces[nonce] = true
+		assert.Equal(t,
+			"default-src 'none'; script-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+			response.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, "SAMEORIGIN", response.Header().Get("X-Frame-Options"))
+		assert.Equal(t, 1, strings.Count(response.Body.String(), "<script"))
+	}
+	assert.Len(t, nonces, 2, "every answer has its own nonce")
+}
+
 func TestOIDCSilentCallback_Errors(t *testing.T) {
 	provider := newSilentProvider(t, nil)
 	for _, tc := range []struct {
