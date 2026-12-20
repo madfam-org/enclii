@@ -209,6 +209,13 @@ spec:
           port: 443
         - protocol: TCP
           port: 80
+    # SFTP to the Storage Box (pgBackRest repo2, RFC 0102 IR-10): port 23,
+    # the box's extended SSH service. The box's address is not named in this
+    # public repo, so the rule is by port.
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 23
 
 # Allow redis egress (DNS only)
 ---

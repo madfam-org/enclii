@@ -6,7 +6,7 @@
 > internal-devops RFC 0102 and `access/storage-box-runbook.md`. Policy:
 > `docs/PUBLIC_REPO_BOUNDARY.md` (repo-boundary contract).
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-20
 
 The operating organization's Hetzner Storage Box becomes a live second backup
 target (internal-devops RFC 0102, owner rulings of 2026-12-16):
@@ -115,14 +115,17 @@ Secrets, exactly as the R2 copy does.
 
 ## pgBackRest repo2: activation
 
-Enrolling the pgbackrest writer creates the two Secrets, and nothing reads them
-yet. repo2 is switched on by a separate change that puts them in the Postgres
-pod (its `envFrom` and key mount), lets Postgres reach the box on port 23, has
-the pgBackRest sidecar run `stanza-create` at start, and adds the
-`pgbackrest-backup-repo2` CronJob. Merging that change restarts Postgres once,
-through Argo; Enclii cannot restart workloads in `data` (it is not in
-`ENCLII_OPS_RESTART_NAMESPACES`). **Merge it only after the writer is enrolled
-and both Secrets exist**, so the one restart is also the activation.
+Before rollout, verify writer enrollment and both Secret projections.
+Schedule a maintenance window. The single-replica Postgres deployment uses
+Recreate, so applying the pod template interrupts connections. A rollback
+also requires a restart. Verify primary archiving before and after the change.
+
+The pod template loads repo2 options and the SSH mount in both containers.
+The accompanying egress rule permits TCP port 23 to all destinations.
+Review that scope before rollout. The sidecar runs `stanza-create` and the
+nightly job requests a backup specifically on repo2. A skipped job gives no
+write evidence. Confirm a completed backup and a separate isolated restore
+before claiming recovery.
 
 Never put a `repo2-*` option in `pgbackrest-config.yaml`. pgBackRest treats any
 `repo2-*` option as "repo2 exists", and a half-configured repo2 fails every
