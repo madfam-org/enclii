@@ -165,8 +165,15 @@ def test_repo2_writer_reports_where_the_page_reads_and_only_when_it_wrote():
     assert cron["spec"]["concurrencyPolicy"] == "Forbid"
 
 
-def test_postgres_can_reach_the_box_on_its_ssh_port():
+def test_public_postgres_policy_never_opens_the_storage_port():
+    # The destination-specific companion must be reviewed in private first.
     policies = docs(REPO_ROOT / "infra" / "k8s" / "policies" / "data-network-policies.yaml")
-    egress = next(p for p in policies if p["metadata"]["name"] == "postgres-egress")
-    ports = {port["port"] for rule in egress["spec"]["egress"] for port in rule.get("ports", [])}
-    assert 23 in ports and 443 in ports
+    policy = next(p for p in policies if p["metadata"]["name"] == "postgres-egress")
+    assert policy["spec"]["podSelector"] == {"matchLabels": {"app": "postgres"}}
+    ports = set()
+    for rule in policy["spec"]["egress"]:
+        assert rule.get("ports"), "an omitted or empty port list allows all ports"
+        for port in rule["ports"]:
+            assert "endPort" not in port
+            ports.add((port.get("protocol", "TCP"), port["port"]))
+    assert ports == {("UDP", 53), ("TCP", 80), ("TCP", 443)}

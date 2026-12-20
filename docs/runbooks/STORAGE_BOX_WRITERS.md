@@ -102,7 +102,7 @@ stream). Enclii never deletes a subaccount.
 
 Network: switchyard-api reaches the box on TCP 23
 (`switchyard-api-storage-box-egress`), the writers through
-`storage-box-cluster-state-egress` and `postgres-egress`.
+`storage-box-cluster-state-egress` and the private PostgreSQL companion policy.
 
 ## Cluster-state: after enrollment
 
@@ -121,8 +121,16 @@ Recreate, so applying the pod template interrupts connections. A rollback
 also requires a restart. Verify primary archiving before and after the change.
 
 The pod template loads repo2 options and the SSH mount in both containers.
-The accompanying egress rule permits TCP port 23 to all destinations.
-Review that scope before rollout. The sidecar runs `stanza-create` and the
+The public PostgreSQL policy grants no TCP 23 access. Before merging the
+pod change, reconcile a **separate private** NetworkPolicy selecting the
+database pods in their namespace. Permit only TCP 23 to the enrolled
+writer’s verified host addresses, each as a single-host IP block. Check the
+writer and parent destination agree, keep host-key verification strict and
+inspect all policies selecting those pods because their grants are additive.
+Stop on missing or changed addresses. Refresh the private policy under review
+before resuming. Never broaden the port to work around DNS drift.
+
+The sidecar runs `stanza-create` and the
 nightly job requests a backup specifically on repo2. A skipped job gives no
 write evidence. Confirm a completed backup and a separate isolated restore
 before claiming recovery.
