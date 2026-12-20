@@ -75,6 +75,7 @@ func TestNautaCogsReaderTargets(t *testing.T) {
 		"nauta/converge-dash-cogs-client",
 		"nauta/converge-dash-estate-client",
 		"nauta/dhanam-cogs-client",
+		"nauta/dhanam-webhook-secret",
 		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",
 		"nauta/international-bank-details",

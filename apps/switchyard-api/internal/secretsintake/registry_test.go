@@ -147,6 +147,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"nauta/converge-dash-cogs-client",
 		"nauta/converge-dash-estate-client",
 		"nauta/dhanam-cogs-client",
+		"nauta/dhanam-webhook-secret",
 		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",
 		"nauta/international-bank-details",
@@ -1099,12 +1100,12 @@ func TestForjWebOIDCTarget(t *testing.T) {
 	assert.Contains(t, tgt.Description, "--platform forj-web")
 }
 
-// Dhanam <-> Karafiel webhook signing keys (owner ruling 2026-10-14): one
+// Dhanam <-> Karafiel and Dhanam -> Nauta webhook signing keys (owner ruling 2026-10-14): one
 // dedicated HMAC key per direction, minted where it is verified and read by the
 // signer through its own read-only ExternalSecret. Pinned end to end because
-// every link fails silently: a wrong Vault path or property is a key the four
-// ExternalSecrets (two in each repo) never sync, and a wrong ExternalSecret
-// name means intake never force-syncs the verifier. The two keys must never
+// every link fails silently: a wrong Vault path or property is a key the
+// ExternalSecrets (one per side and key) never sync, and a wrong ExternalSecret
+// name means intake never force-syncs the verifier. No two keys may ever
 // share a property, or one direction could forge the other.
 func TestDhanamKarafielWebhookSigningTargets(t *testing.T) {
 	cases := []struct {
@@ -1125,6 +1126,14 @@ func TestDhanamKarafielWebhookSigningTargets(t *testing.T) {
 			externalSecret: "dhanam-secrets-karafiel-callback",
 			key:            "karafiel_dhanam_signing_secret",
 			signerCopy:     "karafiel-dhanam-callback-signing",
+		},
+		{
+			id:             "nauta/dhanam-webhook-secret",
+			vaultPath:      "secret/nauta",
+			namespace:      "nauta",
+			externalSecret: "nauta-dhanam-webhook",
+			key:            "dhanam_nauta_signing_secret",
+			signerCopy:     "dhanam-nauta-signing",
 		},
 	}
 	seen := map[string]string{}
@@ -1151,7 +1160,7 @@ func TestDhanamKarafielWebhookSigningTargets(t *testing.T) {
 			seen[tc.key] = tgt.VaultPath + "#" + tc.key
 		})
 	}
-	assert.Len(t, seen, 2, "each direction has its own property")
+	assert.Len(t, seen, 3, "each direction has its own property")
 }
 
 // RFC 0083 L1b (2026-12-12): the Dhanam brand fetcher's bearer, its hash and

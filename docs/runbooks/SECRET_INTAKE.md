@@ -102,6 +102,7 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `dhanam/banxico` | `secret/dhanam` | `banxico_api_token` (ExternalSecret `dhanam-secrets-extended`) |
 | `dhanam/karafiel-callback-secret` | `secret/dhanam` | `karafiel_dhanam_signing_secret` (generated; see [Dhanam ↔ Karafiel webhook keys](#dhanam--karafiel-webhook-keys-2026-10-14)) |
 | `karafiel/dhanam-webhook-secret` | `secret/karafiel` | `dhanam_karafiel_signing_secret` (generated; same section) |
+| `nauta/dhanam-webhook-secret` | `secret/nauta` | `dhanam_nauta_signing_secret` (generated; see [Dhanam → Nauta webhook key](#dhanam--nauta-webhook-key-2026-12-20)) |
 | `karafiel/pac-test-key` | `secret/karafiel` | `pac_api_key_test`: the invoicing provider's **test-mode** key, operator-supplied at the masked prompt, generation disabled, projected by no ExternalSecret (see [Karafiel PAC test-mode key](#karafiel-pac-test-mode-key-2026-12-01)) |
 | `dhanam/billing-webhook-secret` | `secret/dhanam` | `billing_webhook_secret` (generated; see [Remediation wave](#remediation-wave-phynd-crm-edge-crawler-caller-keys-dhanam-metering-key-2026-11-09)) |
 | `dhanam/referral-webhook-secret` | `secret/dhanam/referral` | `referral_webhook_secret` (generated; same section) |
@@ -1242,6 +1243,27 @@ verifiers keep accepting the previous signature until their cutover flag is
 turned off in the dhanam and karafiel repos. Do not rotate either key after
 that flip without a deploy window: both sides read the new value only when
 their pods restart.
+
+### Dhanam → Nauta webhook key (2026-12-20)
+
+Nauta ERP creates the buyer's workspace when it hears Dhanam's paid event. The
+event is signed with the scheme above and a key of its own.
+
+| Direction | Target | Property | Verifier ExternalSecret (force-synced) | Signer copy |
+|---|---|---|---|---|
+| Dhanam → Nauta | `nauta/dhanam-webhook-secret` | `secret/nauta` `dhanam_nauta_signing_secret` | `nauta-dhanam-webhook` (nauta web) | `dhanam-nauta-signing` (dhanam api) |
+
+Owner command, once, after this registry change is deployed:
+
+```bash
+enclii secrets intake submit nauta/dhanam-webhook-secret --generate dhanam_nauta_signing_secret --reason "dhanam to nauta erp webhook key"
+```
+
+Both ExternalSecrets are spec only until then: each repository lists its own in
+its production kustomization afterwards. Until they exist, intake reports
+`external_secret_refreshed: false`, which is expected. Running the command again
+is a rotation. Unlike Karafiel, Nauta accepts no second signature, so deliveries
+wait on Dhanam's retry queue until both pods have restarted.
 
 ### Physical-census readers (2026-12-19)
 
