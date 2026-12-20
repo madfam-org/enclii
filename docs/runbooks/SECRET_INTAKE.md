@@ -651,8 +651,9 @@ client each per platform, plus an ops-agents client for Selva's own MCP
 owner ruling). All thirteen are confidential, `client_credentials`
 only, org-bound to `madfam-ecosystem`
 (`1a6233ef-185f-43ee-9181-e2591fbb2643`), and hold exactly one scope (the ops
-agents' Dhanam client one more, see
-[Physical-census readers](#physical-census-readers-2026-12-19)) on the
+agents' Dhanam and Karafiel clients one more each, see
+[Physical-census readers](#physical-census-readers-2026-12-19) and
+[Contract-totals reader](#contract-totals-reader-2026-12-19)) on the
 platform's existing API audience (Janua refuses `client_credentials` for a
 protected resource, `invalid_target`).
 
@@ -661,7 +662,7 @@ protected resource, `invalid_target`).
 | `selva-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `selva/dhanam-cogs-client` → `secret/selva` | `selva-dhanam-cogs-client` (planned, selva-office) |
 | `ops-agents-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read`, `dhanam:equipment-read` | `ops-agents/dhanam-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `selva/karafiel-cogs-client` → `secret/selva` | `selva-karafiel-cogs-client` (planned, selva-office) |
-| `ops-agents-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `ops-agents/karafiel-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
+| `ops-agents-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read`, `karafiel-contracts:read` | `ops-agents/karafiel-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `selva/converge-dash-cogs-client` → `secret/selva` | `selva-converge-dash-cogs-client` (planned, selva-office) |
 | `ops-agents-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `ops-agents/converge-dash-cogs-client` → `secret/ops-agents` | none (owner decision) |
 | `selva-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `selva/pravara-cogs-client` → `secret/selva` | `selva-pravara-cogs-client` (planned, selva-office) |
@@ -1289,6 +1290,42 @@ enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premis
 This was the first run; it printed the `jnc_…` id now pinned in both registry
 copies. Run again as written, it stops because the client already exists. To
 renew the pair, add `--rotate-secret`.
+
+### Contract-totals reader (2026-12-19)
+
+internal-devops RFC 0104 INV-18 (owner ruling 2026-12-19): the ops agents read
+how many contracts stand in each state and the day of the newest signature,
+never a contract. Karafiel's tool is `contract_totals` (karafiel#512).
+
+| Platform | Audience | Scope | Target | Reader |
+|---|---|---|---|---|
+| `ops-agents-karafiel-cogs` (existing) | `karafiel-api` | adds `karafiel-contracts:read` | unchanged | the ops agents' macOS Keychain |
+
+`selva-karafiel-cogs` keeps its one scope. A token is asked for one scope at a
+time. The other new tool of karafiel#512, `fiscal_credential_expiries`, answers
+to `karafiel-cogs:read` and needs nothing here.
+
+**Before the run, in order.** Granting a scope is the owner's act:
+
+1. Janua runs an image that reserves `karafiel-contracts:read`
+   (`reserved_oauth_boundaries.py`) in production. A merge there is not a
+   promotion.
+2. This entry is on `origin/main`. From then on any run for this platform, a
+   secret renewal included, grants the scope: merge it after step 1.
+
+The scopes come from the registry the CLI reads, so pass the one on
+`origin/main` until a CLI release embeds it:
+
+```bash
+REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii checkout> show origin/main:config/ecosystem-oidc-provision.yaml > "$REG"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-karafiel-cogs --keychain --rotate-secret --registry "$REG" --intake-profile default --json --reason "ops agents read the contract totals (RFC 0104 INV-18)"
+```
+
+The client id is pinned, so the run reconciles the existing client: expect
+`allowed_scopes` among the reconciled fields.
 
 ### PhyndCRM native MCP reader (2026-11-14)
 
