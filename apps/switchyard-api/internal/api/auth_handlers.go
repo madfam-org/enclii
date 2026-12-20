@@ -369,23 +369,7 @@ func (h *Handler) OIDCSilentCallback(c *gin.Context) {
 			"error_description": errorDesc,
 		}).Debug("Silent auth returned error (expected for unauthenticated users)")
 
-		// Return HTML that posts error to parent window
-		html := fmt.Sprintf(`<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: false,
-    error: '%s',
-    error_description: '%s'
-}, window.location.origin);
-</script>
-</body>
-</html>`, errorParam, errorDesc)
-		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, html)
+		writeSilentAuthError(c, errorParam, errorDesc)
 		return
 	}
 
@@ -393,44 +377,14 @@ window.parent.postMessage({
 	savedState, err := c.Cookie("oauth_state_silent")
 	if err != nil {
 		logrus.WithError(err).Warn("Missing silent OAuth state cookie")
-		html := `<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: false,
-    error: 'state_missing',
-    error_description: 'State cookie not found'
-}, window.location.origin);
-</script>
-</body>
-</html>`
-		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, html)
+		writeSilentAuthError(c, "state_missing", "State cookie not found")
 		return
 	}
 
 	receivedState := c.Query("state")
 	if savedState != receivedState {
 		logrus.Warn("Silent OAuth state mismatch")
-		html := `<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: false,
-    error: 'state_mismatch',
-    error_description: 'Invalid state parameter'
-}, window.location.origin);
-</script>
-</body>
-</html>`
-		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, html)
+		writeSilentAuthError(c, "state_mismatch", "Invalid state parameter")
 		return
 	}
 
@@ -440,104 +394,38 @@ window.parent.postMessage({
 	// Get authorization code
 	code := c.Query("code")
 	if code == "" {
-		html := `<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: false,
-    error: 'no_code',
-    error_description: 'No authorization code received'
-}, window.location.origin);
-</script>
-</body>
-</html>`
-		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, html)
+		writeSilentAuthError(c, "no_code", "No authorization code received")
 		return
 	}
 
 	// Exchange code for tokens
 	oidcMgr, ok := h.auth.(*auth.OIDCManager)
 	if !ok {
-		html := `<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: false,
-    error: 'config_error',
-    error_description: 'Authentication system misconfigured'
-}, window.location.origin);
-</script>
-</body>
-</html>`
-		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, html)
+		writeSilentAuthError(c, "config_error", "Authentication system misconfigured")
 		return
 	}
 
 	tokens, err := oidcMgr.HandleCallback(ctx, code)
 	if err != nil {
 		logrus.WithError(err).Error("Silent OIDC callback token exchange failed")
-		html := `<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: false,
-    error: 'token_error',
-    error_description: 'Failed to exchange tokens'
-}, window.location.origin);
-</script>
-</body>
-</html>`
-		c.Header("Content-Type", "text/html")
-		c.String(http.StatusOK, html)
+		writeSilentAuthError(c, "token_error", "Failed to exchange tokens")
 		return
 	}
 
 	// Success! Post tokens to parent window
 	logrus.Info("Silent authentication successful")
 
-	// Build token data for postMessage
-	idpTokenData := ""
-	if tokens.IDPToken != "" && tokens.IDPTokenExpiresAt != nil {
-		idpTokenData = fmt.Sprintf(`idp_token: '%s', idp_token_expires_at: %d,`,
-			tokens.IDPToken, tokens.IDPTokenExpiresAt.Unix())
+	result := gin.H{
+		"access_token":  tokens.AccessToken,
+		"refresh_token": tokens.RefreshToken,
+		"expires_at":    tokens.ExpiresAt.Unix(),
+		"token_type":    tokens.TokenType,
 	}
-
-	html := fmt.Sprintf(`<!DOCTYPE html>
-<html>
-<head><title>Silent Auth</title></head>
-<body>
-<script>
-window.parent.postMessage({
-    type: 'silent-auth-result',
-    success: true,
-    access_token: '%s',
-    refresh_token: '%s',
-    expires_at: %d,
-    token_type: '%s',
-    %s
-}, window.location.origin);
-</script>
-</body>
-</html>`,
-		tokens.AccessToken,
-		tokens.RefreshToken,
-		tokens.ExpiresAt.Unix(),
-		tokens.TokenType,
-		idpTokenData)
-
-	c.Header("Content-Type", "text/html")
-	c.String(http.StatusOK, html)
+	if tokens.IDPToken != "" && tokens.IDPTokenExpiresAt != nil {
+		result["idp_token"] = tokens.IDPToken
+		result["idp_token_expires_at"] = tokens.IDPTokenExpiresAt.Unix()
+	}
+	writeSilentAuthResult(c, true, result)
 }
 
 // OIDCLogin redirects to the OIDC provider (Janua) for authentication
