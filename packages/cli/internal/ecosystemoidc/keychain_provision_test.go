@@ -94,7 +94,7 @@ func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 func TestKalyaPremisesReaderIsPinned(t *testing.T) {
 	assert.Equal(t, "jnc_9BZvog4Wu6DEcBOEqSFUJSHb6NRBpfbM",
 		embedded(t).Platforms["ops-agents-kalya-premises"].JanuaClient.ClientID,
-		"pinned after the first provision; an unpinned re-run registers a duplicate")
+		"pinned after the first provision; a later run accepts only this client")
 }
 
 func TestWaveTwoLocalDeliveryPinsCompanyReaderAndIntake(t *testing.T) {
