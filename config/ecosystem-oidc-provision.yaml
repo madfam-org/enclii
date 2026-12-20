@@ -2271,7 +2271,7 @@ platforms:
   # 2026-12-19): the first machine client Kalya admits to its MCP. Audience
   # kalya, the audience its management API already verifies. The scope is a
   # dedicated role, matched exactly, for POST /mcp. Keep it the client's only
-  # scope, and provision only once kalya#92 is live (SECRET_INTAKE.md).
+  # scope. Provisioned and pinned 2026-12-20 (SECRET_INTAKE.md).
   ops-agents-kalya-premises:
     intake_target: ops-agents/kalya-premises-client
     intake_key_map:
@@ -2283,6 +2283,7 @@ platforms:
       name: ops-agents-kalya-premises
       client_key: ops-agents-kalya-premises  # pragma: allowlist secret
       audience: kalya
+      client_id: jnc_9BZvog4Wu6DEcBOEqSFUJSHb6NRBpfbM
       description: Machine client (client_credentials) for the MADFAM ops agents to read Kalya's native MCP (POST /mcp on kalya.app), tool premises_totals (totals and dates of the private sites, never a name, address or contact). Scope kalya:premises_read only. Org-bound to madfam-ecosystem, which is the tenant Kalya reads from tenant_id.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643

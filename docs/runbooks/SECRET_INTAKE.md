@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-20
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -665,7 +665,7 @@ protected resource, `invalid_target`).
 | `selva-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `selva/converge-dash-cogs-client` → `secret/selva` | `selva-converge-dash-cogs-client` (planned, selva-office) |
 | `ops-agents-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `ops-agents/converge-dash-cogs-client` → `secret/ops-agents` | none (owner decision) |
 | `selva-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `selva/pravara-cogs-client` → `secret/selva` | `selva-pravara-cogs-client` (planned, selva-office) |
-| `ops-agents-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `ops-agents/pravara-cogs-client` → `secret/ops-agents` | none (owner decision) |
+| `ops-agents-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `ops-agents/pravara-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-23) |
 | `selva-nauta-cogs` | `nauta-api` | `nauta-cogs:read` | `selva/nauta-cogs-client` → `secret/selva` | `selva-nauta-cogs-client` (planned, selva-office) |
 | `ops-agents-nauta-cogs` | `nauta-api` | `nauta-cogs:read` | `ops-agents/nauta-cogs-client` → `secret/ops-agents` | none (owner decision) |
 | `selva-enclii-cogs` | `janua.dev` | `enclii-cogs:read` | `selva/enclii-cogs-client` → `secret/selva` | `selva-enclii-cogs-client` (planned, selva-office) |
@@ -1258,13 +1258,18 @@ Both scopes sit in namespaces Janua reserves whole (`dhanam:`, `kalya:`), so onl
 a platform admin can put them on a client. Pravara's tool answers to the scope
 `pravara-cogs:read`, so `selva-pravara-cogs` reads it too.
 
-**Order.** Provision the Dhanam scope only once dhanam#1103 is live, and the Kalya
-client only once kalya#92 is live. Keep `kalya:premises_read` that client's only
-scope.
+**Run on 2026-12-20, on the owner's word:** both commands below, and Pravara's pair
+delivered to the same Keychain (`--platform ops-agents-pravara-cogs --keychain
+--rotate-secret`). Each platform's count tool then answered a signed-in call. The
+Kalya client's id is pinned, so a later run accepts only that client. Keep
+`kalya:premises_read` its only scope.
 
 The scopes come from the registry the CLI reads, not from the deployed API, so
-pass the one on `origin/main` until a CLI release embeds it. An older registry
-would rotate the Dhanam secret and add no scope.
+pass the one on `origin/main` until a CLI release embeds it. A registry from
+before enclii#1117 no longer matches the Dhanam client, and the run is refused. A
+CLI built before enclii#1117 refuses the current registry, because it does not
+know Kalya's Keychain entry. Run one platform at a time: the pairs share one
+Vault object.
 
 ```bash
 REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii checkout> show origin/main:config/ecosystem-oidc-provision.yaml > "$REG"
@@ -1274,13 +1279,16 @@ REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii ch
 enclii --profile admin secrets provision oidc --platform ops-agents-dhanam-cogs --keychain --rotate-secret --registry "$REG" --intake-profile default --json --reason "ops agents read the equipment totals (RFC 0105 PHC-8)"
 ```
 
-Check that the answer says `allowed_scopes` was reconciled.
+The first run reported `allowed_scopes` as reconciled. A later run renews the
+secret and reports no reconciled field.
 
 ```bash
 enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premises --keychain --registry "$REG" --intake-profile default --json --reason "ops agents read the premises totals (RFC 0105 PHC-8)"
 ```
 
-It prints the new `jnc_…` id: pin it in both registry copies.
+This was the first run; it printed the `jnc_…` id now pinned in both registry
+copies. Run again as written, it stops because the client already exists. To
+renew the pair, add `--rotate-secret`.
 
 ### PhyndCRM native MCP reader (2026-11-14)
 
