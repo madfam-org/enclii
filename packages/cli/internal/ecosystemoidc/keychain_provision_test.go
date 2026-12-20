@@ -89,6 +89,14 @@ func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 	assert.Equal(t, want, allowed, "the reviewed allowlist and both registries agree")
 }
 
+// Kalya's premises reader was created by its first provision on 2026-12-20. Both
+// copies of the registry are compared elsewhere, so the embedded one is enough here.
+func TestKalyaPremisesReaderIsPinned(t *testing.T) {
+	assert.Equal(t, "jnc_9BZvog4Wu6DEcBOEqSFUJSHb6NRBpfbM",
+		embedded(t).Platforms["ops-agents-kalya-premises"].JanuaClient.ClientID,
+		"pinned after the first provision; an unpinned re-run registers a duplicate")
+}
+
 func TestWaveTwoLocalDeliveryPinsCompanyReaderAndIntake(t *testing.T) {
 	for _, tc := range []struct{ id, audience, scope string }{
 		{"ops-agents-converge-dash-cogs", "converge-dash", "converge-dash-cogs:read"},

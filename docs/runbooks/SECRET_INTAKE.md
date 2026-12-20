@@ -1258,13 +1258,16 @@ Both scopes sit in namespaces Janua reserves whole (`dhanam:`, `kalya:`), so onl
 a platform admin can put them on a client. Pravara's tool answers to the scope
 `pravara-cogs:read`, so `selva-pravara-cogs` reads it too.
 
-**Order.** Provision the Dhanam scope only once dhanam#1103 is live, and the Kalya
-client only once kalya#92 is live. Keep `kalya:premises_read` that client's only
-scope.
+**Run on 2026-12-20, on the owner's word:** both commands below, and Pravara's pair
+delivered to the same Keychain (`--platform ops-agents-pravara-cogs --keychain
+--rotate-secret`). Each platform's count tool then answered a signed-in call. The
+Kalya client's id is pinned, so a re-run reconciles it. Keep `kalya:premises_read`
+that client's only scope.
 
 The scopes come from the registry the CLI reads, not from the deployed API, so
 pass the one on `origin/main` until a CLI release embeds it. An older registry
-would rotate the Dhanam secret and add no scope.
+would rotate the Dhanam secret and add no scope, and a CLI built before 2026-12-19
+refuses the current one, because it does not know Kalya's Keychain entry.
 
 ```bash
 REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii checkout> show origin/main:config/ecosystem-oidc-provision.yaml > "$REG"
@@ -1280,7 +1283,8 @@ Check that the answer says `allowed_scopes` was reconciled.
 enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premises --keychain --registry "$REG" --intake-profile default --json --reason "ops agents read the premises totals (RFC 0105 PHC-8)"
 ```
 
-It prints the new `jnc_…` id: pin it in both registry copies.
+The first run printed the new `jnc_…` id, pinned since in both registry copies. To
+renew the pair, add `--rotate-secret`.
 
 ### PhyndCRM native MCP reader (2026-11-14)
 
