@@ -145,3 +145,15 @@ def test_repo2_declares_external_secret_operator_defaults():
             assert ref["conversionStrategy"] == "Default"
             assert ref["decodingStrategy"] == "None"
             assert ref["metadataPolicy"] == "None"
+
+
+def test_cluster_state_declares_reference_defaults_without_a_template():
+    secret, = [doc for doc in docs(CLUSTER_STATE) if doc["kind"] == "ExternalSecret"]
+    spec = secret["spec"]
+    assert "template" not in spec["target"]
+    assert len(spec["data"]) == 4
+    for entry in spec["data"]:
+        ref = entry["remoteRef"]
+        assert ref["conversionStrategy"] == "Default"
+        assert ref["decodingStrategy"] == "None"
+        assert ref["metadataPolicy"] == "None"
