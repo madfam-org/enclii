@@ -8,9 +8,8 @@ hand.
 
 The contract these tests pin:
 
-  * Approval semantics are unchanged: only accounts in APROBADORES count, the
-    approval is a `fusionar/aprobado` status on the exact head, a new commit
-    removes the label, and a merge is a squash bound to that head sha.
+  * Only a PR-scoped status on the exact head with the same owner label
+    event can be retried. Labels alone never authorize a merge.
   * Manual approval requires an owner dispatch on main, an owner-applied
     label, a green CI run, and the intended PR and full head SHA.
   * Merge identity: a token minted from the first-party GitHub App
@@ -162,12 +161,13 @@ def _pr(number: int = 980, *, labelled: bool = True, draft: bool = False, mergea
 
 
 def _approval() -> dict:
-    return {"context": "fusionar/aprobado", "state": "success", "creator": {"login": BOT}, "description": "Aprobado"}
+    return {"context": "fusionar/aprobado/pr-980", "state": "success", "creator": {"login": BOT}, "description": "Evento 1: aprobado"}
 
 
 def _green_state(**extra) -> dict:
     state = {
         "prs": [_pr()],
+        "events": {980: [_label_event()]},
         "statuses": {HEAD: [_approval()]},
         "runs": {HEAD: [{"name": "CI Pipeline", "status": "completed", "conclusion": "success"}]},
         "checks": {HEAD: []},
@@ -176,24 +176,12 @@ def _green_state(**extra) -> dict:
     return state
 
 
-SCHEDULE = {"name": "schedule"}
+SCHEDULE = {"name": "schedule", "payload": {"repository": {"default_branch": "main"}}}
 
 
-def _labelled(sender: str = "aldoruizluna") -> dict:
-    return {
-        "name": "pull_request_target",
-        "payload": {
-            "action": "labeled",
-            "label": {"name": "aprobado-para-fusionar"},
-            "sender": {"login": sender},
-            "pull_request": {"number": 980, "head": {"sha": HEAD}, "labels": [{"name": "aprobado-para-fusionar"}]},
-        },
-    }
-
-
-# ---------------------------------------------------------------------------
-# Structural
-# ---------------------------------------------------------------------------
+def test_only_dispatch_can_issue_approvals() -> None:
+    triggers = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)["on"]
+    assert set(triggers) == {"workflow_dispatch", "schedule", "workflow_run"}
 
 
 def test_manual_dispatch_job_is_limited_to_the_default_branch() -> None:
@@ -242,9 +230,9 @@ def test_missing_identity_is_not_a_quiet_notice() -> None:
 
 
 def test_owner_label_without_identity_records_approval_then_fails_loudly(node: str, tmp_path: Path) -> None:
-    r = _run(node, tmp_path, event=_labelled(), state=_green_state(statuses={HEAD: []}))
+    r = _run(node, tmp_path, event=_dispatch(), state=_manual_state())
     statuses = _named(r, "createCommitStatus")
-    assert statuses[0]["context"] == "fusionar/aprobado" and statuses[0]["sha"] == HEAD
+    assert statuses[0]["context"] == "fusionar/aprobado/pr-980" and statuses[0]["sha"] == HEAD
     assert statuses[0]["state"] == "success"
     assert [s["context"] for s in statuses[1:]] == ["fusionar/tren"]
     assert r["failed"]
@@ -326,19 +314,21 @@ def test_refused_merge_is_reported_loudly(node: str, tmp_path: Path) -> None:
     assert f"<!-- fusionar/tren:fusion-403:{HEAD} -->" in body
 
 
-def test_non_owner_label_is_removed_and_nothing_else_happens(node: str, tmp_path: Path) -> None:
-    r = _run(node, tmp_path, event=_labelled(sender="some-agent"), state=_green_state())
-    assert _named(r, "removeLabel")
-    assert not _named(r, "createCommitStatus") and not _named(r, "listPulls") and not r["failed"]
-
-
-def test_new_commit_removes_the_label(node: str, tmp_path: Path) -> None:
-    event = {
-        "name": "pull_request_target",
-        "payload": {"action": "synchronize", "pull_request": {"number": 980, "head": {"sha": HEAD}, "labels": [{"name": "aprobado-para-fusionar"}]}},
-    }
-    r = _run(node, tmp_path, event=event, state=_green_state())
-    assert _named(r, "removeLabel") and not _named(r, "listPulls") and not r["failed"]
+@pytest.mark.parametrize("case", ["label_only", "global", "moved", "retargeted", "relabelled"])
+def test_sweep_rejects_unbound_approval(node, tmp_path, case):
+    state = _green_state()
+    if case == "label_only":
+        state["statuses"][HEAD] = []
+    elif case == "global":
+        state["statuses"][HEAD][0]["context"] = "fusionar/aprobado"
+    elif case == "moved":
+        state["prs"][0]["head"]["sha"] = "b" * 40
+    elif case == "retargeted":
+        state["prs"][0]["base"]["ref"] = "other"
+    else:
+        state["events"][980].extend([_label_event(event="unlabeled", event_id=2), _label_event(event_id=3)])
+    r = _run(node, tmp_path, event=SCHEDULE, state=state, env={"FUSIONADOR_APP_TOKEN": "tok"})
+    assert not _named(r, "merge") and not _named(r, "createCommitStatus")
 
 
 def _dispatch(*, pr="980", sha=HEAD, actor="aldoruizluna", ref="refs/heads/main") -> dict:
@@ -440,3 +430,11 @@ def test_manual_sweep_without_inputs_does_not_create_approvals(node: str, tmp_pa
              env={"FUSIONADOR_APP_TOKEN": "tok"})
     assert not _named(r, "createCommitStatus")
     assert not _named(r, "merge")
+
+
+def test_ci_completion_retries_only_current_approval(node, tmp_path):
+    event = {"name": "workflow_run", "payload": {"repository": {"default_branch": "main"}}}
+    result = _run(node, tmp_path, event=event, state=_green_state(), env={"FUSIONADOR_APP_TOKEN": "tok"})
+    assert not _named(result, "createCommitStatus")
+    merge, = _named(result, "merge")
+    assert (merge["pull_number"], merge["sha"]) == (980, HEAD)
