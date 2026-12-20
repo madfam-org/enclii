@@ -122,3 +122,14 @@ func TestTrack_IsWiderThanAnyWindow(t *testing.T) {
 	}
 	assert.Equal(t, strings.Repeat("=", trackColumns), rows[0])
 }
+
+// The tab icon is a lamp too: square, and in the palette's colours.
+func TestFavicon_IsASquareLampInThePalette(t *testing.T) {
+	for a, lamp := range map[aspect]string{aspectGreen: "00ff9d", aspectAmber: "ffb347", aspectRed: "ff5c5c", aspectDark: "5b6b74"} {
+		icon := string(favicon(a))
+		assert.Contains(t, icon, "fill='%230b0e13'", "the night ground")
+		assert.Contains(t, icon, "fill='%23"+lamp+"'")
+		assert.NotContains(t, icon, "rx=")
+		assert.NotContains(t, icon, "circle")
+	}
+}

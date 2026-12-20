@@ -85,13 +85,16 @@ is derived from the code, not from a plan. Surfaces that have adopted it:
 - the pages the CLI serves at the end of `enclii login`
   (`packages/cli/internal/loginpage`);
 - the wordmark `enclii version` prints on a terminal;
-- the dashboard (`apps/switchyard-ui`), as a whole: type, shapes, frames,
-  status marks, and the loading, error, empty and not-found states.
+- the private snapshot `enclii ops capacity dashboard` writes;
+- the dashboard (`apps/switchyard-ui`);
+- Dispatch (`apps/admin-console`), always in the night scheme;
+- the status page (`apps/status`);
+- the landing page (`apps/landing`);
+- the docs site (`apps/docs-site`), over the Docusaurus classic theme;
+- the team invitation email (`apps/switchyard-api/internal/notifications`),
+  always in the day scheme.
 
-Dispatch, the landing page and the docs site still use their own component
-styles, which this document does not describe. In the dashboard, two things
-are untouched: the circular usage gauges and the last-resort `global-error`
-page.
+Sign-in itself happens on Janua's pages, which are not part of Enclii.
 
 ## Overview
 
@@ -162,15 +165,16 @@ its ground in both schemes; text is held to 4.5:1. A test checks the art
 palette.
 
 **The One Palette Rule.** The art colours are defined once, in
-`packages/cli/internal/asciiart/palette.go`. The CLI's pages and the
-dashboard's stylesheet repeat them, and tests fail when they drift.
+`packages/cli/internal/asciiart/palette.go`. The CLI's pages and every web
+application's `ascii.css` repeat them, and tests fail when they drift.
 
 ## Typography
 
 **One family:** the reader's own monospace (`ui-monospace`, then SF Mono,
 Menlo, Consolas, Cascadia Mono, Liberation Mono, DejaVu Sans Mono). The pages
-the CLI serves load no web font. The dashboard is set in Geist Mono
-throughout, text and art alike; it loads no other family.
+the CLI serves, the landing page and the docs site load no web font. The
+dashboard, Dispatch and the status page are set in Geist Mono throughout, text
+and art alike; they load no other family.
 
 ### Hierarchy
 
@@ -211,10 +215,18 @@ not need keeping. Two rules paint without a map: `bands` runs diagonal bands
 across a drawing, and `fill` replaces marked cells with bands.
 
 Package `asciiart` loads drawings, composes them on a canvas (spaces are
-transparent), and renders the canvas three ways: HTML spans for a web page,
-ANSI escape sequences for a terminal, and a generated TypeScript module for
-the dashboard (`apps/switchyard-ui/lib/ascii-art/art.generated.ts`, drawn by
-`components/ascii-art`).
+transparent), and renders the canvas as HTML spans for a web page, as ANSI
+escape sequences for a terminal, and as files the web applications check in.
+
+### Web kit
+
+`go generate ./internal/asciiart` in `packages/cli` writes the same files into
+every web application: `art.generated.ts` (the drawings), `ascii.css` (the
+palette and the rules below) and the components that draw them (`AsciiArt`,
+`AsciiScene`, `AsciiTrack`, `AsciiBar`, `AsciiLamp`, `Brand`, `Spinner`). The
+rules are written in `packages/cli/internal/asciiart/web/rules.css`; the
+components are written in the dashboard and copied to the rest. A test fails
+while any copy is out of date, so change the source and regenerate.
 
 ### Wordmark
 
@@ -250,30 +262,37 @@ wash with a 1px rule. The text wraps instead of scrolling.
 ### Frame
 
 A card, dialog, menu or list box stands in a frame of `+`, `-` and `|`. The
-frame is a border image (`--ascii-frame` in the dashboard's stylesheet), so it
-takes the room of a border, 14px above and below and 8px at the sides, and is
-never clipped by its own box. Controls inside a frame keep a plain 1px border.
+frame is a border image (`--ascii-frame` in `ascii.css`), so it takes the room
+of a border, 14px above and below and 8px at the sides, and is never clipped by
+its own box. The image draws the characters as strokes, not text, because
+Chrome 156 does not repeat the edges of an image made of text. Controls inside a frame keep a plain 1px border.
 
 ### Token and bracket
 
 A badge is a bracketed token, `[ production ]`. The current item in a
 navigation bar stands in brackets too, and every item keeps room for them so
 nothing moves when the page changes. A status badge leads with a lamp, `(@)`
-lit or `( )` dark.
+lit or `( )` dark, and needs no tinted pill behind it.
 
 ### Spinner and bar
 
 A spinner is the characters `| / - \` shown one at a time; with reduced
 motion it rests on the first. Progress is a bar of cells,
 `[########............]`, on an element that keeps the progressbar role and
-its values.
+its values. A usage gauge is its figure over such a bar. Where a bar holds two
+kinds, the second has a glyph of its own: `#` for data and `+` for snapshots.
+
+### Tab icon
+
+A lit lamp as one filled square cell on the night ground, in the colour of
+what the page says, or brand green.
 
 ### Small scenes
 
-The dashboard states are scenes on a track that runs the width of their box:
-a train held at a red signal for an error, a train waiting at amber while a
-page loads, and a buffer stop where a list is empty or an address leads
-nowhere.
+A state is a scene on a track that runs the width of its box: a train held at a
+red signal for an error or a refusal, a train waiting at amber while a page
+loads, a train with a green signal where all is well, and a buffer stop where a
+list is empty or an address leads nowhere.
 
 ### Rule
 
@@ -294,7 +313,7 @@ the output is not a terminal.
 - **Do** draw with printable 7-bit ASCII only (`0x20` to `0x7e`), so a
   drawing lines up in any monospace font.
 - **Do** add or change a drawing in its `.art` file, then run
-  `go generate ./internal/asciiart` in `packages/cli` for the dashboard.
+  `go generate ./internal/asciiart` in `packages/cli`.
 - **Do** keep art out of the accessibility tree unless it is the only thing
   that says something, and then give it a label.
 - **Do** say the outcome in a sentence next to any picture of it.
@@ -312,8 +331,9 @@ the output is not a terminal.
 - **Don't** paint scenery green, amber or red, or draw anything but a lamp
   with `@`.
 - **Don't** light more than one thing in a picture.
-- **Don't** round corners or add shadows. The dashboard enforces both
-  globally: one rule squares every corner and the shadow tokens are empty.
+- **Don't** round corners or add shadows. One rule in `ascii.css` squares every
+  corner, and the applications' shadow tokens are empty.
+- **Don't** edit a generated copy of the art, the rules or a component.
 - **Don't** let a painted run end in spaces; a filled cell must be exactly as
   wide as what is drawn in it.
 - **Don't** print art into output that is not a terminal.

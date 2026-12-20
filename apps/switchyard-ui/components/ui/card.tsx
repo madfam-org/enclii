@@ -8,7 +8,7 @@ const Card = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      // The frame of + - and | is the .ascii-frame rule in app/globals.css.
+      // The frame of + - and | is the .ascii-frame rule in ascii.css.
       "ascii-frame bg-card text-card-foreground",
       className
     )}

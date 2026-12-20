@@ -29,11 +29,7 @@ export function ServiceCard({
 
   return (
     <div
-      className={cn(
-        'border rounded-lg bg-card p-4 transition-all duration-200',
-        'hover:border-primary/20',
-        hasError && 'border-status-outage/30'
-      )}
+      className="border-b border-dashed border-border py-4 first:pt-0 last:border-b-0 last:pb-0"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">

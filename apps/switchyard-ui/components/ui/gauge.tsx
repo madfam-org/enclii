@@ -1,23 +1,20 @@
 'use client';
 
 import * as React from 'react';
+import { AsciiBar } from '@/components/ascii-art/ascii-bar';
 import { cn } from '@/lib/utils';
 
 // =============================================================================
 // TYPES
 // =============================================================================
 
-interface CircularGaugeProps {
+interface GaugeProps {
   /** Current value (0-100 or raw value with max specified) */
   value: number;
   /** Maximum value (defaults to 100 for percentage) */
   max?: number;
-  /** Size of the gauge in pixels */
-  size?: number;
-  /** Stroke width of the gauge ring */
-  strokeWidth?: number;
-  /** Label to display below the value */
-  label?: string;
+  /** How many cells wide the bar is */
+  cells?: number;
   /** Format function for the value display */
   formatValue?: (value: number, max: number) => string;
   /** Color variant based on threshold */
@@ -26,24 +23,24 @@ interface CircularGaugeProps {
   warningThreshold?: number;
   /** Danger threshold (0-100 percentage) for auto variant */
   dangerThreshold?: number;
+  /** Class names for the value, such as its size */
+  valueClassName?: string;
   /** Additional class names */
   className?: string;
   /** Show percentage or raw value */
   showPercentage?: boolean;
-  /** Animation duration in ms (0 to disable) */
-  animationDuration?: number;
 }
 
 // =============================================================================
 // HELPER FUNCTIONS
 // =============================================================================
 
-function getColorClasses(
-  variant: CircularGaugeProps['variant'],
+function colourClass(
+  variant: GaugeProps['variant'],
   percentage: number,
   warningThreshold: number,
   dangerThreshold: number
-): { stroke: string; text: string; bg: string } {
+): string {
   let effectiveVariant = variant;
 
   if (variant === 'auto') {
@@ -58,29 +55,13 @@ function getColorClasses(
 
   switch (effectiveVariant) {
     case 'success':
-      return {
-        stroke: 'stroke-status-success',
-        text: 'text-status-success',
-        bg: 'stroke-status-success/20',
-      };
+      return 'text-status-success';
     case 'warning':
-      return {
-        stroke: 'stroke-status-warning',
-        text: 'text-status-warning',
-        bg: 'stroke-status-warning/20',
-      };
+      return 'text-status-warning';
     case 'danger':
-      return {
-        stroke: 'stroke-status-error',
-        text: 'text-status-error',
-        bg: 'stroke-status-error/20',
-      };
+      return 'text-status-error';
     default:
-      return {
-        stroke: 'stroke-enclii-blue',
-        text: 'text-foreground',
-        bg: 'stroke-muted',
-      };
+      return 'text-foreground';
   }
 }
 
@@ -103,72 +84,23 @@ function formatNumber(num: number): string {
 }
 
 // =============================================================================
-// CIRCULAR GAUGE COMPONENT
+// GAUGE COMPONENT
 // =============================================================================
 
-export function CircularGauge({
+/** A measurement over a bar of characters that shows its share of a limit. */
+export function Gauge({
   value,
   max = 100,
-  size = 120,
-  strokeWidth = 8,
-  label,
+  cells = 12,
   formatValue,
   variant = 'auto',
   warningThreshold = 75,
   dangerThreshold = 90,
+  valueClassName = 'text-xl',
   className,
   showPercentage = true,
-  animationDuration = 500,
-}: CircularGaugeProps) {
-  const [animatedValue, setAnimatedValue] = React.useState(0);
-
-  // Calculate percentage
-  const percentage = Math.min(100, Math.max(0, (value / max) * 100));
-
-  // Animation effect
-  React.useEffect(() => {
-    if (animationDuration === 0) {
-      setAnimatedValue(percentage);
-      return;
-    }
-
-    let startValue = 0;
-    setAnimatedValue((prev) => {
-      startValue = prev;
-      return prev;
-    });
-
-    const diff = percentage - startValue;
-    const startTime = Date.now();
-
-    const animate = () => {
-      const elapsed = Date.now() - startTime;
-      const progress = Math.min(1, elapsed / animationDuration);
-
-      // Easing function (ease-out-cubic)
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const currentValue = startValue + diff * eased;
-
-      setAnimatedValue(currentValue);
-
-      if (progress < 1) {
-        requestAnimationFrame(animate);
-      }
-    };
-
-    requestAnimationFrame(animate);
-  }, [percentage, animationDuration]);
-
-  // SVG calculations
-  const center = size / 2;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (animatedValue / 100) * circumference;
-
-  // Get color classes
-  const colors = getColorClasses(variant, percentage, warningThreshold, dangerThreshold);
-
-  // Format display value
+}: GaugeProps) {
+  const percentage = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
   const displayValue = formatValue
     ? formatValue(value, max)
     : showPercentage
@@ -176,54 +108,15 @@ export function CircularGauge({
       : formatNumber(value);
 
   return (
-    <div className={cn('inline-flex flex-col items-center gap-2', className)}>
-      <div className="relative" style={{ width: size, height: size }}>
-        <svg
-          width={size}
-          height={size}
-          viewBox={`0 0 ${size} ${size}`}
-          className="transform -rotate-90"
-        >
-          {/* Background circle */}
-          <circle
-            cx={center}
-            cy={center}
-            r={radius}
-            fill="none"
-            strokeWidth={strokeWidth}
-            className={colors.bg}
-          />
-          {/* Progress circle */}
-          <circle
-            cx={center}
-            cy={center}
-            r={radius}
-            fill="none"
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={strokeDashoffset}
-            className={cn(colors.stroke, 'transition-all duration-300')}
-          />
-        </svg>
-        {/* Center content */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span
-            className={cn(
-              'font-mono font-semibold tabular-nums',
-              colors.text,
-              size >= 120 ? 'text-xl' : size >= 80 ? 'text-lg' : 'text-sm'
-            )}
-          >
-            {displayValue}
-          </span>
-        </div>
-      </div>
-      {label && (
-        <span className="text-xs text-muted-foreground font-medium text-center max-w-[120px] truncate">
-          {label}
-        </span>
+    <div
+      className={cn(
+        'inline-flex flex-col',
+        colourClass(variant, percentage, warningThreshold, dangerThreshold),
+        className
       )}
+    >
+      <span className={cn('font-semibold tabular-nums', valueClassName)}>{displayValue}</span>
+      <AsciiBar fraction={percentage / 100} cells={cells} className="text-xs" />
     </div>
   );
 }
@@ -258,13 +151,7 @@ export function UsageGauge({
   className,
   overageCostUsd,
 }: UsageGaugeProps) {
-  const sizeMap = {
-    sm: { px: 80, stroke: 6 },
-    md: { px: 120, stroke: 8 },
-    lg: { px: 160, stroke: 10 },
-  };
-
-  const { px, stroke } = sizeMap[size];
+  const cells = { sm: 8, md: 14, lg: 20 }[size];
 
   const formatUsedValue = (val: number, max: number): string => {
     switch (unit) {
@@ -283,11 +170,11 @@ export function UsageGauge({
 
   return (
     <div className={cn('flex flex-col items-center gap-1', className)}>
-      <CircularGauge
+      <Gauge
         value={used}
         max={limit}
-        size={px}
-        strokeWidth={stroke}
+        cells={cells}
+        className="items-center"
         formatValue={formatUsedValue}
         variant="auto"
         showPercentage={false}
@@ -295,7 +182,7 @@ export function UsageGauge({
       <span className="text-xs text-muted-foreground font-medium">{label}</span>
       {(() => {
         // Show real percentage when over limit instead of clamping at 100%.
-        // 100% red rings hide actual overage like 1999% Build Minutes
+        // A full red bar hides actual overage like 1999% Build Minutes
         // (9999/500), which obscures genuine billing surprises (audit
         // 2026-04-29 found $310/mo overage invisible behind clamped bars).
         const isOver = limit > 0 && used > limit;

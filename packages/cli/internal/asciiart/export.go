@@ -6,14 +6,12 @@ import (
 	"strings"
 )
 
-//go:generate go run ./gen -out ../../../../apps/switchyard-ui/lib/ascii-art/art.generated.ts
-
 // TypeScript returns the drawings and the palette as a TypeScript module, so
 // a web application can draw the same art without parsing the art files or
 // repeating the painting rules. Each drawing is exported already grouped into
 // runs of one colour.
 //
-// The dashboard's copy is checked in and kept current by a test; run
+// Each application's copy is checked in and kept current by a test; run
 // `go generate ./internal/asciiart` in packages/cli after changing a drawing
 // or the palette.
 func TypeScript() string {

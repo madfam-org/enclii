@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { GeistMono } from 'geist/font/mono'
 import { Toaster } from 'sonner'
 import './globals.css'
+import './ascii.css'
 import { Providers } from './providers'
 
 export const viewport: Viewport = {

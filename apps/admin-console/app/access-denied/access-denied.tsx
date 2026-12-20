@@ -2,9 +2,10 @@
 
 import type { ReactNode } from 'react'
 import { Button } from "@enclii/ui-components/button"
-import { Shield, ArrowLeft, LogOut, RotateCw, Check, X, Minus } from 'lucide-react'
+import { ArrowLeft, LogOut, RotateCw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
 
 type RequirementState = 'held' | 'missing' | 'unchecked'
 
@@ -86,26 +87,29 @@ const UNKNOWN_TENANT_ZERO_REFUSAL: TenantZeroRefusal = {
 /** Every code the middleware can send for a tenant-zero refusal. */
 export const TENANT_ZERO_REASON_CODES = Object.keys(TENANT_ZERO_REFUSALS)
 
-const STATE_LABEL: Record<RequirementState, string> = {
-  held: 'held',
-  missing: 'missing',
-  unchecked: 'not checked',
+/** The status token drawn for each state, and what a screen reader hears. */
+const STATE_TOKEN: Record<RequirementState, { token: string; spoken: string; tone: string }> = {
+  held: { token: '[  OK  ]', spoken: 'held', tone: 'text-status-success' },
+  missing: { token: '[FAILED]', spoken: 'missing', tone: 'text-status-error' },
+  unchecked: { token: '[  --  ]', spoken: 'not checked', tone: 'text-muted-foreground' },
 }
 
 function RequirementRow({ label, detail, state }: { label: string; detail: string; state: RequirementState }) {
-  const Icon = state === 'held' ? Check : state === 'missing' ? X : Minus
-  const tone =
-    state === 'held' ? 'text-status-success' : state === 'missing' ? 'text-destructive' : 'text-muted-foreground'
   return (
-    <li className="flex items-start gap-3">
-      <Icon aria-hidden="true" className={`size-4 mt-0.5 shrink-0 ${tone}`} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-sm font-medium text-foreground">{label}</span>
-          <span className={`text-xs ${tone}`}>{STATE_LABEL[state]}</span>
-        </div>
-        <p className="text-xs text-muted-foreground">{detail}</p>
+    <li>
+      <div className="flex items-baseline gap-[1ch] text-sm">
+        <span className="font-medium text-foreground">{label}</span>
+        <span aria-hidden="true" className="ascii-dim min-w-[2ch] flex-1 overflow-hidden whitespace-nowrap">
+          {'.'.repeat(80)}
+        </span>
+        <span className={`font-bold ${STATE_TOKEN[state].tone}`}>
+          <span aria-hidden="true" className="whitespace-pre">
+            {STATE_TOKEN[state].token}
+          </span>
+          <span className="sr-only">{STATE_TOKEN[state].spoken}</span>
+        </span>
       </div>
+      <p className="text-xs text-muted-foreground">{detail}</p>
     </li>
   )
 }
@@ -124,11 +128,8 @@ export function AccessDenied({ reason }: { reason: string | null }) {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="max-w-md w-full text-center space-y-6">
-        {/* Icon */}
-        <div className="inline-flex p-4 rounded-full bg-destructive/10 border border-destructive/20">
-          <Shield className="size-12 text-destructive" />
-        </div>
+      <div className="w-full max-w-xl space-y-6 text-center">
+        <AsciiScene show="red" train />
 
         {/* Message */}
         <div className="space-y-2">
@@ -146,7 +147,7 @@ export function AccessDenied({ reason }: { reason: string | null }) {
         </div>
 
         {tenantZero ? (
-          <div className="rounded-lg border border-border bg-card p-4 text-left space-y-4">
+          <div className="ascii-frame bg-card p-4 text-left space-y-4">
             <p className="text-sm text-foreground">{tenantZero.summary}</p>
             <ul className="space-y-3" aria-label="What Dispatch requires">
               <RequirementRow
@@ -166,7 +167,7 @@ export function AccessDenied({ reason }: { reason: string | null }) {
             </p>
           </div>
         ) : (
-          <div className="rounded-lg border border-border bg-card p-4 text-left">
+          <div className="ascii-frame bg-card p-4 text-left">
             <h3 className="font-medium text-foreground mb-2">What is Dispatch?</h3>
             <p className="text-sm text-muted-foreground">
               Dispatch is the Control Tower for managing Enclii infrastructure - domains,

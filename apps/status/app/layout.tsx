@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next'
-import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
 import './globals.css'
+import './ascii.css'
 import { Header, Footer } from '@/components/Header'
 import { getSiteConfig } from '@/lib/config'
 
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     description: `Current status and incident history for ${siteConfig.name}`,
   },
   other: {
-    'theme-color': '#0d1117',
+    'theme-color': '#0b0e13',
   },
 }
 
@@ -50,7 +50,7 @@ export default function RootLayout({
       lang="en"
       data-theme="dark"
       suppressHydrationWarning
-      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      className={GeistMono.variable}
     >
       <head>
         <script
@@ -59,7 +59,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="font-sans antialiased bg-background text-foreground min-h-screen flex flex-col">
+      <body className="font-mono antialiased bg-background text-foreground min-h-screen flex flex-col">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:bg-primary focus:text-primary-foreground focus:px-4 focus:py-2 focus:rounded-md"

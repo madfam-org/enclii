@@ -21,7 +21,7 @@ export { SystemHealth, SystemHealthBadge } from "./system-health";
 export { ViewToggle, useViewMode, ProjectsViewHeader } from "./view-toggle";
 export type { ViewMode } from "./view-toggle";
 
-// Usage Overview (CircularGauge integration)
+// Usage Overview (gauges)
 export { UsageOverview, UsageGauges } from "./usage-overview";
 
 // Sub-Nav Action Bar

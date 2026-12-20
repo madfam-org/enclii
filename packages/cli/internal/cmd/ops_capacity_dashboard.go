@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/madfam-org/enclii/packages/cli/internal/asciiart"
 	"github.com/madfam-org/enclii/packages/cli/internal/config"
 )
 
@@ -57,7 +58,8 @@ func newCapacityDashboardCommand(cfg *config.Config) *cobra.Command {
 
 func writeDashboard(path string, capacity capacityResult, placement placementReport) error {
 	// Only the aggregate reports enter the page. Marshal escapes HTML delimiters.
-	// Replace the placeholder once so input cannot influence another substitution.
+	// The snapshot goes in last and once, so input cannot influence another
+	// substitution.
 	payload, err := json.Marshal(struct {
 		Capacity capacityResult
 		Storage  placementReport
@@ -65,7 +67,9 @@ func writeDashboard(path string, capacity capacityResult, placement placementRep
 	if err != nil {
 		return err
 	}
-	page := strings.Replace(capacityPage, "__SNAPSHOT__", string(payload), 1)
+	wordmark := asciiart.Of(asciiart.MustLoad("wordmark")).HTML()
+	page := strings.Replace(capacityPage, "__WORDMARK__", string(wordmark), 1)
+	page = strings.Replace(page, "__SNAPSHOT__", string(payload), 1)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err

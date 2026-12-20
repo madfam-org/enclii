@@ -107,6 +107,13 @@ redirect and should not become the source of truth again.
 - **`packages/sdk-py` models** are generated from `docs/api/openapi.yaml` with
   `datamodel-code-generator==0.83.0`; CI fails on drift. Regenerate in the
   same PR as a spec change.
+- **The ASCII visual language is generated into five web applications.** Never
+  edit an `ascii.css`, an `art.generated.ts`, or a file under
+  `components/ascii-art` that says "Code generated". Change the source
+  (`packages/cli/internal/asciiart`, or the dashboard's component), then run
+  `go generate ./internal/asciiart` in `packages/cli` and commit every file it
+  rewrites. `TestWebFilesAreCurrent` fails otherwise. Read
+  [`DESIGN.md`](DESIGN.md) before changing how any surface looks.
 - **Pending work** lives in one place: the «Engineering backlog (platform and
   fleet-wide)» section of [`ROADMAP.md`](ROADMAP.md#engineering-backlog-platform-and-fleet-wide).
   Remove an item in the PR that finishes it.
@@ -127,6 +134,7 @@ redirect and should not become the source of truth again.
 
 - `README.md`
 - `ECOSYSTEM.md`
+- `DESIGN.md` (the visual language every surface follows)
 - `docs/`
 - `infra/`
 - `.github/workflows/`

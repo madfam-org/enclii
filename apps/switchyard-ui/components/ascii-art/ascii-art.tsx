@@ -20,7 +20,7 @@ interface AsciiArtProps {
  * The drawings come from the art files in packages/cli/internal/asciiart,
  * through a generated module, so the dashboard, the CLI and the pages the CLI
  * serves all show the same art. Colours are the `.ascii-*` classes and
- * `--ascii-*` custom properties in app/globals.css. Size the drawing with a
+ * `--ascii-*` custom properties in ascii.css. Size the drawing with a
  * font-size class: one column is about 0.6em wide.
  */
 export function AsciiArt({ sprite, label, className }: AsciiArtProps) {

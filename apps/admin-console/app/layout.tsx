@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from 'next'
 import { Suspense } from 'react'
-import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
 import './globals.css'
+import './ascii.css'
 import { Providers } from './providers'
 import { PostHogProvider } from '@/components/PostHogProvider'
 
@@ -28,7 +28,7 @@ export default function RootLayout({
       lang="en"
       data-theme="solarpunk"
       suppressHydrationWarning
-      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      className={GeistMono.variable}
     >
       <body className="font-mono antialiased bg-background text-foreground">
         <Providers>

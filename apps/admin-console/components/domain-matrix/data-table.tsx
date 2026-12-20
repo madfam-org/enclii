@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@enclii/ui-components/dropdown-menu"
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[]
@@ -112,7 +113,7 @@ export function DataTable<TData, TValue>({
       </div>
 
       {/* Table */}
-      <div className="rounded-lg border border-border overflow-hidden card-organic">
+      <div className="rounded-lg border border-border overflow-hidden">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -137,7 +138,7 @@ export function DataTable<TData, TValue>({
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
                   <div className="flex items-center justify-center gap-2 text-muted-foreground">
-                    <div className="size-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                    <Spinner size="sm" />
                     Loading domains...
                   </div>
                 </TableCell>

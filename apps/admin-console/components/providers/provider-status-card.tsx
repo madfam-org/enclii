@@ -27,7 +27,7 @@ export function ProviderStatusCard({ entry, checkedAt, onOpen }: ProviderStatusC
     <button
       type="button"
       onClick={onOpen}
-      className="rounded-lg border border-border bg-card/50 p-4 text-left hover:border-primary/40 transition-colors w-full"
+      className="ascii-frame bg-card/50 p-4 text-left hover:border-primary/40 transition-colors w-full"
     >
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-base font-semibold capitalize">{entry.name}</h3>

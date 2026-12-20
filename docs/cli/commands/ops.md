@@ -49,6 +49,7 @@ Open the new private HTML file locally. Node names and aggregated operational da
 Two read-only requests collect topology and volume placement at separately recorded times.
 The export requires effective requests. It refuses existing paths and requests owner-only permissions.
 Change CPU, memory, surge and reserve offline. Select a host to inspect single-host exposure.
+In each bar `#` is requested, `.` is available and `|` marks where the reserve begins.
 Unassigned requests are excluded from fit and shown separately. Other workers retain all existing
 worker demand, including requests on excluded workers. Raw free bytes cannot establish rebuild capacity.
 Re-run to a new filename to refresh the evidence.

@@ -69,6 +69,17 @@ var colourOf = func() map[byte]Colour {
 	return byKey
 }()
 
+// ColourNamed returns the palette colour with a token name, such as
+// "lamp-green". It panics on a name the palette does not have.
+func ColourNamed(name string) Colour {
+	for _, c := range Palette {
+		if c.Name == name {
+			return c
+		}
+	}
+	panic("asciiart: no colour named " + name)
+}
+
 // Scheme is the ground a drawing is shown on.
 type Scheme int
 

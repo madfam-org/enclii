@@ -23,9 +23,10 @@ import {
   TableHeader,
   TableRow,
 } from '@enclii/ui-components/table'
-import { RefreshCw, Mail, Plus, ShieldCheck, Send, Globe } from 'lucide-react'
+import { Mail, Plus, ShieldCheck, Send, Globe } from 'lucide-react'
 import { tenantFromDomain, TENANT_CHIP_COLORS, type EcosystemTenantId } from '@enclii/ecosystem-tenants'
 import type { ResendDomainRow } from '@/types/providers'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 type PendingOp = {
   title: string
@@ -73,7 +74,7 @@ export function ResendDomainsMatrix() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
+          <div className="p-2">
             <Mail className="size-5 text-primary" />
           </div>
           <div>
@@ -84,7 +85,7 @@ export function ResendDomainsMatrix() {
         <div className="flex items-center gap-2">
           <TenantFilter value={tenant} onChange={setTenant} />
           <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
-            <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={loading} />
             Refresh
           </Button>
           <Button

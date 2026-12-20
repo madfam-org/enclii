@@ -1098,3 +1098,29 @@ func TestCustomSender_Send_Accepts2xxRange(t *testing.T) {
 		})
 	}
 }
+
+// The invitation is drawn in Enclii's visual language (DESIGN.md) and shows
+// what people typed as text.
+func TestInvitationEmail_Page(t *testing.T) {
+	var sent resendEmail
+	svc := captureResend(t, EmailConfig{APIKey: "re_test_key", BaseURL: "https://test.dev"}, &sent)
+	require.NoError(t, svc.SendTeamInvitation(context.Background(), TeamInvitationData{
+		InviteeEmail:    "test@example.com",
+		TeamName:        "R&D <core>",
+		InviterName:     "Ana",
+		InviterEmail:    "ana@example.com",
+		Role:            "developer",
+		InvitationToken: "tok_abc123",
+		ExpiresAt:       time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC),
+	}))
+
+	assert.Contains(t, sent.HTML, "You're invited to join R&amp;D &lt;core&gt;</h1>")
+	assert.NotContains(t, sent.HTML, "<core>")
+	assert.Contains(t, sent.HTML, `href="https://test.dev/invitations/accept?token=tok_abc123"`)
+	assert.Contains(t, sent.HTML, "December 24, 2026 at 3:00 PM UTC")
+	assert.NotContains(t, sent.HTML, "%!", "every placeholder is filled")
+	assert.Contains(t, sent.HTML, wordmarkHTML)
+	for _, departure := range []string{"border-radius", "sans-serif", "box-shadow"} {
+		assert.NotContains(t, sent.HTML, departure)
+	}
+}

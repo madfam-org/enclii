@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Archive, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react'
+import { Archive, ShieldCheck, ShieldOff } from 'lucide-react'
 import { Button } from '@enclii/ui-components/button'
 import { providerApi } from '@/lib/provider-api'
 import type { OperatorResponse } from '@/types/providers'
@@ -14,6 +14,7 @@ import {
   SkeletonBlock,
   UsageMeter,
 } from '@/components/providers/hetzner/parts'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 export function StorageBoxListView() {
   const [response, setResponse] = useState<OperatorResponse | null>(null)
@@ -48,7 +49,7 @@ export function StorageBoxListView() {
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
-          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={loading} />
           Refresh
         </Button>
       </div>

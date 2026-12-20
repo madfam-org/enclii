@@ -25,8 +25,8 @@ export function UptimeBar({ history, showTooltip = true }: UptimeBarProps) {
           >
             <div
               className={cn(
-                'h-full rounded-sm transition-all duration-150',
-                'hover:scale-y-110 hover:brightness-110',
+                'h-full',
+                'hover:brightness-110',
                 STATUS_COLORS[day.status]
               )}
             />
@@ -36,7 +36,7 @@ export function UptimeBar({ history, showTooltip = true }: UptimeBarProps) {
                 'pointer-events-none',
                 index < 45 ? 'left-0' : 'right-0'
               )}>
-                <div className="bg-card border border-border rounded-md px-2 py-1 text-xs shadow-lg whitespace-nowrap">
+                <div className="bg-card border border-border px-2 py-1 text-xs whitespace-nowrap">
                   <div className="font-medium">{formatDate(day.date)}</div>
                   <div className="text-muted-foreground">
                     {formatUptime(day.uptimePercent)} uptime
@@ -109,7 +109,7 @@ export function UptimeLegend({ className }: UptimeLegendProps) {
     <div className={cn('flex flex-wrap gap-4 text-xs', className)}>
       {items.map(({ status, label }) => (
         <div key={status} className="flex items-center gap-1.5">
-          <div className={cn('size-3 rounded-sm', STATUS_COLORS[status])} />
+          <div className={cn('size-3', STATUS_COLORS[status])} />
           <span className="text-muted-foreground">{label}</span>
         </div>
       ))}
