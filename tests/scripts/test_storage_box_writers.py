@@ -130,3 +130,18 @@ def test_writers_can_reach_the_box_on_its_ssh_port():
     base = docs(REPO_ROOT / "infra" / "k8s" / "base" / "network-policies.yaml")
     api = next(p for p in base if p["metadata"]["name"] == "switchyard-api-storage-box-egress")
     assert [port["port"] for rule in api["spec"]["egress"] for port in rule["ports"]] == [23]
+
+
+def test_repo2_declares_external_secret_operator_defaults():
+    """Keep Argo comparing the full references, including admission defaults."""
+    docs = list(yaml.safe_load_all(REPO2_EXTERNAL_SECRETS.read_text()))
+    assert {doc["metadata"]["name"] for doc in docs} == {"pgbackrest-repo2", "pgbackrest-repo2-ssh"}
+    for doc in docs:
+        spec = doc["spec"]
+        assert spec["target"]["template"]["mergePolicy"] == "Replace"
+        assert len(spec["data"]) == 3
+        for item in spec["data"]:
+            ref = item["remoteRef"]
+            assert ref["conversionStrategy"] == "Default"
+            assert ref["decodingStrategy"] == "None"
+            assert ref["metadataPolicy"] == "None"
