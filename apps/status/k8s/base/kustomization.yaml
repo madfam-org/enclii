@@ -15,6 +15,6 @@ commonLabels:
   app.kubernetes.io/part-of: enclii
 
 images:
-- digest: sha256:f7629d1ced302036a2ece7ac0af98e6f6570f760d1a5ab9361d51061cc143370
+- digest: sha256:1e13e48babe408028e5d83ef2cfb16124ecf351cf1f13964cc64d73190fcd563
   name: ghcr.io/madfam-org/enclii/enclii-status
   newName: ghcr.io/madfam-org/enclii/enclii-status
