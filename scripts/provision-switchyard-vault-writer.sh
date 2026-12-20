@@ -699,6 +699,23 @@ path "secret/data/crea-portal" {
 path "secret/metadata/crea-portal" {
   capabilities = ["read", "list"]
 }
+# nuit-one — added 2026-12-19 with intake target nuit-one/web-oidc (exact path).
+# The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/nuit-one/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=nuit-one
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/nuit-one" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/nuit-one" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/nuit-one/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/nuit-one/*" {
+  capabilities = ["read", "list"]
+}
 EOF
 
 log "Writing Vault policy ${POLICY_NAME}..."

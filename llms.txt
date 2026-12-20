@@ -7,6 +7,8 @@ Compact LLM context index for this repository.
 - `AGENTS.md` — canonical agent operating instructions.
 - `README.md` — human/product overview when present.
 - `ECOSYSTEM.md` — MADFAM ecosystem and Enclii deployment context when present.
+- `DESIGN.md` — the ASCII visual language of every Enclii surface; its art, rules
+  and components are generated into five web applications.
 - `llms-full.txt` — full context map and durable operating contract.
 
 ## Platform behaviors agents most often get wrong (updated 2026-09-30)

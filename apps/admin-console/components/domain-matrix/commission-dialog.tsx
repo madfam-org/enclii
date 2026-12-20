@@ -19,9 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@enclii/ui-components/select"
-import { Globe, Copy, CheckCircle2, Loader2, ArrowRight } from 'lucide-react'
+import { Globe, Copy, CheckCircle2, ArrowRight } from 'lucide-react'
 import { copyToClipboard } from '@/lib/utils'
 import type { CommissionDomainResponse, EcosystemTenant } from '@/types/cloudflare'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 interface CommissionDialogProps {
   open: boolean
@@ -95,7 +96,7 @@ export function CommissionDialog({ open, onOpenChange, onSuccess }: CommissionDi
       <DialogContent className="sm:max-w-lg bg-card border-border">
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
+            <div className="p-2">
               <Globe className="size-5 text-primary" />
             </div>
             <div>
@@ -163,7 +164,7 @@ export function CommissionDialog({ open, onOpenChange, onSuccess }: CommissionDi
         {/* Processing Step */}
         {step === 'processing' && (
           <div className="py-12 flex flex-col items-center justify-center gap-4">
-            <Loader2 className="size-8 text-primary animate-spin" />
+            <Spinner size="lg" />
             <div className="text-center">
               <p className="font-medium text-foreground">Creating Cloudflare Zone</p>
               <p className="text-sm text-muted-foreground">{domain}</p>

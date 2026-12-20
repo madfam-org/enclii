@@ -3,193 +3,106 @@
 @tailwind utilities;
 
 /* =============================================================================
-   STATUS PAGE - THEME CONFIGURATION
+   STATUS PAGE THEME
 
-   Clean, professional status page with clear visual hierarchy.
-   Dark theme by default for better readability of status indicators.
+   The night and day schemes of Enclii's ASCII language (DESIGN.md at the
+   repository root): green, amber and red are the three lamps and say only how
+   a service is; blue is planned maintenance. The art and the shared rules are
+   in ascii.css, which layout.tsx imports after this file.
    ============================================================================= */
 
 @layer base {
-  /* Font defaults (non-theme) */
   :root {
-    --font-sans: var(--font-geist-sans), system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: var(--font-geist-mono), 'SF Mono', 'Fira Code', monospace;
+    --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 0rem;
   }
 
-  /* Dark Theme (Default) */
+  /* Night (default) */
   [data-theme="dark"] {
-    --background: 220 20% 8%;
-    --foreground: 210 10% 92%;
-    --card: 220 18% 10%;
-    --card-foreground: 210 10% 92%;
-    --popover: 220 18% 12%;
-    --popover-foreground: 210 10% 92%;
+    color-scheme: dark;
 
-    --primary: 160 100% 45%;
-    --primary-foreground: 220 20% 8%;
+    --background: 217.5 26.7% 5.9%;
+    --foreground: 147.3 25.6% 91.6%;
+    --card: 216 29.4% 8%;
+    --card-foreground: 147.3 25.6% 91.6%;
+    --popover: 216 29.4% 10%;
+    --popover-foreground: 147.3 25.6% 91.6%;
+    --primary: 156.9 100% 50%;
+    --primary-foreground: 217.5 26.7% 5.9%;
+    --secondary: 216 29.4% 13%;
+    --secondary-foreground: 147.3 25.6% 91.6%;
+    --muted: 216 24% 14%;
+    --muted-foreground: 151.6 11% 66.1%;
+    --accent: 207 20.8% 18.8%;
+    --accent-foreground: 147.3 25.6% 91.6%;
+    --destructive: 0 100% 68%;
+    --destructive-foreground: 217.5 26.7% 5.9%;
+    --border: 207 20.8% 18.8%;
+    --input: 207 20.8% 24%;
+    --ring: 156.9 100% 50%;
 
-    --secondary: 220 15% 18%;
-    --secondary-foreground: 210 10% 92%;
-
-    --muted: 220 12% 16%;
-    --muted-foreground: 210 10% 55%;
-
-    --accent: 160 60% 20%;
-    --accent-foreground: 210 10% 92%;
-
-    --destructive: 0 70% 50%;
-    --destructive-foreground: 210 10% 92%;
-
-    --border: 220 12% 18%;
-    --input: 220 12% 15%;
-    --ring: 160 100% 45%;
-    --radius: 0.5rem;
-
-    /* Status Colors - Vibrant for visibility */
-    --status-operational: 160 100% 45%;
-    --status-operational-foreground: 220 20% 8%;
-    --status-operational-muted: 160 80% 15%;
-
-    --status-degraded: 45 95% 50%;
-    --status-degraded-foreground: 220 20% 8%;
-    --status-degraded-muted: 45 80% 15%;
-
-    --status-outage: 0 80% 55%;
-    --status-outage-foreground: 210 10% 98%;
-    --status-outage-muted: 0 70% 15%;
-
-    --status-maintenance: 200 75% 50%;
-    --status-maintenance-foreground: 220 20% 8%;
-    --status-maintenance-muted: 200 60% 15%;
+    --status-operational: 156.9 100% 50%;
+    --status-operational-foreground: 217.5 26.7% 5.9%;
+    --status-operational-muted: 156.9 70% 10%;
+    --status-degraded: 35.2 100% 63.9%;
+    --status-degraded-foreground: 217.5 26.7% 5.9%;
+    --status-degraded-muted: 35.2 70% 11%;
+    --status-outage: 0 100% 68%;
+    --status-outage-foreground: 217.5 26.7% 5.9%;
+    --status-outage-muted: 0 55% 13%;
+    --status-maintenance: 210.9 100% 68%;
+    --status-maintenance-foreground: 217.5 26.7% 5.9%;
+    --status-maintenance-muted: 210.9 50% 14%;
   }
 
-  /* Light Theme */
+  /* Day */
   [data-theme="light"] {
-    --background: 0 0% 100%;
-    --foreground: 220 15% 15%;
-    --card: 0 0% 98%;
-    --card-foreground: 220 15% 15%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 15% 15%;
+    color-scheme: light;
 
-    --primary: 160 85% 35%;
-    --primary-foreground: 0 0% 100%;
+    --background: 144 23.8% 95.9%;
+    --foreground: 156 40.5% 7.3%;
+    --card: 144 30% 98%;
+    --card-foreground: 156 40.5% 7.3%;
+    --popover: 144 30% 98%;
+    --popover-foreground: 156 40.5% 7.3%;
+    --primary: 159.2 100% 23.7%;
+    --primary-foreground: 144 23.8% 95.9%;
+    --secondary: 144 23.8% 91.8%;
+    --secondary-foreground: 156 40.5% 7.3%;
+    --muted: 144 23.8% 91.8%;
+    --muted-foreground: 150 12.2% 29%;
+    --accent: 146 20% 86%;
+    --accent-foreground: 156 40.5% 7.3%;
+    --destructive: 353.3 66.8% 47.3%;
+    --destructive-foreground: 144 23.8% 95.9%;
+    --border: 146.2 15.4% 79.6%;
+    --input: 146.2 15.4% 70%;
+    --ring: 159.2 100% 23.7%;
 
-    --secondary: 220 10% 92%;
-    --secondary-foreground: 220 15% 15%;
-
-    --muted: 220 10% 95%;
-    --muted-foreground: 220 10% 45%;
-
-    --accent: 160 50% 90%;
-    --accent-foreground: 160 85% 25%;
-
-    --destructive: 0 80% 50%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 220 10% 88%;
-    --input: 220 10% 92%;
-    --ring: 160 85% 35%;
-
-    /* Status Colors - Light Theme */
-    --status-operational: 160 85% 35%;
-    --status-operational-foreground: 0 0% 100%;
-    --status-operational-muted: 160 60% 92%;
-
-    --status-degraded: 40 90% 45%;
-    --status-degraded-foreground: 0 0% 100%;
-    --status-degraded-muted: 40 80% 92%;
-
-    --status-outage: 0 75% 50%;
-    --status-outage-foreground: 0 0% 100%;
-    --status-outage-muted: 0 70% 95%;
-
-    --status-maintenance: 200 70% 45%;
-    --status-maintenance-foreground: 0 0% 100%;
-    --status-maintenance-muted: 200 60% 92%;
+    --status-operational: 159.2 100% 23.7%;
+    --status-operational-foreground: 144 23.8% 95.9%;
+    --status-operational-muted: 156 35% 87%;
+    --status-degraded: 30.2 100% 32%;
+    --status-degraded-foreground: 144 23.8% 95.9%;
+    --status-degraded-muted: 35 60% 88%;
+    --status-outage: 353.3 66.8% 47.3%;
+    --status-outage-foreground: 144 23.8% 95.9%;
+    --status-outage-muted: 353 60% 93%;
+    --status-maintenance: 217.6 89.4% 45%;
+    --status-maintenance-foreground: 144 23.8% 95.9%;
+    --status-maintenance-muted: 217 60% 93%;
   }
-}
 
-/* =============================================================================
-   BASE STYLES
-   ============================================================================= */
-
-@layer base {
   * {
     @apply border-border;
   }
 
   body {
     @apply bg-background text-foreground overflow-x-hidden;
-    font-feature-settings: "rlig" 1, "calt" 1;
   }
 
   *:focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
-  }
-
-  /* Custom scrollbars */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: hsl(var(--muted));
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: hsl(var(--muted-foreground) / 0.3);
-    border-radius: 4px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--muted-foreground) / 0.5);
-  }
-}
-
-/* =============================================================================
-   UTILITIES
-   ============================================================================= */
-
-@layer utilities {
-  /* Status indicator glow effects */
-  .status-glow {
-    box-shadow: 0 0 12px currentColor;
-  }
-
-  .status-glow-sm {
-    box-shadow: 0 0 8px currentColor;
-  }
-
-  /* Fade in animation */
-  .animate-fade-in {
-    animation: fadeIn 0.5s ease-in-out;
-  }
-
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  /* Subtle pulse for operational status */
-  .animate-pulse-slow {
-    animation: pulseSlow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-
-  @keyframes pulseSlow {
-    0%, 100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.7;
-    }
   }
 }
 
@@ -199,46 +112,5 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-/* =============================================================================
-   COMPONENT STYLES
-   ============================================================================= */
-
-@layer components {
-  /* Card with subtle border glow on hover */
-  .status-card {
-    @apply border rounded-lg bg-card p-4 transition-all duration-200;
-  }
-
-  .status-card:hover {
-    @apply border-primary/20;
-    box-shadow: 0 0 20px hsl(var(--primary) / 0.05);
-  }
-
-  /* Service status indicator */
-  .status-indicator {
-    @apply size-2.5 rounded-full;
-  }
-
-  .status-indicator.operational {
-    @apply bg-status-operational;
-    box-shadow: 0 0 8px hsl(var(--status-operational));
-  }
-
-  .status-indicator.degraded {
-    @apply bg-status-degraded;
-    box-shadow: 0 0 8px hsl(var(--status-degraded));
-  }
-
-  .status-indicator.outage {
-    @apply bg-status-outage;
-    box-shadow: 0 0 8px hsl(var(--status-outage));
-  }
-
-  .status-indicator.maintenance {
-    @apply bg-status-maintenance;
-    box-shadow: 0 0 8px hsl(var(--status-maintenance));
   }
 }

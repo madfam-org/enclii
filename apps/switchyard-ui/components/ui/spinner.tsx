@@ -13,7 +13,7 @@ interface SpinnerProps {
 
 /**
  * A spinner made of the four characters | / - \ shown one at a time (the
- * .ascii-spinner rule in app/globals.css). With reduced motion it rests on
+ * .ascii-spinner rule in ascii.css). With reduced motion it rests on
  * the first. It is decoration: say "Loading" in text or with aria-busy.
  */
 export function Spinner({ size = 'md', className }: SpinnerProps) {

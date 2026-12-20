@@ -1,10 +1,11 @@
 'use client'
 
 import { cn } from '@/lib/utils'
-import { Activity, Menu, X, History, Home, Rss, Shield } from 'lucide-react'
+import { Menu, X, Rss } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
+import { Brand } from './ascii-art/brand'
 import { ThemeToggle } from './ThemeToggle'
 
 interface HeaderProps {
@@ -12,44 +13,54 @@ interface HeaderProps {
   siteUrl?: string
 }
 
+/**
+ * The site's name. This app also serves status pages for other brands, so
+ * only a name that starts with Enclii is drawn as the Enclii wordmark.
+ */
+function SiteName({ siteName }: { siteName: string }) {
+  const rest = /^Enclii\b\s*(.*)$/.exec(siteName)?.[1]
+  if (rest === undefined) return <span className="text-lg font-bold">{siteName}</span>
+  return (
+    <span className="flex items-center gap-[1ch] text-lg font-bold">
+      <Brand as="span" size="sm" />
+      {rest && <span>{rest}</span>}
+    </span>
+  )
+}
+
 export function Header({ siteName, siteUrl }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const pathname = usePathname()
 
   const navItems = [
-    { href: '/', label: 'Status', icon: Home },
-    { href: '/incidents', label: 'Incident History', icon: History },
-    { href: '/trust', label: 'Trust', icon: Shield },
+    { href: '/', label: 'Status' },
+    { href: '/incidents', label: 'Incident History' },
+    { href: '/trust', label: 'Trust' },
   ]
 
   return (
-    <header className="border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-50">
+    <header className="border-b border-border bg-background sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-              <Activity className="size-5 text-primary" />
-            </div>
-            <span className="font-semibold text-lg">{siteName}</span>
+          <Link href="/" className="flex items-center">
+            <SiteName siteName={siteName} />
           </Link>
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-1">
-            {navItems.map(({ href, label, icon: Icon }) => (
+            {navItems.map(({ href, label }) => (
               <Link
                 key={href}
                 href={href}
+                aria-current={pathname === href ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium',
+                  'ascii-nav-item flex items-center gap-[1ch] px-1 py-2 text-sm font-medium',
                   'transition-colors hover:bg-muted',
-                  pathname === href
-                    ? 'text-primary bg-primary/10'
-                    : 'text-muted-foreground hover:text-foreground'
+                  pathname === href ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
                 )}
               >
-                <Icon className="size-4" />
-                {label}
+                <span>{label}</span>
               </Link>
             ))}
             <Link
@@ -81,21 +92,21 @@ export function Header({ siteName, siteUrl }: HeaderProps) {
         {/* Mobile Navigation */}
         {mobileMenuOpen && (
           <nav id="mobile-nav" className="md:hidden py-4 border-t border-border">
-            {navItems.map(({ href, label, icon: Icon }) => (
+            {navItems.map(({ href, label }) => (
               <Link
                 key={href}
                 href={href}
                 onClick={() => setMobileMenuOpen(false)}
+                aria-current={pathname === href ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium',
+                  'ascii-nav-item flex items-center gap-[1ch] px-1 py-3 text-sm font-medium',
                   'transition-colors',
                   pathname === href
-                    ? 'text-primary bg-primary/10'
+                    ? 'text-primary'
                     : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                 )}
               >
-                <Icon className="size-5" />
-                {label}
+                <span>{label}</span>
               </Link>
             ))}
             <div className="px-3 py-2">
@@ -125,7 +136,6 @@ export function Footer({ siteName }: { siteName: string }) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
-            <Activity className="size-4" />
             <span>{siteName}</span>
           </div>
           <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">

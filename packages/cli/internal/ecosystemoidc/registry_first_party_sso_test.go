@@ -39,6 +39,7 @@ var firstPartyBrowserClients = []string{
 	"lexidrop",
 	"nauta",
 	"nauta-portal",
+	"nuit-one",
 	"phynd-crm",
 	"telesia",
 }

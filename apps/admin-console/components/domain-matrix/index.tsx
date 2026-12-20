@@ -5,8 +5,9 @@ import { DataTable } from './data-table'
 import { columns } from './columns'
 import { CommissionDialog } from './commission-dialog'
 import { Button } from "@enclii/ui-components/button"
-import { Plus, RefreshCw, Globe } from 'lucide-react'
+import { Plus, Globe } from 'lucide-react'
 import type { DispatchDomain } from '@/types/cloudflare'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 /**
  * Domain Matrix - The Registrar Module
@@ -57,8 +58,8 @@ export function DomainMatrix() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <Globe className="size-5 text-primary glow-effect" />
+          <div className="p-2">
+            <Globe className="size-5 text-primary" />
           </div>
           <div>
             <h2 className="text-lg font-semibold text-foreground">Domain Matrix</h2>
@@ -76,7 +77,7 @@ export function DomainMatrix() {
             disabled={isLoading}
             className="gap-2"
           >
-            <RefreshCw className={`size-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={isLoading} />
             Refresh
           </Button>
           <Button

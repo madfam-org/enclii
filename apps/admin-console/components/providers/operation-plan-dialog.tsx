@@ -12,9 +12,10 @@ import {
 import { Button } from '@enclii/ui-components/button'
 import { Input } from '@enclii/ui-components/input'
 import { Label } from '@enclii/ui-components/label'
-import { Loader2, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { CheckCircle2, AlertTriangle } from 'lucide-react'
 import { providerApi, opsApi } from '@/lib/provider-api'
 import type { OperatorResponse } from '@/types/providers'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 type OperationPlanDialogProps = {
   open: boolean
@@ -222,7 +223,7 @@ export function OperationPlanDialog({
           )}
           {(phase === 'planned' || phase === 'applying') && applicable && (
             <Button onClick={runApply} disabled={phase === 'applying' || !reason.trim()} className="gap-2">
-              {phase === 'applying' && <Loader2 className="size-4 animate-spin" />}
+              {phase === 'applying' && <Spinner size="sm" className="text-current" />}
               Apply
             </Button>
           )}

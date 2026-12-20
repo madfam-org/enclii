@@ -1,44 +1,39 @@
-import { Check, ExternalLink } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 
-export function FeatureCard({
+const CTA = 'mt-auto block w-full border px-4 py-3 text-center font-bold transition-colors'
+const CTA_PRIMARY = `${CTA} border-primary bg-primary text-ground hover:bg-ground hover:text-primary`
+const CTA_PLAIN = `${CTA} border-rule text-ink hover:border-ink`
+
+/** One thing the platform does: a row under a dashed rule, not a card. */
+function Entry({
   icon,
   title,
   description,
+  badge,
 }: {
   icon: React.ReactNode
   title: string
   description: string
+  badge?: string
 }) {
   return (
-    <div className="feature-card bg-white dark:bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700">
-      <div className="w-14 h-14 bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green rounded-xl flex items-center justify-center mb-4">
-        {icon}
-      </div>
-      <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">{title}</h3>
-      <p className="text-gray-600 dark:text-gray-400">{description}</p>
+    <div className="border-t border-dashed border-rule pt-4">
+      <h3 className="mb-2 flex items-center gap-3 font-bold text-ink">
+        <span aria-hidden="true" className="shrink-0 text-soft">
+          {icon}
+        </span>
+        {title}
+        {badge && <span className="ascii-token text-sm font-normal text-soft">{badge}</span>}
+      </h3>
+      <p className="text-sm leading-relaxed text-soft">{description}</p>
     </div>
   )
 }
 
-export function CapabilityCard({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode
-  title: string
-  description: string
-}) {
-  return (
-    <div className="bg-white dark:bg-gray-800 p-6 rounded-xl border border-gray-200 dark:border-gray-700">
-      <div className="w-12 h-12 bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green rounded-lg flex items-center justify-center mb-4">
-        {icon}
-      </div>
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">{title}</h3>
-      <p className="text-sm text-gray-600 dark:text-gray-400">{description}</p>
-    </div>
-  )
-}
+export const FeatureCard = Entry
+export const CapabilityCard = Entry
+export const IncludedCard = Entry
+export const EngagementCard = Entry
 
 export interface PricingCardProps {
   icon: React.ReactNode
@@ -64,76 +59,37 @@ export function PricingCard({
   highlighted,
 }: PricingCardProps) {
   return (
-    <div
-      className={`relative rounded-2xl p-8 ${
-        highlighted
-          ? 'bg-solarpunk-deep text-white ring-4 ring-solarpunk-green/20 shadow-xl md:scale-105'
-          : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700'
-      }`}
-    >
-      {highlighted && (
-        <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-          <span className="bg-solarpunk-green text-solarpunk-slate text-sm font-medium px-3 py-1 rounded-full">
-            Most Popular
-          </span>
-        </div>
-      )}
-
-      <div
-        className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${
-          highlighted
-            ? 'bg-solarpunk-green/20 text-solarpunk-green'
-            : 'bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green'
-        }`}
-      >
-        {icon}
-      </div>
-
-      <h3 className={`text-xl font-bold mb-1 ${highlighted ? 'text-white' : 'text-gray-900 dark:text-white'}`}>
+    <div className={`ascii-frame flex flex-col p-5 ${highlighted ? 'bg-wash' : ''}`}>
+      <h3 className="mb-1 flex items-center gap-3 text-xl font-bold text-ink">
+        <span aria-hidden="true" className="text-soft">
+          {icon}
+        </span>
         {name}
       </h3>
+      {highlighted && <p className="ascii-token text-sm font-bold text-primary">Most Popular</p>}
 
-      <div className="mb-2">
-        <span className={`text-4xl font-bold ${highlighted ? 'text-white' : 'text-gray-900 dark:text-white'}`}>
-          {price}
-        </span>
-        {priceNote && (
-          <span className={`text-sm ${highlighted ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>
-            {priceNote}
-          </span>
-        )}
-      </div>
-
-      <p className={`text-sm mb-6 ${highlighted ? 'text-white/80' : 'text-gray-600 dark:text-gray-400'}`}>
-        {description}
+      <p className="my-3 text-ink">
+        <span className="text-4xl font-bold tracking-tight">{price}</span>
+        {priceNote && <span className="text-sm text-soft">{priceNote}</span>}
       </p>
 
-      <ul className="space-y-3 mb-8">
-        {features.map((feature, index) => (
-          <li key={index} className="flex items-center gap-2">
-            <Check className={`w-5 h-5 flex-shrink-0 ${highlighted ? 'text-solarpunk-green' : 'text-solarpunk-green-dim'}`} />
-            <span className={`text-sm ${highlighted ? 'text-white/90' : 'text-gray-700 dark:text-gray-300'}`}>
-              {feature}
+      <p className="mb-6 text-sm text-soft">{description}</p>
+
+      <ul className="mb-8 space-y-2 text-sm text-ink">
+        {features.map((feature) => (
+          <li key={feature} className="flex gap-[1ch]">
+            <span aria-hidden="true" className="text-soft">
+              +
             </span>
+            {feature}
           </li>
         ))}
       </ul>
 
-      {footnote && (
-        <p className={`text-xs mb-6 ${highlighted ? 'text-white/60' : 'text-gray-500 dark:text-gray-400'}`}>
-          {footnote}
-        </p>
-      )}
+      {footnote && <p className="mb-6 text-xs text-soft">{footnote}</p>}
 
       {cta.disabled ? (
-        <button
-          disabled
-          className={`w-full py-3 px-4 rounded-xl font-semibold text-center cursor-not-allowed ${
-            highlighted
-              ? 'bg-white/20 text-white/60'
-              : 'bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500'
-          }`}
-        >
+        <button disabled className={`${CTA} cursor-not-allowed border-rule text-soft`}>
           {cta.label}
         </button>
       ) : (
@@ -141,45 +97,12 @@ export function PricingCard({
           href={cta.href}
           target={cta.external ? '_blank' : undefined}
           rel={cta.external ? 'noopener noreferrer' : undefined}
-          className={`block w-full py-3 px-4 rounded-xl font-semibold text-center transition-colors ${
-            highlighted
-              ? 'bg-solarpunk-green text-solarpunk-slate hover:bg-solarpunk-green-dim'
-              : 'bg-solarpunk-deep text-white hover:bg-solarpunk-slate'
-          }`}
+          className={highlighted ? CTA_PRIMARY : CTA_PLAIN}
         >
           {cta.label}
-          {cta.external && <ExternalLink className="w-4 h-4 inline ml-2" />}
+          {cta.external && <ExternalLink className="ml-2 inline size-4" aria-hidden="true" />}
         </a>
       )}
-    </div>
-  )
-}
-
-export function IncludedCard({
-  icon,
-  title,
-  description,
-  badge,
-}: {
-  icon: React.ReactNode
-  title: string
-  description: string
-  badge?: string
-}) {
-  return (
-    <div className="bg-white dark:bg-gray-800 p-5 rounded-xl border border-gray-200 dark:border-gray-700">
-      <div className="flex items-center gap-3 mb-2">
-        <div className="w-9 h-9 bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green rounded-lg flex items-center justify-center shrink-0">
-          {icon}
-        </div>
-        <h4 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h4>
-        {badge && (
-          <span className="ml-auto text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded-full px-2 py-0.5">
-            {badge}
-          </span>
-        )}
-      </div>
-      <p className="text-sm text-gray-600 dark:text-gray-400">{description}</p>
     </div>
   )
 }
@@ -211,43 +134,32 @@ export function PlannedLineCard({
   cta: { label: string; href: string }
 }) {
   return (
-    <div
-      id={id}
-      className="flex flex-col scroll-mt-24 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-8"
-    >
-      <div className="flex items-center gap-3 mb-4">
-        <div className="w-12 h-12 bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green rounded-xl flex items-center justify-center shrink-0">
+    <div id={id} className="ascii-frame flex scroll-mt-24 flex-col p-5">
+      <h3 className="mb-4 flex flex-wrap items-center gap-x-3 text-xl font-bold text-ink">
+        <span aria-hidden="true" className="text-soft">
           {icon}
-        </div>
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{line}</p>
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white">{name}</h3>
-        </div>
-      </div>
+        </span>
+        {name}
+        <span className="text-sm font-normal text-soft">{line}</span>
+      </h3>
 
-      <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">{summary}</p>
+      <p className="mb-6 text-sm text-soft">{summary}</p>
 
-      <ul className="space-y-3 mb-6">
+      <ul className="mb-6">
         {tiers.map((tier) => (
-          <li
-            key={tier.name}
-            className="flex items-baseline justify-between gap-4 border-b border-gray-100 dark:border-gray-700 pb-3 last:border-b-0 last:pb-0"
-          >
-            <span className="text-sm text-gray-700 dark:text-gray-300">
-              <span className="font-semibold text-gray-900 dark:text-white">{tier.name}</span>
-              <span className="block text-xs text-gray-500 dark:text-gray-400">{tier.detail}</span>
+          <li key={tier.name} className="border-t border-dashed border-rule py-3 text-sm">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-4 font-bold text-ink">
+              <span>{tier.name}</span>
+              <span>{tier.price}</span>
             </span>
-            <span className="text-sm font-semibold text-gray-900 dark:text-white whitespace-nowrap">{tier.price}</span>
+            <span className="block text-xs text-soft">{tier.detail}</span>
           </li>
         ))}
       </ul>
 
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-6">{caveat}</p>
+      <p className="mb-6 text-xs text-soft">{caveat}</p>
 
-      <a
-        href={cta.href}
-        className="mt-auto block w-full py-3 px-4 rounded-xl font-semibold text-center bg-solarpunk-deep text-white hover:bg-solarpunk-slate transition-colors"
-      >
+      <a href={cta.href} className={CTA_PLAIN}>
         {cta.label}
       </a>
     </div>
@@ -256,42 +168,19 @@ export function PlannedLineCard({
 
 export function BenefitRow({ text }: { text: string }) {
   return (
-    <div className="flex items-center gap-4 bg-white dark:bg-gray-800 p-4 rounded-xl border border-gray-200 dark:border-gray-700">
-      <div className="w-8 h-8 bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green rounded-full flex items-center justify-center flex-shrink-0">
-        <Check className="w-5 h-5" />
-      </div>
-      <span className="text-gray-900 dark:text-white">{text}</span>
-    </div>
-  )
-}
-
-export function EngagementCard({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode
-  title: string
-  description: string
-}) {
-  return (
-    <div className="bg-white dark:bg-gray-800 p-6 rounded-xl border border-gray-200 dark:border-gray-700">
-      <div className="w-11 h-11 bg-solarpunk-green-muted text-solarpunk-green-dim dark:text-solarpunk-green rounded-lg flex items-center justify-center mb-4">
-        {icon}
-      </div>
-      <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-2">{title}</h3>
-      <p className="text-sm text-gray-600 dark:text-gray-400">{description}</p>
-    </div>
+    <li className="flex gap-[1ch] border-t border-dashed border-rule py-4 text-ink">
+      <span aria-hidden="true" className="text-soft">
+        +
+      </span>
+      {text}
+    </li>
   )
 }
 
 export function FooterLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <li>
-      <a
-        href={href}
-        className="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-      >
+      <a href={href} className="text-soft underline-offset-4 transition-colors hover:text-ink hover:underline">
         {children}
       </a>
     </li>

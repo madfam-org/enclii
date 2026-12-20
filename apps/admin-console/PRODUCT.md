@@ -75,7 +75,8 @@ provider credential of its own and calls no provider directly.
 
 ## Brand Commitments
 
-Named "Dispatch" in its own UI; part of Enclii. Copy is plain operational
+Named "Dispatch" in its own UI; part of Enclii. It wears Enclii's ASCII visual
+language, always in the night scheme ([`DESIGN.md`](../../DESIGN.md)). Copy is plain operational
 language: an operation's label names its effect, refusals name the reason and
 the next step.
 

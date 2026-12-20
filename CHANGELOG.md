@@ -13,7 +13,16 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 > nothing was withheld to a private sink. Policy:
 > [docs/PUBLIC_REPO_BOUNDARY.md](docs/PUBLIC_REPO_BOUNDARY.md).
 
+> Boundary checkpoint (2026-12-19, docs change, pending maintainer review): the
+> entries that bring the ASCII language to Dispatch, the status page, the
+> landing page, the docs site and the invitation email describe appearance
+> only. Nothing was withheld to a private sink.
+
 ### Added
+- Dispatch, the status page, the landing page and the docs site are restyled in the ASCII language, and share one generated kit of art, rules and components with the dashboard
+- Dashboard: usage gauges are a figure over a bar of cells, and the last-resort error page is drawn like the other error pages
+- CLI: the capacity snapshot (`enclii ops capacity dashboard`) and the tab icon of the login pages follow the same palette
+- The team invitation email opens with the wordmark and uses the day scheme
 - ASCII visual language, recorded in `DESIGN.md`: coloured 7-bit ASCII art from one set of art files (`packages/cli/internal/asciiart`), rendered as HTML, as ANSI for a terminal, and through a generated module for the dashboard
 - CLI: the browser pages at the end of `enclii login` are redrawn, one per outcome, and report the real result of the login (the token exchange and the save included)
 - CLI: `enclii version` prints the wordmark on a terminal; piped output and `--json` are unchanged
@@ -32,6 +41,9 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - Cluster operations deployment script (`scripts/cluster-ops-deploy.sh`)
 
 ### Fixed
+- Dashboard: cards, dialogs and menus show their whole frame in current Chrome, not only its corners
+- Dispatch: the large sign-in button has its full height
+- Landing page and docs site: the tab icon is a valid file
 - NetworkPolicy default-deny across all namespaces
 - Cosign image verification (Audit mode, Enforce pending verification)
 

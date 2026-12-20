@@ -7,8 +7,8 @@
 // Every glyph is 7-bit ASCII, so a drawing lines up in any monospace font and
 // needs no box-drawing characters.
 //
-// The art files are the one source for every surface. The dashboard reads
-// them through a generated TypeScript module; see Export and the gen command.
+// The art files are the one source for every surface. The web applications
+// read them through generated files; see WebFiles and the gen command.
 package asciiart
 
 import (

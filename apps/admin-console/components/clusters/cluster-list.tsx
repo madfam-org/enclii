@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@enclii/ui-components/select"
 import { Layers, Cloud, Server, Plus, Trash2, Download, Cpu, HardDrive, Box, Clock } from 'lucide-react'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 const statusColors: Record<string, string> = {
   ready: 'bg-green-500/20 text-green-400',
@@ -167,7 +168,7 @@ export function ClusterList() {
   }
 
   if (loading) {
-    return <div className="flex justify-center py-12"><div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
+    return <div className="flex justify-center py-12"><Spinner size="md" /></div>
   }
 
   return (
@@ -188,7 +189,7 @@ export function ClusterList() {
             {clusters.map((c) => {
               const meta = parseMetadata(c.metadata)
               return (
-                <div key={c.id} className="rounded-lg border border-border bg-card/50 p-4">
+                <div key={c.id} className="ascii-frame bg-card/50 p-4">
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="font-semibold">{c.name}</h4>
                     <Badge className={statusColors[c.status]}>{c.status}</Badge>
@@ -246,7 +247,7 @@ export function ClusterList() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {vclusters.map((vc) => (
-              <div key={vc.id} className="rounded-lg border border-border bg-card/50 p-4">
+              <div key={vc.id} className="ascii-frame bg-card/50 p-4">
                 <div className="flex items-center justify-between mb-2">
                   <h4 className="font-semibold">{vc.name}</h4>
                   <Badge className={statusColors[vc.status]}>{vc.status}</Badge>

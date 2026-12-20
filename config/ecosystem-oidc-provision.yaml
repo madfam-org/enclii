@@ -2737,6 +2737,46 @@ platforms:
         - authorization_code
 
   # ---------------------------------------------------------------------------
+  # Nuit One (nuit.one). CONFIDENTIAL: the SvelteKit server runs
+  # authorization_code + PKCE (S256) and exchanges the code with the client
+  # secret (nuit-one apps/web/src/lib/server/auth.ts). The web and the API both
+  # check `audience` against JANUA_AUDIENCE, which nuit-one's manifests set to
+  # the same value. A person's workspace is the token's org_id. No localhost
+  # callback: development does not sign in through Janua. The pair lands in
+  # secret/nuit-one, read by nuit-one's `nuit-one-janua-oidc` ExternalSecret.
+  #
+  # madfam:silent_auth is reserved, so the run needs the Janua platform-admin
+  # session (`--profile admin`, Vault intake through `--intake-profile default`).
+  # Bound to the MADFAM organization at provision time, not here (first-party SSO
+  # profiles carry no organization_id): every run needs
+  # `--organization-id 1a6233ef-185f-43ee-9181-e2591fbb2643`, and is refused
+  # without it. Janua issues a token only to that organization's active members.
+  # ---------------------------------------------------------------------------
+  nuit-one:
+    intake_target: nuit-one/web-oidc
+    intake_key_map:
+      janua_client_id: client_id
+      janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nuit-one
+      client_key: nuit-one  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: nuit-one
+      client_id: jnc_XQ6JALWeLk7d-pK8G6W3NL_G-UeUDNVy
+      description: Nuit One (nuit.one) — confidential OIDC authorization-code client for the SvelteKit server
+      is_confidential: true
+      website_url: https://nuit.one
+      redirect_uris:
+        - https://nuit.one/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+        - refresh_token
+
+  # ---------------------------------------------------------------------------
   # Symbiosis-HCM browser consoles (hcm-admin.madfam.io, hcm-app.madfam.io).
   # PUBLIC browser PKCE login, copied byte for byte from symbiosis-hcm's
   # janua.client.yaml, which pins this id. No intake target, no silent SSO.

@@ -2,7 +2,6 @@ package asciiart
 
 import (
 	"math"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -317,16 +316,4 @@ func TestTypeScript(t *testing.T) {
 	assert.Contains(t, ts, `    [["`+strings.Repeat(" ", 24)+`", ""], ["##", "lamp-green"]],`, "the first row of the wordmark")
 	assert.Contains(t, ts, `["\\", "steel"]`, "a backslash is escaped")
 	assert.Equal(t, ts, TypeScript(), "the output is deterministic")
-}
-
-// The dashboard draws from a checked-in copy of TypeScript(). If this fails,
-// run `go generate ./internal/asciiart` in packages/cli and commit the result.
-func TestGeneratedTypeScriptIsCurrent(t *testing.T) {
-	const generated = "../../../../apps/switchyard-ui/lib/ascii-art/art.generated.ts"
-	if _, err := os.Stat("../../../../apps/switchyard-ui"); os.IsNotExist(err) {
-		t.Skip("the dashboard is not part of this checkout")
-	}
-	onDisk, err := os.ReadFile(generated)
-	require.NoError(t, err, "the dashboard's generated art module is missing")
-	assert.Equal(t, TypeScript(), string(onDisk), "the dashboard's art module is out of date")
 }

@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+
+	"github.com/madfam-org/enclii/packages/cli/internal/asciiart"
 )
 
 // Outcome is one result of the browser step of `enclii login`.
@@ -370,18 +372,17 @@ func tidy(s string, limit int) string {
 	return string(runes)
 }
 
-// favicon is a signal lamp in the colour of the page's aspect, as an inline
-// SVG so the browser has nothing to fetch.
+// favicon is a lit lamp in the colour of the page's aspect, a filled square
+// cell on the night ground, as an inline SVG so the browser has nothing to
+// fetch. A tab bar has no scheme the page could follow, so it is always the
+// night colour.
 func favicon(a aspect) template.URL {
-	lamp := "%238a9ca6"
-	switch a {
-	case aspectGreen:
-		lamp = "%2300d684"
-	case aspectAmber:
-		lamp = "%23f5a524"
-	case aspectRed:
-		lamp = "%23f0525a"
+	name := map[aspect]string{aspectGreen: "lamp-green", aspectAmber: "lamp-amber", aspectRed: "lamp-red"}[a]
+	if name == "" {
+		name = "dim"
 	}
-	// #nosec G203 -- constant markup; the only variable part is one of the four colours above
-	return template.URL("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b0e13'/%3E%3Ccircle cx='8' cy='8' r='4.5' fill='" + lamp + "'/%3E%3C/svg%3E")
+	hex := func(c asciiart.RGB) string { return strings.Replace(c.Hex(), "#", "%23", 1) }
+	// #nosec G203 -- constant markup; the only variable parts are colours of the art palette
+	return template.URL("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='" + hex(asciiart.DarkGround) +
+		"'/%3E%3Crect x='3.5' y='3.5' width='9' height='9' fill='" + hex(asciiart.ColourNamed(name).Dark) + "'/%3E%3C/svg%3E")
 }

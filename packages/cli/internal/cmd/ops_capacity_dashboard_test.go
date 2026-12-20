@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madfam-org/enclii/packages/cli/internal/asciiart"
 	"github.com/madfam-org/enclii/packages/cli/internal/config"
 	"github.com/stretchr/testify/require"
 )
@@ -50,7 +51,7 @@ func TestCapacityDashboard(t *testing.T) {
 	require.Equal(t, os.FileMode(0600), info.Mode().Perm())
 	page, err := os.ReadFile(file)
 	require.NoError(t, err)
-	for _, needle := range []string{"__SNAPSHOT__", name, "private-four", "rep-7"} {
+	for _, needle := range []string{"__SNAPSHOT__", "__WORDMARK__", name, "private-four", "rep-7"} {
 		require.NotContains(t, string(page), needle)
 	}
 	require.Contains(t, string(page), `\u003c/script\u003e`)
@@ -65,4 +66,20 @@ func TestCapacityDashboard(t *testing.T) {
 	volumes = placementFixture
 	require.ErrorContains(t, run(file+".old"), "effective requests unavailable")
 	require.NoFileExists(t, file+".old")
+}
+
+// The snapshot is drawn in Enclii's ASCII language (DESIGN.md).
+func TestCapacityPage_FollowsTheVisualLanguage(t *testing.T) {
+	for _, c := range []struct{ property, colour string }{
+		{"accent", "lamp-green"}, {"warn", "lamp-amber"}, {"loss", "lamp-red"},
+		{"steel", "steel"}, {"dim", "dim"}, {"cyan", "cyan"}, {"blue", "blue"}, {"violet", "violet"},
+	} {
+		require.Contains(t, capacityPage, "--"+c.property+": "+asciiart.ColourNamed(c.colour).Dark.Hex()+";")
+	}
+	require.Contains(t, capacityPage, "--ground: "+asciiart.DarkGround.Hex()+";")
+	// The wordmark is spans too, so no rule may reach every span of the header.
+	require.NotContains(t, capacityPage, "header span {")
+	for _, departure := range []string{"border-radius", "box-shadow", "system-ui", "sans-serif", "<svg"} {
+		require.NotContains(t, capacityPage, departure)
+	}
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { HardDrive, RefreshCw, ShieldAlert } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import {
   fetchStorageVolumes,
   type LonghornVolumeSummary,
@@ -10,6 +10,8 @@ import {
 import { Badge } from "@enclii/ui-components/badge"
 import { Button } from "@enclii/ui-components/button"
 import { EmptyState } from '@/components/empty-state'
+import { Spinner } from '@/components/ascii-art/spinner'
+import { AsciiLamp } from '@/components/ascii-art/ascii-lamp'
 
 const POLL_INTERVAL_MS = 5 * 60_000
 
@@ -70,19 +72,18 @@ export function VolumesTable() {
   if (loading && !data) {
     return (
       <div className="flex justify-center py-12">
-        <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <Spinner size="md" />
       </div>
     )
   }
 
   if (error && !data) {
-    return <EmptyState icon={ShieldAlert} title="Longhorn unavailable" description={error} />
+    return <EmptyState kind="failed" title="Longhorn unavailable" description={error} />
   }
 
   if (!data || data.volumes.length === 0) {
     return (
       <EmptyState
-        icon={HardDrive}
         title="No Longhorn volumes"
         description="No volumes were returned by longhorn-system. Verify Longhorn is installed."
       />
@@ -161,7 +162,7 @@ function SummaryCard({
   color?: string
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card/50 p-3">
+    <div className="ascii-frame bg-card/50 p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`text-2xl font-semibold mt-1 ${color ?? ''}`}>{value}</div>
     </div>
@@ -201,10 +202,9 @@ function VolumeRow({ volume }: { volume: LonghornVolumeSummary }) {
         <div className="text-[10px] text-muted-foreground space-y-0.5 mt-1">
           {volume.replicas.map((r) => (
             <div key={r.name} className="flex items-center gap-1">
-              <span
-                className={`size-1.5 rounded-full ${
-                  r.running ? 'bg-green-500' : 'bg-red-500'
-                }`}
+              <AsciiLamp
+                className={r.running ? 'text-status-success' : 'text-status-error'}
+                label={r.running ? 'Running' : 'Not running'}
               />
               <span className="font-mono">{r.node}</span>
               {r.mode && <span className="text-muted-foreground/70">({r.mode})</span>}

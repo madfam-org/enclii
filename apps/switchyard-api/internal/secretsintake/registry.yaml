@@ -2127,6 +2127,19 @@ targets:
     keys:
       - crea_portal_session_key
 
+  # nuit-one (2026-12-19): both keys land in secret/nuit-one, read by the
+  # `nuit-one-janua-oidc` ExternalSecret (namespace nuit-one):
+  #   `enclii --profile admin secrets provision oidc --platform nuit-one --intake-profile default`
+  nuit-one/web-oidc:
+    label: Nuit One Janua OAuth client
+    description: Confidential login client of nuit.one, filed by `enclii secrets provision oidc --platform nuit-one`. Values never stored in source.
+    vault_path: secret/nuit-one
+    namespace: nuit-one
+    external_secret: nuit-one-janua-oidc  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - janua_client_id
+      - janua_client_secret
+
   # Isolated training/staging custody: values never stored in source.
   crea-sim/ui-oidc:
     label: Training UI human OAuth client
