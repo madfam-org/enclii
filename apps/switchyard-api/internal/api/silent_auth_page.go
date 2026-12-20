@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 
@@ -12,12 +13,16 @@ import (
 // result to the window that opened it. The result is a single JSON object:
 // encoding/json escapes quotes, <, >, & and the line separators, so no value
 // can end a string or the script element.
+//
+// The page posts to its own origin only, so that is also the only place that may
+// frame it, and its policy runs the one script that carries the answer's nonce.
 const (
 	silentAuthPageStart = `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>Silent Auth</title></head>
 <body>
-<script>
+<script nonce="`
+	silentAuthPageScript = `">
 window.parent.postMessage(`
 	silentAuthPageEnd = `, window.location.origin);
 </script>
@@ -40,7 +45,12 @@ func writeSilentAuthResult(c *gin.Context, success bool, fields gin.H) {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
+	nonce := rand.Text()
+	c.Header("Content-Security-Policy",
+		"default-src 'none'; script-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+	c.Header("X-Frame-Options", "SAMEORIGIN")
 	// The page can carry session tokens, so nothing may keep a copy of it.
 	c.Header("Cache-Control", "no-store")
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(silentAuthPageStart+string(message)+silentAuthPageEnd))
+	c.Data(http.StatusOK, "text/html; charset=utf-8",
+		[]byte(silentAuthPageStart+nonce+silentAuthPageScript+string(message)+silentAuthPageEnd))
 }

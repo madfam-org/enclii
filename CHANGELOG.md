@@ -18,7 +18,12 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 > landing page, the docs site and the invitation email describe appearance
 > only. Nothing was withheld to a private sink.
 
+> Boundary checkpoint (2026-12-20, code and docs change, pending maintainer
+> review): the entry on the API's response headers says what the API sends.
+> Nothing was withheld to a private sink.
+
 ### Added
+- API: every answer carries security headers (a Content-Security-Policy that loads and frames nothing, HSTS for the API's own host, `nosniff`, a referrer and a permissions policy); the silent sign-in page has a policy of its own
 - Dispatch, the status page, the landing page and the docs site are restyled in the ASCII language, and share one generated kit of art, rules and components with the dashboard
 - Dashboard: usage gauges are a figure over a bar of cells, and the last-resort error page is drawn like the other error pages
 - CLI: the capacity snapshot (`enclii ops capacity dashboard`) and the tab icon of the login pages follow the same palette
