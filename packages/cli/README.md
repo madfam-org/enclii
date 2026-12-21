@@ -247,3 +247,11 @@ adapters are present and monitored.
 
 AGPL-3.0: see [LICENSE](../../LICENSE). Commercial terms are in
 [COMMERCIAL_LICENSE.md](../../COMMERCIAL_LICENSE.md).
+
+## DNS rehearsal cleanup
+
+Platform operators can run `enclii ops inventory backup-dns --json` before registration and after removal. This fixed read checks the two rehearsal Jobs, the ConfigMap, the NetworkPolicy and residual rehearsal pods in the data namespace. It accepts no target or apply flag. The API requests metadata only. A terminating resource counts as present.
+
+Require a fresh successful dry-run envelope, four false presence flags, zero matching pods and `all_absent: true`. A missing adapter, denied read, partial result or stale report leaves the decision open. These reads are sequential. Check the Argo child is gone and the parent is healthy at the removal revision, then repeat the inventory to catch recreation. Check the existing backup policy and database independently. No cleanup is performed by this command.
+
+The existing platform topology is available with `enclii ops inventory topology --json`. Keep its output private. Worker capacity estimates do not confer placement authority.
