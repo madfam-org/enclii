@@ -7,7 +7,7 @@ import (
 )
 
 var opsCapabilities = []operatorCapability{
-	{Name: "inventory", Status: "implemented", Description: "Live cluster inventory for the operator console, authorized by platform rank", Actions: []string{"topology", "applications", "volumes", "network-policies", "backup-dns"}},
+	{Name: "inventory", Status: "implemented", Description: "Live cluster inventory for the operator console, authorized by platform rank", Actions: []string{"topology", "applications", "volumes", "network-policies", "backup-dns", "backup-space"}},
 	{Name: "logging", Status: "implemented", Description: "Read fixed Fluent Bit delivery and buffer telemetry as a platform operator", Actions: []string{"delivery"}},
 	{
 		Name:        "apps",
