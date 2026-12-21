@@ -25,6 +25,7 @@ once the server-side adapter supports the operation.`,
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
 	inventory := &cobra.Command{Use: "inventory", Short: "Read platform inventory"}
 	for action, description := range map[string]string{
+		"wal-queue":    "Read pending WAL and sampled generation rate",
 		"backup-space": "Read database and spool filesystem samples",
 		"backup-dns":   "Observe DNS rehearsal resource presence without reading contents",
 		"topology":     "Read the existing platform topology for placement review",

@@ -38,6 +38,7 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		{http.MethodPost, "/v1/ops/inventory/network-policies"},
 		{http.MethodPost, "/v1/ops/inventory/backup-dns"},
 		{http.MethodPost, "/v1/ops/inventory/backup-space"},
+		{http.MethodPost, "/v1/ops/inventory/wal-queue"},
 		{http.MethodPost, "/v1/ops/%69nventory/topology"},
 		{http.MethodPost, "/v1/ops/inventory%2Ftopology"},
 		// An edge redirect answers for hostnames in a shared zone, so it needs

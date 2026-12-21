@@ -2491,6 +2491,51 @@ data:
                 WAL archive alerts above cannot fire. Check the
                 postgres-exporter Deployment in data and the `postgres` scrape job.
 
+          - alert: PostgresWALQueueBlind
+            expr: |
+              absent(pg_archive_queue_observed_seconds{job="postgres"})
+              or count({job="postgres",__name__=~"pg_archive_queue_(ready_files|ready_bytes|oldest_seconds|position_bytes|unmatched_files|observed_seconds)"}) != 6
+              or (time() - pg_archive_queue_observed_seconds{job="postgres"}) > 90
+              or pg_archive_queue_observed_seconds{job="postgres"} > time() + 5
+              or pg_archive_queue_unmatched_files{job="postgres"} > 0
+            for: 3m
+            labels:
+              severity: critical
+              category: platform
+              component: postgres-wal-archive
+            annotations:
+              summary: "WAL queue measurements unavailable or inconsistent"
+              description: "Hold backup changes. Check the exporter query, scrape health and database clock. Missing data cannot establish an empty queue."
+
+          - alert: PostgresWALQueueGrowing
+            expr: |
+              pg_archive_queue_ready_bytes{job="postgres"} >= 268435456
+              or pg_archive_queue_oldest_seconds{job="postgres"} >= 120
+            for: 1m
+            labels:
+              severity: warning
+              category: platform
+              component: postgres-wal-archive
+            annotations:
+              summary: "Pending WAL exceeds 256 MiB or has waited two minutes"
+              description: "Check both destinations, archive progress and actual data filesystem headroom. Prepare a write drain."
+
+          - alert: PostgresWALQueuePressure
+            expr: |
+              pg_archive_queue_ready_bytes{job="postgres"} >= 536870912
+              or pg_archive_queue_oldest_seconds{job="postgres"} >= 300
+              or (
+                pg_archive_queue_ready_bytes{job="postgres"} > 0
+                and predict_linear(pg_archive_queue_ready_bytes{job="postgres"}[3m], 900) >= 2147483648
+              )
+            labels:
+              severity: critical
+              category: platform
+              component: postgres-wal-archive
+            annotations:
+              summary: "WAL backlog threatens recovery continuity"
+              description: "Engage database and application responders for a controlled write drain. Check archive errors, dropped WAL and data filesystem free bytes. Avoid automatic retries."
+
           - alert: PostgresWALSpoolDiskHigh
             expr: |
               kubelet_volume_stats_used_bytes{namespace="data",persistentvolumeclaim="pgbackrest-spool-pvc"}
@@ -2505,10 +2550,9 @@ data:
             annotations:
               summary: "pgBackRest spool PVC over 80%"
               description: |
-                Spool usage is {{ $value | humanizePercentage }} of 20Gi. If R2
-                is unreachable, this PVC will fill and archive_command will
-                start failing. Investigate R2 reachability first, then consider
-                an emergency resize.
+                Spool usage is {{ $value | humanizePercentage }}. Verify asynchronous
+                status and logs. Pending segments consume the database volume.
+                Measure queue depth and data free space independently.
                 Runbook: docs/runbooks/POSTGRES_WAL_ARCHIVING.md#spool-pressure
 
   # =========================================================================

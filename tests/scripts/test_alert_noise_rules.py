@@ -804,3 +804,39 @@ def test_promtool_pod_not_ready_and_rule_file_guard():
         "pod-not-ready.test.yml",
         POD_NOT_READY_TEST,
     )
+
+
+def test_wal_queue_alerts_use_real_pending_bytes_and_signal_blindness():
+    rules = _rules_key("postgres-wal-archive-rules.yml")
+    group = _group(rules, "postgres-wal-archive")
+    by_name = {r["alert"]: r for r in group if r.get("alert", "").startswith("PostgresWALQueue")}
+    assert set(by_name) == {"PostgresWALQueueBlind", "PostgresWALQueueGrowing", "PostgresWALQueuePressure"}
+    assert "pg_archive_queue_ready_bytes" in by_name["PostgresWALQueuePressure"]["expr"]
+    assert "unmatched_files" in by_name["PostgresWALQueueBlind"]["expr"]
+
+
+def test_promtool_wal_queue_missing_empty_lag_and_pressure():
+    key = "postgres-wal-archive-rules.yml"
+    rules = _group(_rules_key(key), "postgres-wal-archive")
+    cases = []
+    for mode in ("empty", "missing", "lag", "pressure"):
+        values = {
+            "ready_bytes": 536870912 if mode == "pressure" else 0,
+            "ready_files": 32 if mode == "pressure" else 0,
+            "oldest_seconds": 180 if mode == "lag" else 0,
+            "observed_seconds": "0+30", "unmatched_files": 0, "position_bytes": 900000,
+        }
+        series = [
+            {"series": 'pg_archive_queue_' + k + '{job="postgres"}', "values": f"{v}x12"}
+            for k, v in values.items() if mode != "missing"
+        ]
+        alerts = []
+        for suffix, modes in (("Blind", {"missing"}), ("Growing", {"lag", "pressure"}), ("Pressure", {"pressure"})):
+            name = "PostgresWALQueue" + suffix
+            rule = next(r for r in rules if r.get("alert") == name)
+            expected = {"exp_labels": dict(rule["labels"], job="postgres"),
+                        "exp_annotations": {"summary": rule["annotations"]["summary"]}}
+            alerts.append({"eval_time": "5m", "alertname": name, "exp_alerts": [expected] if mode in modes else []})
+        cases.append({"interval": "30s", "input_series": series, "alert_rule_test": alerts})
+    body = yaml.safe_dump({"rule_files": [key], "evaluation_interval": "30s", "tests": cases})
+    _run_promtool({key: _rules_key(key)}, "wal-queue.test.yml", body)
