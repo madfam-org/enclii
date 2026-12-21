@@ -25,6 +25,7 @@ once the server-side adapter supports the operation.`,
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
 	inventory := &cobra.Command{Use: "inventory", Short: "Read platform inventory"}
 	for action, description := range map[string]string{
+		"write-drain":   "Read aggregate write activity and expansion prerequisites without stopping writes",
 		"wal-queue":     "Read pending WAL and sampled generation rate",
 		"backup-space":  "Read database and spool filesystem samples",
 		"backup-policy": "Observe fixed policy rehearsal resources and placement",

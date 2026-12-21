@@ -250,6 +250,10 @@ AGPL-3.0: see [LICENSE](../../LICENSE). Commercial terms are in
 
 ## DNS rehearsal cleanup
 
+The platform-only `enclii ops inventory write-drain --json` dry run reads a fixed database claim and aggregate activity. It accepts no target and never stops writes. Confirm the StorageClass permits expansion, claim and volume match, and the filesystem is compatible. Verify backup freshness, driver version, replica capacity and measured filesystem growth separately. An unknown or changing observation blocks clearance.
+
+Activity uses sampled row changes, open client transactions and prepared transactions. A quiet interval can miss work between samples, DDL and background writes. Require independent admission controls, owner acknowledgements and separate WAL readings. This read never authorizes a drain or restart.
+
 Platform operators can run `enclii ops inventory backup-policy --json` for the fixed policy rehearsal. This dry run accepts no target. It checks eight named objects and counts residual Pods and EndpointSlices, including terminating objects. Require two fresh absence observations and independently check the registration. Failed or incomplete reads cannot establish cleanup.
 
 The read compares selected Pod and EndpointSlice status in memory. It reports database address families, whether all three running fixtures share database placement, and whether the listener alone or with clients has exactly one matching ready endpoint per family. Empty families mean unverified. Addresses, names and workload contents stay out of the response. These observations cannot establish packet delivery or policy enforcement.
