@@ -36,6 +36,7 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		{http.MethodPost, "/v1/ops/inventory/applications"},
 		{http.MethodPost, "/v1/ops/inventory/volumes"},
 		{http.MethodPost, "/v1/ops/inventory/network-policies"},
+		{http.MethodPost, "/v1/ops/inventory/backup-policy"},
 		{http.MethodPost, "/v1/ops/inventory/backup-dns"},
 		{http.MethodPost, "/v1/ops/inventory/backup-space"},
 		{http.MethodPost, "/v1/ops/inventory/wal-queue"},

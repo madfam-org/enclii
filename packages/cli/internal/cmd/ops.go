@@ -25,10 +25,11 @@ once the server-side adapter supports the operation.`,
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
 	inventory := &cobra.Command{Use: "inventory", Short: "Read platform inventory"}
 	for action, description := range map[string]string{
-		"wal-queue":    "Read pending WAL and sampled generation rate",
-		"backup-space": "Read database and spool filesystem samples",
-		"backup-dns":   "Observe DNS rehearsal resource presence without reading contents",
-		"topology":     "Read the existing platform topology for placement review",
+		"wal-queue":     "Read pending WAL and sampled generation rate",
+		"backup-space":  "Read database and spool filesystem samples",
+		"backup-policy": "Observe fixed policy rehearsal resources and placement",
+		"backup-dns":    "Observe DNS rehearsal resource presence without reading contents",
+		"topology":      "Read the existing platform topology for placement review",
 	} {
 		var evidence operationFlags
 		read := &cobra.Command{Use: action, Short: description, Args: cobra.NoArgs,

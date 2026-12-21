@@ -250,6 +250,10 @@ AGPL-3.0: see [LICENSE](../../LICENSE). Commercial terms are in
 
 ## DNS rehearsal cleanup
 
+Platform operators can run `enclii ops inventory backup-policy --json` for the fixed policy rehearsal. This dry run accepts no target. It checks eight named objects and counts residual Pods and EndpointSlices, including terminating objects. Require two fresh absence observations and independently check the registration. Failed or incomplete reads cannot establish cleanup.
+
+The read compares selected Pod and EndpointSlice status in memory. It reports database address families, whether all three running fixtures share database placement, and whether the listener alone or with clients has exactly one matching ready endpoint per family. Empty families mean unverified. Addresses, names and workload contents stay out of the response. These observations cannot establish packet delivery or policy enforcement.
+
 Platform operators can run `enclii ops inventory backup-dns --json` before registration and after removal. This fixed read checks the two rehearsal Jobs, the ConfigMap, the NetworkPolicy and residual rehearsal pods in the data namespace. It accepts no target or apply flag. The API requests metadata only. A terminating resource counts as present.
 
 Require a fresh successful dry-run envelope, four false presence flags, zero matching pods and `all_absent: true`. A missing adapter, denied read, partial result or stale report leaves the decision open. These reads are sequential. Check the Argo child is gone and the parent is healthy at the removal revision, then repeat the inventory to catch recreation. Check the existing backup policy and database independently. No cleanup is performed by this command.
