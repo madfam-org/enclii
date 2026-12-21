@@ -11,7 +11,7 @@ import (
 
 var operatorReadActions = map[string]map[string]map[string]bool{
 	"ops": {
-		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true, "backup-dns": true},
+		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true, "backup-dns": true, "backup-space": true},
 		"logging":    {"delivery": true},
 		"apps":       {"status": true, "diff": true},
 		"pods":       {"diagnose": true, "logs": true},
