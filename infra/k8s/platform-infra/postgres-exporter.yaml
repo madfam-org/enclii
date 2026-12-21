@@ -35,7 +35,13 @@ spec:
       containers:
         - name: postgres-exporter
           image: docker.io/prometheuscommunity/postgres-exporter:v0.15.0@sha256:386b12d19eab2a37d7cd8ca8b4c7491cc7a830d9581f49af6c98a393da9605e6
+          volumeMounts:
+            - name: wal-metrics
+              mountPath: /etc/wal-metrics
+              readOnly: true
           env:
+            - name: PG_EXPORTER_EXTEND_QUERY_PATH
+              value: /etc/wal-metrics/queries.yaml
             - name: DATA_SOURCE_USER
               valueFrom:
                 secretKeyRef:
@@ -80,6 +86,54 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 3
+      volumes:
+        - name: wal-metrics
+          configMap:
+            name: postgres-exporter-wal-v1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-exporter-wal-v1
+  namespace: data
+immutable: true
+data:
+  queries.yaml: |
+    pg_archive_queue:
+      query: |
+        WITH pending AS MATERIALIZED (
+          SELECT name, modification
+          FROM pg_catalog.pg_ls_archive_statusdir()
+          WHERE name LIKE '%.ready'
+        ), files AS MATERIALIZED (
+          SELECT name, size FROM pg_catalog.pg_ls_waldir()
+        )
+        SELECT count(*) AS ready_files,
+               COALESCE(sum(files.size), 0) AS ready_bytes,
+               count(*) - count(files.size) AS unmatched_files,
+               COALESCE(floor(extract(epoch FROM statement_timestamp() - min(modification))), 0) AS oldest_seconds,
+               pg_catalog.pg_wal_lsn_diff(pg_catalog.pg_current_wal_insert_lsn(), '0/0') AS position_bytes,
+               floor(extract(epoch FROM statement_timestamp())) AS observed_seconds
+        FROM pending LEFT JOIN files ON pending.name = files.name || '.ready'
+      metrics:
+        - ready_files:
+            usage: GAUGE
+            description: Count of pending archive markers.
+        - ready_bytes:
+            usage: GAUGE
+            description: WAL bytes awaiting archival. Invalid when unmatched files exist.
+        - unmatched_files:
+            usage: GAUGE
+            description: Unmatched pending markers invalidate queue size.
+        - oldest_seconds:
+            usage: GAUGE
+            description: Age of the oldest pending marker in seconds.
+        - position_bytes:
+            usage: GAUGE
+            description: Insert position including segment switches for measuring WAL advancement.
+        - observed_seconds:
+            usage: GAUGE
+            description: Database observation time in Unix seconds.
 ---
 apiVersion: v1
 kind: Service

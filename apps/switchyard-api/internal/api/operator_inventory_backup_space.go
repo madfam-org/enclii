@@ -28,34 +28,42 @@ type backupFilesystem struct {
 }
 
 func (h *Handler) backupSpace(ctx context.Context) backupSpaceResult {
-	unknown := backupSpaceResult{Status: "unknown"}
+	body, now := h.backupMetrics(ctx, backupSpaceQuery)
+	return parseBackupSpace(body, now)
+}
+
+// Only the two built-in range selectors can reach the configured monitoring service.
+func (h *Handler) backupMetrics(ctx context.Context, query string) ([]byte, time.Time) {
+	if query != backupSpaceQuery && query != walQueueQuery {
+		return nil, time.Time{}
+	}
 	if h.config == nil {
-		return unknown
+		return nil, time.Time{}
 	}
 	u, e := url.Parse(strings.TrimSpace(h.config.LoggingDeliveryPrometheusURL))
 	if e != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return unknown
+		return nil, time.Time{}
 	}
 	now := time.Now().UTC()
 	u.Path = "/api/v1/query"
-	u.RawQuery = url.Values{"query": {backupSpaceQuery}, "timeout": {"4s"}, "time": {now.Format(time.RFC3339Nano)}}.Encode()
+	u.RawQuery = url.Values{"query": {query}, "timeout": {"4s"}, "time": {now.Format(time.RFC3339Nano)}}.Encode()
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if e != nil {
-		return unknown
+		return nil, time.Time{}
 	}
 	res, e := loggingDeliveryHTTP.Do(req)
 	if e != nil {
-		return unknown
+		return nil, time.Time{}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return unknown
+		return nil, time.Time{}
 	}
 	body, e := io.ReadAll(io.LimitReader(res.Body, maxDeliveryBody+1))
 	if e != nil || len(body) > maxDeliveryBody {
-		return unknown
+		return nil, time.Time{}
 	}
-	return parseBackupSpace(body, now)
+	return body, now
 }
 
 type backupSamples struct {

@@ -19,6 +19,11 @@ func (h *Handler) readPlatformInventory(ctx context.Context, action, operation s
 	var data any
 	var err error
 	switch action {
+	case "wal-queue":
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.wal-queue" {
+			return operatorReadFailed("ops.inventory.wal-queue", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		data = h.walQueue(ctx)
 	case "backup-space":
 		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.backup-space" {
 			return operatorReadFailed("ops.inventory.backup-space", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
