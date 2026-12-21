@@ -37,39 +37,12 @@ func readBackupDNS(ctx context.Context, client kubernetes.Interface) (backupDNSI
 		{client.NetworkingV1().RESTClient(), "networkpolicies", rehearsal, "network_policy"},
 		{client.CoreV1().RESTClient(), "pods", "", ""},
 	} {
-		if target.api == nil {
-			return empty, errors.New("inventory client unavailable")
-		}
-		req := target.api.Get().Namespace("data").Resource(target.resource).
-			SetHeader("Accept", "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
-		if target.name != "" {
-			req.Param("fieldSelector", "metadata.name="+target.name)
-		}
-		raw, err := req.DoRaw(ctx)
+		items, err := fixedBackupMetadata(ctx, target.api, target.resource, target.name)
 		if err != nil {
 			return empty, err
 		}
-		// Kubernetes may encode an empty metadata list as explicit null.
-		// A missing items field is not an observation.
-		var list struct {
-			metav1.TypeMeta
-			metav1.ListMeta `json:"metadata"`
-			Items           json.RawMessage `json:"items"`
-		}
-		var items []metav1.PartialObjectMetadata
-		if err = json.Unmarshal(raw, &list); err != nil || list.Kind != "PartialObjectMetadataList" ||
-			list.APIVersion != "meta.k8s.io/v1" || list.ResourceVersion == "" || list.Continue != "" ||
-			json.Unmarshal(list.Items, &items) != nil || (list.RemainingItemCount != nil && *list.RemainingItemCount != 0) {
-			return empty, errors.New("incomplete metadata inventory")
-		}
 		for _, item := range items {
-			if item.Namespace != "data" || item.Name == "" || item.UID == "" {
-				return empty, errors.New("invalid object metadata")
-			}
 			if target.name != "" {
-				if item.Name != target.name || len(items) != 1 {
-					return empty, errors.New("unexpected inventory result")
-				}
 				continue
 			}
 			_, labelled := item.Labels["enclii.dev/backup-dns-rehearsal"]
@@ -91,4 +64,42 @@ func readBackupDNS(ctx context.Context, client kubernetes.Interface) (backupDNSI
 	seen.AllAbsent = seen.AllAbsent && seen.Pods == 0
 	seen.ObservedAt = time.Now().UTC().Format(time.RFC3339)
 	return seen, nil
+}
+
+func fixedBackupMetadata(ctx context.Context, client rest.Interface, resource, name string) ([]metav1.PartialObjectMetadata, error) {
+	if client == nil {
+		return nil, errors.New("inventory client unavailable")
+	}
+	req := client.Get().Namespace("data").Resource(resource).
+		SetHeader("Accept", "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
+	if name != "" {
+		req.Param("fieldSelector", "metadata.name="+name)
+	}
+	raw, err := req.DoRaw(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Kubernetes may encode an empty metadata list as explicit null.
+	// A missing items field is not an observation.
+	var list struct {
+		metav1.TypeMeta
+		metav1.ListMeta `json:"metadata"`
+		Items           json.RawMessage `json:"items"`
+	}
+	var items []metav1.PartialObjectMetadata
+	if err = json.Unmarshal(raw, &list); err != nil || list.Kind != "PartialObjectMetadataList" ||
+		list.APIVersion != "meta.k8s.io/v1" || list.ResourceVersion == "" || list.Continue != "" ||
+		json.Unmarshal(list.Items, &items) != nil || (list.RemainingItemCount != nil && *list.RemainingItemCount != 0) {
+		return nil, errors.New("incomplete metadata inventory")
+	}
+	for _, item := range items {
+		if item.Namespace != "data" || item.Name == "" || item.UID == "" {
+			return nil, errors.New("invalid object metadata")
+		}
+
+		if name != "" && (item.Name != name || len(items) != 1) {
+			return nil, errors.New("unexpected inventory result")
+		}
+	}
+	return items, nil
 }
