@@ -29,7 +29,7 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: 10Gi
+      storage: 16Gi
   storageClassName: longhorn
 ---
 # P1.1: dedicated PVC for pgBackRest spool + async WAL queue. Kept separate
