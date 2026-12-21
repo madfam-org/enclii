@@ -19,6 +19,14 @@ func (h *Handler) readPlatformInventory(ctx context.Context, action, operation s
 	var data any
 	var err error
 	switch action {
+	case "backup-dns":
+		if h.opsKubeClient() == nil {
+			return operatorReadUnavailable(operation, "inventory", action, "kubernetes typed client is not configured")
+		}
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.backup-dns" {
+			return operatorReadFailed("ops.inventory.backup-dns", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		data, err = readBackupDNS(ctx, h.opsKubeClient())
 	case "topology", "network-policies":
 		if h.opsKubeClient() == nil {
 			return operatorReadUnavailable(operation, "inventory", action, "kubernetes typed client is not configured")

@@ -1,19 +1,8 @@
-# Fusionar lo aprobado por el dueño, en cuanto todo esté verde.
-#
-# El dueño pone la etiqueta «aprobado-para-fusionar» en un PR. La aprobación se
-# ata al commit exacto: este workflow publica el estado «fusionar/aprobado» en el
-# head de ese momento. Un push posterior es otro commit sin ese estado: se quita
-# la etiqueta y hay que volver a aprobar. Se fusiona (squash, con el sha del head)
-# sólo si el head trae ese estado puesto por este workflow, el PR no es borrador,
-# no tiene conflictos y TODAS las corridas de GitHub Actions de ese head
-# terminaron en verde (y hay al menos una). Varios PRs aprobados se fusionan
-# seguidos: un tren.
-#
-# Sólo cuentan las etiquetas de las cuentas en `vars.APROBADORES_FUSION`
-# (por omisión, «aldoruizluna»). Los agentes nunca ponen esta etiqueta.
-# Si GitHub bloquea pull_request_target, un aprobador puede despachar este
-# workflow desde la rama principal con el número de PR y el SHA completo.
-# Se comprueban la etiqueta vigente, su autor y las corridas de ese head.
+# El dueño etiqueta el PR con aprobado-para-fusionar y despacha desde main:
+# gh workflow run fusionar-aprobado.yml --ref main -f pr_number=N -f head_sha=SHA_COMPLETO
+# La etiqueta sola no aprueba. Un nuevo head requiere otro despacho.
+# Las corridas periódicas y de CI sólo reintentan aprobaciones vigentes
+# para el mismo PR, commit y evento de etiqueta. Nunca se ejecuta código del PR.
 #
 # Identidad de fusión. Un push hecho con GITHUB_TOKEN no dispara el CI ni el
 # despliegue de main, así que la fusión necesita otra identidad, en este orden:
@@ -31,8 +20,6 @@
 name: Fusionar lo aprobado
 
 on:
-  pull_request_target:
-    types: [labeled, synchronize, reopened, ready_for_review]
   workflow_run:
     workflows: ["CI Pipeline", "Integration Tests", "Public hygiene", "Pre-commit secret hooks", "Docs Link Check", "Documentation Lint", "GA Doc Drift", "Production Readiness Ratchet"]
     types: [completed]
@@ -101,7 +88,8 @@ jobs:
               const vigente = eventos
                 .filter(e => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === ETIQUETA)
                 .sort((a, b) => b.id - a.id)[0];
-              return vigente?.event === 'labeled' && aprobadores.includes((vigente.actor?.login || '').toLowerCase());
+              if (vigente?.event !== 'labeled' || !aprobadores.includes((vigente.actor?.login || '').toLowerCase())) return null;
+              return Number.isSafeInteger(vigente.id) && vigente.id > 0 ? vigente.id : null;
             }
 
             async function headEnVerde(n, head, estados) {
@@ -125,7 +113,6 @@ jobs:
               return true;
             }
 
-            // GitHub puede impedir pull_request_target en repos públicos.
             // El despacho con inputs autoriza un solo PR y un solo head.
             let despacho;
             if (context.eventName === 'workflow_dispatch') {
@@ -153,7 +140,8 @@ jobs:
                   core.setFailed('El PR debe estar abierto, listo, sin conflictos, etiquetado y en el head indicado.');
                   return;
                 }
-                if (!(await etiquetaDeAprobador(n))) {
+                const evento = await etiquetaDeAprobador(n);
+                if (!evento) {
                   core.setFailed('La etiqueta vigente tiene que haberla puesto un aprobador.');
                   return;
                 }
@@ -163,33 +151,12 @@ jobs:
                   return;
                 }
                 await github.rest.repos.createCommitStatus({owner, repo, sha: head, state: 'success', context: contextoPR(n),
-                  description: `Aprobado por ${actor} para el PR #${n} en ${head.slice(0, 8)}`.slice(0, 140)});
+                  description: `Evento ${evento}: aprobado por ${actor} para el PR #${n} en ${head.slice(0, 8)}`.slice(0, 140)});
                 despacho = {numero: n, head};
               }
             }
 
-            // 1. Eventos del propio PR: registrar la aprobación o retirarla.
-            if (context.eventName === 'pull_request_target') {
-              const pr = context.payload.pull_request, accion = context.payload.action;
-              if (accion === 'labeled' && context.payload.label?.name === ETIQUETA) {
-                const quien = (context.payload.sender?.login || '').toLowerCase();
-                if (!aprobadores.includes(quien)) {
-                  await github.rest.issues.removeLabel({owner, repo, issue_number: pr.number, name: ETIQUETA}).catch(() => {});
-                  await github.rest.issues.createComment({owner, repo, issue_number: pr.number,
-                    body: `La etiqueta «${ETIQUETA}» sólo cuenta si la pone el dueño; se retiró.`});
-                  return;
-                }
-                await github.rest.repos.createCommitStatus({owner, repo, sha: pr.head.sha, state: 'success', context: CONTEXTO,
-                  description: `Aprobado por ${quien} en ${pr.head.sha.slice(0, 8)}`.slice(0, 140)});
-              } else if (accion === 'synchronize' && tieneEtiqueta(pr)) {
-                await github.rest.issues.removeLabel({owner, repo, issue_number: pr.number, name: ETIQUETA}).catch(() => {});
-                await github.rest.issues.createComment({owner, repo, issue_number: pr.number,
-                  body: `Llegó un commit nuevo (${pr.head.sha.slice(0, 8)}) después de la aprobación: se retiró «${ETIQUETA}». Vuelve a ponerla para aprobar este head.`});
-                return;
-              }
-            }
-
-            // 2. Fusionar lo aprobado que ya esté verde.
+            // Fusionar lo aprobado que ya esté verde.
             const token = process.env.FUSIONADOR_APP_TOKEN || process.env.FUSIONADOR_TOKEN;
             // github-script@v7 resuelve `require` desde el workspace (no trae
             // @actions/github) y no inyecta getOctokit: el cliente de fusión es la
@@ -222,10 +189,15 @@ jobs:
               if (pr.state !== 'open' || !tieneEtiqueta(pr) || (despacho && despacho.head !== head)) continue;
               if (pr.draft) { core.info(`#${n}: borrador, no se fusiona.`); continue; }
               const estados = await github.paginate(github.rest.repos.listCommitStatusesForRef, {owner, repo, ref: head, per_page: 100});
-              const aprobacionManual = estados.find(s => s.context === contextoPR(n));
-              const aprobacion = aprobacionManual ?? (!despacho && estados.find(s => s.context === CONTEXTO));
+              if (!context.payload.repository?.default_branch || pr.base.ref !== context.payload.repository.default_branch) continue;
+              const aprobacion = estados.find(s => s.context === contextoPR(n));
               if (!aprobacion || aprobacion.state !== 'success' || aprobacion.creator?.login !== BOT) {
                 core.info(`#${n}: el head ${head.slice(0, 8)} no tiene la aprobación de este workflow.`); continue;
+              }
+              const vigente = await etiquetaDeAprobador(n);
+              if (!vigente || !aprobacion.description?.startsWith(`Evento ${vigente}: `)) {
+                core.info(`#${n}: la etiqueta cambió o requiere un nuevo despacho.`);
+                continue;
               }
               if (!fusionador) {
                 await avisar(n, head, estados, 'sin-identidad', 'El tren no puede fusionar: falta la identidad de fusión',
@@ -237,11 +209,7 @@ jobs:
               }
               if (!(await headEnVerde(n, head, estados))) continue;
               if (pr.mergeable === false) { core.warning(`#${n}: tiene conflictos con la base.`); continue; }
-              if (pr.mergeable === null) { core.info(`#${n}: GitHub aún calcula si se puede fusionar.`); continue; }
-              if (aprobacion.context === contextoPR(n) && !(await etiquetaDeAprobador(n))) {
-                core.info(`#${n}: la etiqueta vigente no es de un aprobador.`);
-                continue;
-              }
+              if (pr.mergeable !== true) { core.info(`#${n}: GitHub aún calcula si se puede fusionar.`); continue; }
               try {
                 const {data: r} = await fusionador.rest.pulls.merge({owner, repo, pull_number: n, sha: head, merge_method: 'squash'});
                 core.notice(`#${n} fusionado: ${r.sha}`);

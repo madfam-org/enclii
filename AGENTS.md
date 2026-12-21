@@ -100,8 +100,12 @@ redirect and should not become the source of truth again.
   when it cannot merge an owner-approved PR (no identity, or a merge GitHub
   refused, e.g. a PR that changes `.github/workflows/`): a red `fusionar/tren`
   status and one comment per head; the PR stays approved. Agents never add
-  `aprobado-para-fusionar` and never merge. The label
-  counts only from an account in `APROBADORES_FUSION`; `gh` on an agent's
+  `aprobado-para-fusionar` and never merge. GitHub blocked the public PR target trigger
+  ([run annotation](https://github.com/madfam-org/enclii/actions/runs/50684690112)).
+  The owner labels a green PR and dispatches from main with
+  `gh workflow run fusionar-aprobado.yml --ref main -f pr_number=N -f head_sha=FULL_SHA`.
+  New heads and reapplied labels require fresh dispatch. Scheduled and CI
+  retries require the same PR, head and label event. The label counts only from an account in `APROBADORES_FUSION`; `gh` on an agent's
   machine is usually signed in as another one. github-script@v7 cannot
   `require('@actions/github')`; build extra clients with
   `new github.constructor({auth})`. Tested by

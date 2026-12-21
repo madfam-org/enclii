@@ -177,3 +177,30 @@ def test_public_postgres_policy_never_opens_the_storage_port():
             assert "endPort" not in port
             ports.add((port.get("protocol", "TCP"), port["port"]))
     assert ports == {("UDP", 53), ("TCP", 80), ("TCP", 443)}
+
+
+def test_repo2_declares_external_secret_operator_defaults():
+    """Keep Argo comparing the full references, including admission defaults."""
+    docs = list(yaml.safe_load_all(REPO2_EXTERNAL_SECRETS.read_text()))
+    assert {doc["metadata"]["name"] for doc in docs} == {"pgbackrest-repo2", "pgbackrest-repo2-ssh"}
+    for doc in docs:
+        spec = doc["spec"]
+        assert spec["target"]["template"]["mergePolicy"] == "Replace"
+        assert len(spec["data"]) == 3
+        for item in spec["data"]:
+            ref = item["remoteRef"]
+            assert ref["conversionStrategy"] == "Default"
+            assert ref["decodingStrategy"] == "None"
+            assert ref["metadataPolicy"] == "None"
+
+
+def test_cluster_state_declares_reference_defaults_without_a_template():
+    secret, = [doc for doc in docs(CLUSTER_STATE) if doc["kind"] == "ExternalSecret"]
+    spec = secret["spec"]
+    assert "template" not in spec["target"]
+    assert len(spec["data"]) == 4
+    for entry in spec["data"]:
+        ref = entry["remoteRef"]
+        assert ref["conversionStrategy"] == "Default"
+        assert ref["decodingStrategy"] == "None"
+        assert ref["metadataPolicy"] == "None"

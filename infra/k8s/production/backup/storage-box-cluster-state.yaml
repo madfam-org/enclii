@@ -55,13 +55,33 @@ spec:
   # fail the sync (see platform-infra/pgbackrest-repo2.externalsecret.yaml).
   data:
     - secretKey: host  # pragma: allowlist secret -- Secret key or object name, not a credential
-      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_host}
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_cluster_state_host
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
     - secretKey: username  # pragma: allowlist secret -- Secret key or object name, not a credential
-      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_username}
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_cluster_state_username
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
     - secretKey: id_ed25519  # pragma: allowlist secret -- Secret key name, not a credential
-      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_private_key}
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_cluster_state_private_key
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
     - secretKey: known_hosts  # pragma: allowlist secret -- Secret key or object name, not a credential
-      remoteRef: {key: secret/enclii, property: storage_box_cluster_state_known_hosts}
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_cluster_state_known_hosts
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
 ---
 apiVersion: v1
 kind: ConfigMap
