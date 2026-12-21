@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: backup-policy-rehearsal
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/madfam-org/internal-devops
+    targetRevision: main
+    path: infra/k8s/production/backup-policy-rehearsal
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
+      - FailOnSharedResource=true
