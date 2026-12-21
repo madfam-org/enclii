@@ -32,9 +32,9 @@ func (h *Handler) backupSpace(ctx context.Context) backupSpaceResult {
 	return parseBackupSpace(body, now)
 }
 
-// Only the two built-in range selectors can reach the configured monitoring service.
+// Only the built-in range selectors can reach the configured monitoring service.
 func (h *Handler) backupMetrics(ctx context.Context, query string) ([]byte, time.Time) {
-	if query != backupSpaceQuery && query != walQueueQuery {
+	if query != backupSpaceQuery && query != walQueueQuery && query != writeActivityQuery {
 		return nil, time.Time{}
 	}
 	if h.config == nil {

@@ -89,12 +89,12 @@ spec:
       volumes:
         - name: wal-metrics
           configMap:
-            name: postgres-exporter-wal-v1
+            name: postgres-exporter-wal-v2
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: postgres-exporter-wal-v1
+  name: postgres-exporter-wal-v2
   namespace: data
 immutable: true
 data:
@@ -134,6 +134,57 @@ data:
         - observed_seconds:
             usage: GAUGE
             description: Database observation time in Unix seconds.
+    pg_drain_activity:
+      query: |
+        SELECT floor(extract(epoch FROM statement_timestamp())) AS observed_seconds,
+               sum(tup_inserted::numeric + tup_updated + tup_deleted) AS row_changes,
+               count(*) AS database_count,
+               sum(coalesce(floor(extract(epoch FROM stats_reset) * 1000), 0)) AS reset_sum,
+               floor(extract(epoch FROM pg_catalog.pg_postmaster_start_time())) AS started_seconds,
+               (SELECT count(*) FROM pg_catalog.pg_stat_activity
+                  WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+                  AND xact_start IS NOT NULL) AS open_transactions,
+               (SELECT count(*) FROM pg_catalog.pg_stat_activity
+                  WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+                  AND backend_xid IS NOT NULL) AS assigned_transactions,
+               (SELECT count(*) FROM pg_catalog.pg_prepared_xacts) AS prepared_transactions,
+               CASE WHEN current_setting('track_counts') = 'on'
+                      AND current_setting('track_activities') = 'on'
+                      AND pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+                      AND NOT pg_catalog.pg_is_in_recovery()
+                      AND NOT EXISTS (SELECT FROM pg_catalog.pg_stat_activity
+                          WHERE backend_type = 'client backend' AND (state IS NULL OR state = 'disabled'))
+                    THEN 1 ELSE 0 END AS observable
+        FROM pg_catalog.pg_stat_database
+        WHERE datid <> 0
+      metrics:
+        - observed_seconds:
+            usage: GAUGE
+            description: Query sample time.
+        - row_changes:
+            usage: GAUGE
+            description: Cumulative row mutations including rolled back work.
+        - database_count:
+            usage: GAUGE
+            description: Observed database count for discontinuity checks.
+        - reset_sum:
+            usage: GAUGE
+            description: Aggregate reset timestamps in milliseconds for discontinuity checks.
+        - started_seconds:
+            usage: GAUGE
+            description: Server start time for discontinuity checks.
+        - open_transactions:
+            usage: GAUGE
+            description: Other client sessions with an open transaction including readers.
+        - assigned_transactions:
+            usage: GAUGE
+            description: Other client sessions with an assigned transaction ID.
+        - prepared_transactions:
+            usage: GAUGE
+            description: Unresolved prepared transactions.
+        - observable:
+            usage: GAUGE
+            description: Required activity tracking and visibility are available.
 ---
 apiVersion: v1
 kind: Service
