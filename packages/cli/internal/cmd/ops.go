@@ -23,6 +23,20 @@ Mutating commands are dry-run by default. Add --apply --reason "..." to execute
 once the server-side adapter supports the operation.`,
 	}
 	cmd.AddCommand(newOpsCapabilitiesCommand(cfg))
+	inventory := &cobra.Command{Use: "inventory", Short: "Read platform inventory"}
+	for action, description := range map[string]string{
+		"backup-dns": "Observe DNS rehearsal resource presence without reading contents",
+		"topology":   "Read the existing platform topology for placement review",
+	} {
+		var evidence operationFlags
+		read := &cobra.Command{Use: action, Short: description, Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOperation(cmd, cfg, opsPath("inventory", action), "ops.inventory."+action, evidence, nil)
+			}}
+		addReadFlags(read, &evidence)
+		inventory.AddCommand(read)
+	}
+	cmd.AddCommand(inventory)
 	cmd.AddCommand(newOpsCapacityCommand(cfg))
 	cmd.AddCommand(newOpsAppsCommand(cfg))
 	cmd.AddCommand(newOpsPodsCommand(cfg))
