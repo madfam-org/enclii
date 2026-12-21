@@ -29,9 +29,9 @@
      |
      |  archive_command = pgbackrest --stanza=main archive-push %p
      v
-  Shared spool (pgbackrest-spool-pvc, 20Gi Longhorn)
+  Async worker reads pg_wal on the data PVC
      |
-     |  pgbackrest sidecar drains async queue
+     |  spool records async status, worker sends segments to each repository
      v
   Cloudflare R2 (s3://enclii-backups/pgbackrest/enclii-main/)
      |
@@ -254,40 +254,39 @@ kubectl delete namespace pitr-restore
 
 ## 4. Failure modes
 
-### 4.1 R2 outage
+### 4.1 Repository outage and WAL continuity
 
-Symptom: `archive_command` starts failing, `pg_stat_archiver.failed_count`
-increments, `PostgresWALArchiveLag` and then `PostgresWALArchiveFailing` fire.
+A failed destination can leave WAL pending even when another repository
+received a copy. Check each destination independently. The previous 2 GiB
+[asynchronous queue limit](https://pgbackrest.org/configuration.html#section-archive/option-archive-push-queue-max)
+can cause pgBackRest to discard the entire queued batch and acknowledge
+success to PostgreSQL. A healthy repository can also miss WAL.
 
-What Postgres does automatically:
-- `archive-async=y` means the archiver retries in the background.
-- WAL segments pile up in `/var/lib/pgbackrest/spool` on the spool PVC.
-- Postgres **does not block** until the spool fills.
+The proposed configuration omits this setting. Check the effective runtime
+configuration after rollout because the file uses a subPath mount. Until
+then assume the old limit still applies. Without the cap, a sustained
+outage can fill the database filesystem and stop PostgreSQL. Require an
+independent queue monitor and an operator able to drain writes before
+rollout. Missing monitoring or an unbounded response time blocks rollout.
 
-What you do:
-1. Confirm R2 is actually down (CF status, dashboard).
-2. Watch spool usage:
-   ```bash
-   kubectl -n data exec deploy/postgres -c pgbackrest -- \
-     df -h /var/lib/pgbackrest
-   ```
-3. If spool crosses 80%: `PostgresWALSpoolDiskHigh` fires. Evaluate:
-   - Extend the PVC (Longhorn supports online expand):
-     ```bash
-     kubectl -n data patch pvc pgbackrest-spool-pvc \
-       -p '{"spec":{"resources":{"requests":{"storage":"40Gi"}}}}'
-     ```
-   - Or increase `archive-push-queue-max` in the config (ceiling where
-     Postgres starts erroring `archive_command`).
-4. Once R2 is back, the archiver drains automatically; confirm with:
-   ```bash
-   kubectl -n data exec deploy/postgres -c pgbackrest -- pgbackrest info
-   ```
-5. With repo2 active, the Storage Box keeps receiving WAL and backups while R2
-   is down, and a restore can read repo2 (`--repo=2`): see
-   [STORAGE_BOX_WRITERS.md](STORAGE_BOX_WRITERS.md#restoring-from-repo2). The
-   reverse holds too: a Storage Box outage keeps `pg_wal` growing up to
-   `archive-push-queue-max` while repo1 stays complete.
+1. Before a change, verify the last recoverable backup, the age and total
+   bytes of ready WAL segments in the PostgreSQL data directory, available
+   filesystem bytes, and a conservative peak WAL generation rate. The
+   separate spool holds status information. Its free space cannot establish
+   the queue depth. Longhorn host free space cannot establish PVC free space.
+2. Budget through detection, rollback, restart and drain. Include the next
+   WAL segment and a margin for bursts and sampling delay. Hold if that
+   budget can exhaust the filesystem or any active queue cap, or evidence is missing.
+   On archive errors or sustained growth, stop new writes with application
+   owners and invoke the approved recovery procedure before that deadline.
+3. Check for dropped WAL warnings, gaps and successful retrieval from each
+   repository. A successful archive counter or a later green check cannot
+   prove an unbroken history. Verify the backlog cleared after recovery.
+4. On a drop, preserve prior sets and document the affected recovery interval.
+   Restore service to the repositories, take a new full backup for each
+   affected destination under an approved load budget and prove recovery
+   from each new baseline. A fresh backup cannot repair the historical gap.
+   Never raise the limit or expand storage as an automatic response.
 
 ### 4.2 Archive lag (archiver slow, not failing)
 
@@ -452,8 +451,7 @@ without the others.
   alertmanager via a `record:` rule that fires on `==0` for >1h. **TODO**:
   add an alert on the textfile metric so future regressions surface
   inside an hour.
-- WAL accumulation in spool was below the alerting threshold (2 GiB
-  queue max); lots of headroom masked the failure-by-volume.
+- Spool utilization alone could not reveal the volume of pending WAL.
 - The `postgres-restore-drill` CronJob targets the legacy `pg_dump`
   path, not pgBackRest — even when it ran, it didn't exercise the
   broken pipeline.

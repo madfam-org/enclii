@@ -32,10 +32,8 @@ spec:
       storage: 10Gi
   storageClassName: longhorn
 ---
-# P1.1: dedicated PVC for pgBackRest spool + async WAL queue. Kept separate
-# from the Postgres data PVC so spool growth never threatens database storage.
-# Sized for ~2GiB of in-flight WAL (archive-push-queue-max) plus several
-# hours of spool on an R2 outage. Upgradable in-place via Longhorn.
+# pgBackRest uses the spool for asynchronous status. Pending WAL segments
+# remain in pg_wal on the database volume until acknowledged.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -615,7 +613,7 @@ spec:
           configMap:
             name: postgres-wal-config
             defaultMode: 0644
-        # Durable spool — survives pod restarts so WAL in flight is not lost.
+        # Durable asynchronous archive status. Monitor PGDATA separately.
         - name: pgbackrest-spool
           persistentVolumeClaim:
             claimName: pgbackrest-spool-pvc

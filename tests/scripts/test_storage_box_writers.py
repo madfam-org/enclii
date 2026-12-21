@@ -204,3 +204,16 @@ def test_cluster_state_declares_reference_defaults_without_a_template():
         assert ref["conversionStrategy"] == "Default"
         assert ref["decodingStrategy"] == "None"
         assert ref["metadataPolicy"] == "None"
+
+
+def test_async_archiving_never_discards_a_batch_on_queue_overflow():
+    """Finite queue caps may acknowledge a segment before either copy exists."""
+    config = next(d for d in docs(PLATFORM_INFRA / "pgbackrest-config.yaml") if d.get("kind") == "ConfigMap")
+    settings = config["data"]["pgbackrest.conf"]
+    assert re.search(r"(?m)^\s*archive-async\s*=\s*y\s*$", settings)
+    assert not re.search(r"(?im)^\s*archive-(?:push-)?queue-max\s*=", settings)
+    pod = next(d for d in docs(PLATFORM_INFRA / "postgres.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]
+    for container in pod["containers"]:
+        names = {entry["name"] for entry in container.get("env", [])}
+        assert not names.intersection({"PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX", "PGBACKREST_ARCHIVE_QUEUE_MAX"})
+        assert not re.search(r"--archive-(?:push-)?queue-max", str(container.get("args", [])))

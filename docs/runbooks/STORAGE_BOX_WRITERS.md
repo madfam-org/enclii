@@ -149,14 +149,12 @@ After the restart, check:
 
 ### When the box is unreachable
 
-archive-push still reaches repo1 (R2) with every segment; repo2's failures make
-Postgres keep the segment in `pg_wal` and retry, up to `archive-push-queue-max`
-(2 GiB), past which pgBackRest stops holding WAL for the unreachable repository.
-repo1 has no gap. `pgbackrest-check` fails while the box is down, so
-`PgBackRestCheckNotSucceeding` pages; `PostgresWALDiskUsageHigh` warns if
-`pg_wal` grows. To detach repo2 for good, revert the activation change (one
-Postgres restart); deleting the Secrets is not enough, since their
-ExternalSecrets would recreate them.
+A brief interruption may leave a segment in repo1 while repo2 catches up.
+If the asynchronous archive queue exceeds 2 GiB, pgBackRest can acknowledge
+and discard a pending batch before either repository receives it. Treat both
+histories as unverified. Follow the [WAL continuity procedure](POSTGRES_WAL_ARCHIVING.md#41-repository-outage-and-wal-continuity)
+and verify both repositories independently. Detaching repo2 requires an
+approved rollback and a PostgreSQL restart. Keep both projections intact.
 
 ### Restoring from repo2
 
