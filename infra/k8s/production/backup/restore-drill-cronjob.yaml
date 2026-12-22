@@ -264,7 +264,15 @@ spec:
           volumes:
             - name: temp-data
               emptyDir:
-                sizeLimit: 8Gi
+                # Holds the fully restored cluster plus up to max_wal_size
+                # (4GB) of WAL. The 2026-12-22 run printed 8.7G against the
+                # former 8Gi; it most likely passed because it ended before the
+                # kubelet acted on the overrun.
+                sizeLimit: 16Gi
             - name: shared
               emptyDir:
-                sizeLimit: 2Gi
+                # Holds the compressed dump: 1.2G on 2026-12-22, up from
+                # 419MB on 2026-09-24. Same limit as the volume that
+                # postgres-backup writes the dump to, so the drill can hold
+                # any dump that job can produce.
+                sizeLimit: 8Gi
