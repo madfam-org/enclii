@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -37,6 +39,32 @@ type junctionRouteReconcileSummary struct {
 	Refused []string `json:"refused,omitempty"`
 }
 
+// declaredDomainOutcome is what one provisioning pass did about one hostname a
+// manifest declares.
+//
+// The provisioner used to return nothing. A hostname it left without a domain
+// record said so in a log line and nowhere else, so the operator reconcile
+// could only report "still unregistered" and point at a record that did not
+// exist, and onboarding recorded the step as ok. A caller with an operator
+// waiting on it reads the reason from here instead.
+type declaredDomainOutcome struct {
+	Domain      string `json:"domain"`
+	Environment string `json:"environment,omitempty"`
+	// Registered reports that a domain record exists for the hostname after
+	// this pass: created by it, or found already there. The existence check is
+	// by hostname alone, as it always was, so a record found already there is
+	// not necessarily this service's; the edge step is what refuses a hostname
+	// another project holds, and EdgeError is where that refusal is returned.
+	Registered bool `json:"registered"`
+	// Reason says why the hostname has no record. Empty when Registered.
+	Reason string `json:"reason,omitempty"`
+	// EdgeError is the edge step's failure for a registered hostname, in the
+	// step's own words: the same text it records on the hostname's own domain
+	// record when there is one. Empty when the edge step did not run or did
+	// not fail.
+	EdgeError string `json:"edge_error,omitempty"`
+}
+
 // provisionDomainsFromYAML auto-provisions custom domains declared in enclii.yaml.
 // For each domain it:
 //  1. Creates a CustomDomain record in the database (if not exists)
@@ -44,20 +72,46 @@ type junctionRouteReconcileSummary struct {
 //  3. Creates a DNS CNAME record in Cloudflare
 //
 // This is called from triggerAutoDeploy after a successful build.
-// Errors are logged but don't block the deployment.
+// Errors are logged but don't block the deployment. The returned outcomes say,
+// per declared hostname, whether it has a record now and why not when it does
+// not; a caller that runs this in the background simply drops them.
 func (h *Handler) provisionDomainsFromYAML(
 	ctx context.Context,
 	service *types.Service,
 	envConfig *manifest.EncliiYAML,
-) {
+) []declaredDomainOutcome {
 	if envConfig == nil || len(envConfig.Spec.Domains) == 0 {
-		return
+		return nil
 	}
 
 	runtimePort := envConfig.Spec.Runtime.Port
+	outcomes := make([]declaredDomainOutcome, 0, len(envConfig.Spec.Domains))
 	for _, domainCfg := range envConfig.Spec.Domains {
-		h.provisionSingleDomain(ctx, service, domainCfg, runtimePort)
+		outcomes = append(outcomes, h.provisionSingleDomain(ctx, service, domainCfg, runtimePort))
 	}
+	return outcomes
+}
+
+// registerDeclaredDomains runs the database half of provisioning for every
+// hostname a manifest declares, and nothing else: no DNS record, no tunnel
+// route. Onboarding calls it before it answers, so the response can say which
+// declared hostnames were left without a record and why, while the slower edge
+// work stays in the background.
+func (h *Handler) registerDeclaredDomains(
+	ctx context.Context,
+	service *types.Service,
+	envConfig *manifest.EncliiYAML,
+) []declaredDomainOutcome {
+	if envConfig == nil || len(envConfig.Spec.Domains) == 0 {
+		return nil
+	}
+
+	outcomes := make([]declaredDomainOutcome, 0, len(envConfig.Spec.Domains))
+	for _, domainCfg := range envConfig.Spec.Domains {
+		outcome, _ := h.registerDeclaredDomain(ctx, service, domainCfg)
+		outcomes = append(outcomes, outcome)
+	}
+	return outcomes
 }
 
 // provisionSingleDomain provisions a single domain: DB record + tunnel route + DNS CNAME
@@ -66,15 +120,45 @@ func (h *Handler) provisionSingleDomain(
 	service *types.Service,
 	domainCfg manifest.EncliiYAMLDomain,
 	runtimePort int,
-) {
+) declaredDomainOutcome {
+	outcome, externalOverride := h.registerDeclaredDomain(ctx, service, domainCfg)
+	if !outcome.Registered {
+		return outcome
+	}
+
+	// Provision edge routing (zone + CNAME for domains whose nameservers we
+	// control, Cloudflare for SaaS custom hostname for client-owned domains)
+	// and the tunnel route, in whichever order the mechanism demands. A
+	// hostname that was already registered goes through the same step, so its
+	// tunnel route and DNS record are re-asserted on every pass.
+	result := h.provisionDomainEdge(ctx, outcome.Domain, service, outcome.Environment,
+		domainCfg.GetPort(runtimePort), externalOverride)
+	if result.Err != nil {
+		outcome.EdgeError = result.ErrorMessage
+	}
+	return outcome
+}
+
+// registerDeclaredDomain makes sure one declared hostname has its domain
+// record. It is the database half of provisionSingleDomain, split out so a
+// caller can learn the outcome without waiting for the edge.
+//
+// Every way of leaving the hostname without a record sets outcome.Reason.
+// externalOverride is the manifest's `external:` value for the edge step, nil
+// when the manifest did not declare one.
+func (h *Handler) registerDeclaredDomain(
+	ctx context.Context,
+	service *types.Service,
+	domainCfg manifest.EncliiYAMLDomain,
+) (outcome declaredDomainOutcome, externalOverride *bool) {
 	// Canonical form before anything else reads it. The manifest parser already
 	// lowercases, but this path is also reached with manifests assembled in
 	// memory, and one uppercase byte surviving to here is enough to make the
 	// zone match miss and reroute a MADFAM domain onto the custom-hostname path.
 	domainName := canonicalDomain(domainCfg.Name)
 	envName := domainCfg.Environment
-	servicePort := domainCfg.GetPort(runtimePort)
 	external, externalDeclared := domainCfg.ExternalOverride()
+	outcome = declaredDomainOutcome{Domain: domainName, Environment: envName}
 
 	// A malformed `external:` value fails this one domain rather than the
 	// whole manifest — the parser deliberately keeps the rest of the file.
@@ -85,7 +169,8 @@ func (h *Handler) provisionSingleDomain(
 			logging.String("field", "spec.domains[].external"),
 			logging.String("value", raw),
 			logging.String("expected", "true or false"))
-		return
+		outcome.Reason = fmt.Sprintf("`external: %s` is not readable as true or false", raw)
+		return outcome, nil
 	}
 
 	// Validate domain format. Nested subdomains are allowed only on the
@@ -102,7 +187,8 @@ func (h *Handler) provisionSingleDomain(
 			logging.String("domain", domainName),
 			logging.String("service", service.Name),
 			logging.Error("error", err))
-		return
+		outcome.Reason = err.Error()
+		return outcome, nil
 	}
 	if !(externalDeclared && external) && isNestedSubdomain(domainName) {
 		h.logger.Warn(ctx, "Declared domain is nested more than one level below its apex; Cloudflare Universal SSL covers a single level, so TLS will fail at the edge unless the domain is declared `external: true`. Continuing to reconcile it because it is already declared.",
@@ -111,7 +197,6 @@ func (h *Handler) provisionSingleDomain(
 			logging.String("remedy", "declare `external: true` in enclii.yaml, or use a single-level host"))
 	}
 
-	var externalOverride *bool
 	if externalDeclared {
 		externalOverride = &external
 	}
@@ -122,25 +207,27 @@ func (h *Handler) provisionSingleDomain(
 		h.logger.Warn(ctx, "Failed to check domain existence",
 			logging.String("domain", domainName),
 			logging.Error("error", err))
-		return
+		outcome.Reason = fmt.Sprintf("could not determine whether %s is already registered: %v", domainName, err)
+		return outcome, externalOverride
 	}
 
 	if exists {
 		h.logger.Debug(ctx, "Domain already registered, skipping creation",
 			logging.String("domain", domainName))
-		// Even if already registered, ensure tunnel route + DNS exist
-		h.provisionDomainEdge(ctx, domainName, service, envName, servicePort, externalOverride)
-		return
+		// Even if already registered, the caller ensures tunnel route + DNS exist
+		outcome.Registered = true
+		return outcome, externalOverride
 	}
 
 	// Find the environment
-	env, err := h.repos.Environments.GetByProjectAndName(service.ProjectID, envName)
+	env, err := h.environmentForDeclaredDomain(ctx, service, envName)
 	if err != nil {
-		h.logger.Warn(ctx, "Environment not found for domain provisioning, will provision on next deploy",
+		h.logger.Warn(ctx, "Environment not found for domain provisioning; the hostname has no record until the environment exists",
 			logging.String("domain", domainName),
 			logging.String("environment", envName),
 			logging.Error("error", err))
-		return
+		outcome.Reason = err.Error()
+		return outcome, externalOverride
 	}
 
 	// Determine TLS issuer
@@ -171,7 +258,8 @@ func (h *Handler) provisionSingleDomain(
 			logging.String("domain", domainName),
 			logging.String("service", service.Name),
 			logging.Error("error", err))
-		return
+		outcome.Reason = err.Error()
+		return outcome, externalOverride
 	}
 
 	h.logger.Info(ctx, "Custom domain created from enclii.yaml",
@@ -179,10 +267,75 @@ func (h *Handler) provisionSingleDomain(
 		logging.String("service", service.Name),
 		logging.String("environment", envName))
 
-	// Provision edge routing (zone + CNAME for domains whose nameservers we
-	// control, Cloudflare for SaaS custom hostname for client-owned domains)
-	// and the tunnel route, in whichever order the mechanism demands.
-	h.provisionDomainEdge(ctx, domainName, service, envName, servicePort, externalOverride)
+	outcome.Registered = true
+	return outcome, externalOverride
+}
+
+// environmentForDeclaredDomain returns the environment a declared hostname's
+// record belongs to, creating the project's default production environment
+// when it does not exist yet.
+//
+// This is the one place the provisioner ensures that environment, and it is
+// here rather than in each caller on purpose. A project created by the GitOps
+// onboarding has no environment row: that path inserts the project directly
+// and never passes through the project-creation handler that ensures one.
+// First onboarding, `enclii onboard ensure`, the operator reconcile and the
+// push reconcile all reach a hostname through this lookup, so ensuring here
+// covers every one of them, including a project onboarded before this existed,
+// and the lookup is the step that needs the row. Ensuring in the onboarding
+// handlers instead would leave the operator reconcile reporting hostnames it
+// "created" and could never register.
+//
+// Only the default production environment is created. Any other environment a
+// manifest names is a decision somebody makes (its namespace is not derivable
+// from the project alone), so a hostname declared for one that does not exist
+// is left without a record, and the returned error says so.
+func (h *Handler) environmentForDeclaredDomain(
+	ctx context.Context,
+	service *types.Service,
+	envName string,
+) (*types.Environment, error) {
+	env, err := h.repos.Environments.GetByProjectAndName(service.ProjectID, envName)
+	if err == nil && env != nil {
+		return env, nil
+	}
+	// A read that failed is not an environment that is missing. Nothing is
+	// created on an answer that was never given, and the operator is not told
+	// to create an environment that may well exist.
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("could not read environment %q of this project: %w", envName, err)
+	}
+
+	if envName != defaultProductionEnvironmentName {
+		return nil, fmt.Errorf(
+			"environment %q does not exist in this project, so the hostname has nothing to be registered under; create the environment and reconcile again",
+			envName)
+	}
+
+	if h.repos.Projects == nil {
+		return nil, fmt.Errorf(
+			"the project has no %q environment and the project registry is unavailable to create it",
+			defaultProductionEnvironmentName)
+	}
+	project, err := h.repos.Projects.GetByID(ctx, service.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"the project has no %q environment and its project record could not be read to create it: %w",
+			defaultProductionEnvironmentName, err)
+	}
+
+	ensured, err := h.ensureDefaultProductionEnvironment(ctx, project)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"the project has no %q environment and it could not be created: %w",
+			defaultProductionEnvironmentName, err)
+	}
+	if ensured == nil {
+		return nil, fmt.Errorf(
+			"the project has no %q environment and it could not be created",
+			defaultProductionEnvironmentName)
+	}
+	return ensured, nil
 }
 
 // provisionDomainEdge establishes both halves of a domain's routing — the

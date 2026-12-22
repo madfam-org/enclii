@@ -81,6 +81,19 @@ Authentication provisioning is intentionally not hardcoded in Enclii. The produc
 - `partial` — non-critical steps failed (e.g., domain provisioning, R2)
 - `failed` — a critical step failed (namespace creation or legacy ArgoCD registration)
 
+**Declared hostnames.** Hostnames are registered only once a workload serves
+the name the manifest declares. On a first `enclii onboard` nothing is live
+yet, so the step refuses them and the result is `partial`; `enclii onboard
+ensure`, run after the first rollout, registers them. When they are registered,
+each hostname's domain record is settled before the command answers and its
+DNS record and tunnel route follow in the background. A project with no
+`production` environment yet gets one at that point, so no separate step is
+needed first. The `domain_provisioning` step is `ok` only when every declared
+hostname has a record. Otherwise it is `failed` (overall `partial`) and its
+detail names each hostname left out with the reason; a hostname that reached
+registration and was left out is also marked `(not provisioned: <reason>)` in
+the `Domains:` list.
+
 If `--preflight` is set, manifest validation runs first via `POST /v1/admin/onboard/preflight`. Violations (Kyverno policy failures, YAML parse errors) are printed and the command exits without onboarding.
 
 Notes are printed under `Preflight note(s):` and do not stop onboarding. On a first onboarding the project namespace does not exist yet, so the admission dry run of namespaced objects is skipped and reported as a note; static checks and cluster-scoped objects are still validated. See [Preflight Validation](../../guides/ONBOARDING_GUIDE.md#preflight-validation) for how to run the full check after onboarding.

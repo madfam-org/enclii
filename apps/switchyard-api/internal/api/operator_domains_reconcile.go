@@ -228,6 +228,20 @@ func (h *Handler) handleOpsDomainsReconcileApply(ctx context.Context, operation 
 		}, http.StatusBadRequest
 	}
 
+	return h.applyDeclaredDomainReconcile(ctx, operation, operationID, req, source)
+}
+
+// applyDeclaredDomainReconcile provisions the hostnames a resolved manifest
+// declares and reports what the pass left behind. Separate from the handler
+// above so the whole apply, response included, can be exercised with a
+// manifest supplied directly instead of one read from GitHub.
+func (h *Handler) applyDeclaredDomainReconcile(
+	ctx context.Context,
+	operation string,
+	operationID string,
+	req operatorOperationRequest,
+	source declaredDomainSource,
+) (operatorOperationResponse, int) {
 	host := selectDomainHostService([]*types.Service{source.Service}, source.Manifest)
 	if host == nil {
 		return operatorOperationResponse{
@@ -273,11 +287,12 @@ func (h *Handler) handleOpsDomainsReconcileApply(ctx context.Context, operation 
 	// Synchronous, unlike the webhook path: an operator who typed --apply is
 	// waiting for the answer, and a backgrounded goroutine would return
 	// "submitted" before anything had been attempted.
-	h.provisionDomainsFromYAML(ctx, host, target)
+	outcomes := h.provisionDomainsFromYAML(ctx, host, target)
 
 	// Read back so the response reflects reality rather than intent. A hostname
-	// still absent here failed, and the per-domain provisioning error is on its
-	// record for `enclii domains status`.
+	// still absent here has no domain record, so there is nothing for `enclii
+	// domains status` to show: the reason it was left out comes from the
+	// provisioner's own outcome and is reported here, per hostname.
 	after := filterPlanToHostname(
 		planDeclaredDomains(ctx, h.customDomainChecker(), host.Name, source.Manifest), scoped)
 	stillMissing := []string{}
@@ -286,6 +301,7 @@ func (h *Handler) handleOpsDomainsReconcileApply(ctx context.Context, operation 
 			stillMissing = append(stillMissing, entry.Domain)
 		}
 	}
+	stillMissingReasons := unregisteredDomainReasons(outcomes, stillMissing)
 
 	warnings := []string{
 		"secrets and provider credentials were used server-side only; none is returned in this response",
@@ -293,10 +309,29 @@ func (h *Handler) handleOpsDomainsReconcileApply(ctx context.Context, operation 
 	if !h.domainEdgeConfigured() {
 		warnings = append(warnings, "Cloudflare is not wired into this build, so no DNS record was created")
 	}
-	if len(stillMissing) > 0 {
+	unexplained := []string{}
+	for _, hostname := range stillMissing {
+		reason, known := stillMissingReasons[hostname]
+		if !known {
+			unexplained = append(unexplained, hostname)
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("%s has no domain record after this pass: %s", hostname, reason))
+	}
+	if len(unexplained) > 0 {
 		warnings = append(warnings, fmt.Sprintf(
 			"still unregistered after this pass: %s — see `enclii domains status` for the per-domain provisioning error",
-			strings.Join(stillMissing, ", ")))
+			strings.Join(unexplained, ", ")))
+	}
+	// A registered hostname whose edge step failed. When the record is this
+	// service's own, the same text is on it for `enclii domains status`; when
+	// the record belongs to another project there is no record of this
+	// service's to carry it, and this warning is the only place it is said.
+	for _, outcome := range outcomes {
+		if outcome.EdgeError != "" {
+			warnings = append(warnings, fmt.Sprintf(
+				"%s was not provisioned at the edge: %s", outcome.Domain, outcome.EdgeError))
+		}
 	}
 
 	status := "submitted"
@@ -322,6 +357,9 @@ func (h *Handler) handleOpsDomainsReconcileApply(ctx context.Context, operation 
 			"reasserted":   ensure,
 			"skipped":      skip,
 			"stillMissing": stillMissing,
+			// Keyed by hostname: why each entry of stillMissing has no
+			// record. Empty when every declared hostname was registered.
+			"stillMissingReasons": stillMissingReasons,
 		},
 		Steps: []operatorOperationStep{
 			{Name: "authorize", Status: "completed", Detail: "reason supplied and caller passed endpoint authorization"},
@@ -336,6 +374,34 @@ func (h *Handler) handleOpsDomainsReconcileApply(ctx context.Context, operation 
 			"re-run this operation freely; it is idempotent and re-asserts rather than duplicates",
 		},
 	}, statusCode
+}
+
+// unregisteredDomainReasons maps each hostname that is still missing to the
+// reason the provisioner gave for leaving it without a record.
+//
+// Only hostnames the read-back confirmed missing are reported: the read-back is
+// what says a record is absent, the provisioner's outcome is what says why. A
+// missing hostname with no recorded reason is left out, and the caller says so
+// separately rather than inventing one.
+func unregisteredDomainReasons(outcomes []declaredDomainOutcome, stillMissing []string) map[string]string {
+	reasons := map[string]string{}
+	if len(stillMissing) == 0 {
+		return reasons
+	}
+
+	missing := make(map[string]struct{}, len(stillMissing))
+	for _, hostname := range stillMissing {
+		missing[hostname] = struct{}{}
+	}
+	for _, outcome := range outcomes {
+		if outcome.Registered || outcome.Reason == "" {
+			continue
+		}
+		if _, ok := missing[outcome.Domain]; ok {
+			reasons[outcome.Domain] = outcome.Reason
+		}
+	}
+	return reasons
 }
 
 // customDomainChecker adapts the repository to the narrow interface the plan
