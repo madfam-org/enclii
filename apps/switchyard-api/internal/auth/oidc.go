@@ -28,7 +28,20 @@ type OIDCManager struct {
 	repos        *db.Repositories
 	jwtManager   *JWTManager     // Used for issuing local session tokens AND validating external tokens
 	adminEmails  map[string]bool // email -> is admin (for OIDC fallback when tokens don't include roles)
+
+	// issuer is the provider this manager was discovered from. Only its own
+	// tokens can be put to its userinfo endpoint.
+	issuer string
+	// emailVerifiedByIssuer reports whether the issuer itself confirms that the
+	// identity behind a bearer token holds the token's email, verified. A token
+	// does not carry that fact, so a first tie between a token and an account
+	// asks for it. Nil means the confirmation is not available, which refuses.
+	emailVerifiedByIssuer func(ctx context.Context, rawToken string, claims *ExternalClaims) (bool, error)
 }
+
+// issuerUserInfoTimeout bounds the one userinfo request made when a bearer
+// token is tied to an account for the first time.
+const issuerUserInfoTimeout = 5 * time.Second
 
 // NewOIDCManager creates a new OIDC authentication manager
 func NewOIDCManager(
@@ -126,14 +139,17 @@ func NewOIDCManagerWithExternalJWKS(
 		}
 	}
 
-	return &OIDCManager{
+	manager := &OIDCManager{
 		provider:     provider,
 		verifier:     verifier,
 		oauth2Config: oauth2Config,
 		repos:        repos,
 		jwtManager:   jwtManager,
 		adminEmails:  adminEmails,
-	}, nil
+		issuer:       issuer,
+	}
+	manager.emailVerifiedByIssuer = manager.askIssuerForVerifiedEmail
+	return manager, nil
 }
 
 // GetAuthURL returns the OAuth authorization URL for redirecting users
@@ -396,7 +412,7 @@ func (o *OIDCManager) AuthMiddleware() gin.HandlerFunc {
 			externalClaims, externalErr := o.jwtManager.ValidateExternalToken(tokenString)
 			if externalErr == nil {
 				// External token valid - get or create user
-				user, isNew, err := o.getOrCreateUserFromExternalTokenWithStatus(c.Request.Context(), externalClaims)
+				user, isNew, err := o.getOrCreateUserFromExternalTokenWithStatus(c.Request.Context(), tokenString, externalClaims)
 				if err != nil {
 					logrus.WithError(err).Error("Failed to get/create user from external token")
 					c.JSON(401, gin.H{"error": "Failed to process external token"})
@@ -458,11 +474,90 @@ func (o *OIDCManager) AuthMiddleware() gin.HandlerFunc {
 	}
 }
 
-// getOrCreateUserFromExternalTokenWithStatus creates or updates a user from external token claims
-// Returns the user, whether a new user was created, and any error
-func (o *OIDCManager) getOrCreateUserFromExternalTokenWithStatus(ctx context.Context, claims *ExternalClaims) (*User, bool, error) {
+// errExternalIdentityUnavailable is the one answer when a bearer token cannot
+// be tied to a local account. It never says why: the reason goes to the audit
+// log, not to the caller.
+var errExternalIdentityUnavailable = errors.New("external identity is not available")
+
+// tiedToAnotherIdentity reports whether the account already belongs to an
+// identity other than (issuer, subject).
+func tiedToAnotherIdentity(user *types.User, issuer, subject string) bool {
+	if user.OIDCSubject != nil && *user.OIDCSubject != "" && *user.OIDCSubject != subject {
+		return true
+	}
+	if user.OIDCIssuer != nil && *user.OIDCIssuer != "" && *user.OIDCIssuer != issuer {
+		return true
+	}
+	return false
+}
+
+// namesSubject reports whether the account was recorded for this subject.
+// Sign-up stores the subject before the issuer is known, so such an account
+// is found by email on its first sign-in and tied by its subject.
+func namesSubject(user *types.User, subject string) bool {
+	return subject != "" && user.OIDCSubject != nil && *user.OIDCSubject == subject
+}
+
+// askIssuerForVerifiedEmail puts the bearer token to the issuer's userinfo
+// endpoint. It answers true only when the issuer returns the token's own
+// subject, the token's email, and says that email is verified.
+func (o *OIDCManager) askIssuerForVerifiedEmail(ctx context.Context, rawToken string, claims *ExternalClaims) (bool, error) {
+	if o.provider == nil {
+		return false, fmt.Errorf("issuer userinfo is not available")
+	}
+	if claims.Issuer != o.issuer {
+		return false, fmt.Errorf("token issuer is not the configured provider")
+	}
+	ctx, cancel := context.WithTimeout(ctx, issuerUserInfoTimeout)
+	defer cancel()
+	info, err := o.provider.UserInfo(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: rawToken}))
+	if err != nil {
+		return false, fmt.Errorf("issuer userinfo request failed: %w", err)
+	}
+	if info.Subject == "" || info.Subject != claims.Subject {
+		return false, nil
+	}
+	if info.Email == "" || !strings.EqualFold(strings.TrimSpace(info.Email), strings.TrimSpace(claims.Email)) {
+		return false, nil
+	}
+	return info.EmailVerified, nil
+}
+
+// requireEmailVerifiedByIssuer refuses unless the issuer confirms the token's
+// email as verified for the token's subject.
+func (o *OIDCManager) requireEmailVerifiedByIssuer(ctx context.Context, rawToken string, claims *ExternalClaims) error {
+	reason := "issuer confirmation is not available"
+	if o.emailVerifiedByIssuer != nil {
+		verified, err := o.emailVerifiedByIssuer(ctx, rawToken, claims)
+		if err == nil && verified {
+			return nil
+		}
+		reason = "issuer does not confirm a verified email"
+		if err != nil {
+			reason = "issuer could not be asked"
+			logrus.WithError(err).WithField("issuer", claims.Issuer).Warn("Could not ask the issuer about an external identity's email")
+		}
+	}
+	LogExternalIdentityRefused(claims.Email, claims.Issuer, reason)
+	return errExternalIdentityUnavailable
+}
+
+// getOrCreateUserFromExternalTokenWithStatus resolves the local account for a
+// validated bearer token. Returns the user, whether a new user was created,
+// and any error.
+//
+// A token is tied to an account by its issuer and subject, which its
+// signature proves. Its email claim proves nothing by itself: an issuer may
+// issue a token before the address is verified, and may hold one address under
+// more than one subject. So the email only finds a candidate account:
+//
+//   - an account recorded for this very subject is tied to it;
+//   - an account that belongs to another identity is never handed over;
+//   - an account with no identity yet, and a first-use account, need the
+//     issuer to confirm the email as verified.
+func (o *OIDCManager) getOrCreateUserFromExternalTokenWithStatus(ctx context.Context, rawToken string, claims *ExternalClaims) (*User, bool, error) {
 	if o.repos == nil || o.repos.Users == nil || claims == nil || claims.Issuer == "" || claims.Subject == "" {
-		return nil, false, fmt.Errorf("external identity is not available")
+		return nil, false, errExternalIdentityUnavailable
 	}
 	issuer := claims.Issuer
 
@@ -470,7 +565,7 @@ func (o *OIDCManager) getOrCreateUserFromExternalTokenWithStatus(ctx context.Con
 	user, err := o.repos.Users.GetByOIDCIdentity(ctx, issuer, claims.Subject)
 	if err == nil {
 		if !user.Active {
-			return nil, false, fmt.Errorf("external identity is not available")
+			return nil, false, errExternalIdentityUnavailable
 		}
 		return &User{
 			ID:         user.ID,
@@ -486,12 +581,30 @@ func (o *OIDCManager) getOrCreateUserFromExternalTokenWithStatus(ctx context.Con
 		return nil, false, fmt.Errorf("external identity lookup failed: %w", err)
 	}
 
+	// No account is tied to this identity yet. Without an email there is no
+	// candidate account and nothing to provision.
+	if strings.TrimSpace(claims.Email) == "" {
+		LogExternalIdentityRefused("", issuer, "token carries no email")
+		return nil, false, errExternalIdentityUnavailable
+	}
+
 	// Try to find by email
 	user, err = o.repos.Users.GetByEmail(ctx, claims.Email)
 	if err == nil {
 		// Do not relink or authenticate a locally disabled account.
 		if !user.Active {
-			return nil, false, fmt.Errorf("external identity is not available")
+			return nil, false, errExternalIdentityUnavailable
+		}
+		switch {
+		case tiedToAnotherIdentity(user, issuer, claims.Subject):
+			LogExternalIdentityRefused(claims.Email, issuer, "account belongs to another identity")
+			return nil, false, errExternalIdentityUnavailable
+		case namesSubject(user, claims.Subject):
+			// Recorded for this subject at sign-up: the signature is the proof.
+		default:
+			if err := o.requireEmailVerifiedByIssuer(ctx, rawToken, claims); err != nil {
+				return nil, false, err
+			}
 		}
 		// Link existing user to external identity
 		user.OIDCSubject = &claims.Subject
@@ -521,6 +634,11 @@ func (o *OIDCManager) getOrCreateUserFromExternalTokenWithStatus(ctx context.Con
 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, false, fmt.Errorf("external account lookup failed: %w", err)
+	}
+
+	// First use: provision only an identity whose email the issuer confirms.
+	if err := o.requireEmailVerifiedByIssuer(ctx, rawToken, claims); err != nil {
+		return nil, false, err
 	}
 
 	// Create new user
