@@ -300,6 +300,13 @@ func (o *OIDCManager) getOrCreateUser(ctx context.Context, claims *struct {
 		if !user.Active {
 			return nil, fmt.Errorf("account unavailable")
 		}
+		// An account that already belongs to another identity is not handed
+		// over because an email matches: one address can sit under more than
+		// one subject at the same issuer.
+		if tiedToAnotherIdentity(user, issuer, claims.Sub) {
+			LogExternalIdentityRefused(claims.Email, issuer, "account belongs to another identity")
+			return nil, fmt.Errorf("account unavailable")
+		}
 		// User exists from local auth - link to OIDC identity
 		logrus.WithFields(logrus.Fields{
 			"user_id":      user.ID,
