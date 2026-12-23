@@ -343,6 +343,31 @@ func TestLoadRegistry_yantra4dStudioPublicLoginClient(t *testing.T) {
 	}
 }
 
+// yantra4d-admin: the admin panel's own public client. It returns to a path,
+// unlike the Studio, and yantra4d checks the same two callbacks against its
+// deploy.yml.
+func TestLoadRegistry_yantra4dAdminPublicLoginClient(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["yantra4d-admin"]
+	require.True(t, ok, "yantra4d-admin must be in the registry")
+
+	assert.True(t, p.publicLogin(), "the admin is a browser app and holds no secret")
+	assert.Empty(t, p.IntakeTarget)
+	assert.Empty(t, p.SessionIntakeTarget)
+	assert.Empty(t, p.JanuaClient.OrganizationID)
+	assert.Equal(t, "yantra4d-admin", p.JanuaClient.Name)
+	assert.Equal(t, "yantra4d-api", p.JanuaClient.Audience)
+	assert.Equal(t, []string{
+		"https://admin.yantra4d.com/auth/callback",
+		"http://localhost:5174/auth/callback",
+	}, p.JanuaClient.RedirectURIs)
+	assert.ElementsMatch(t, []string{"authorization_code", "refresh_token"}, p.JanuaClient.GrantTypes)
+	assert.ElementsMatch(t, []string{"openid", "profile", "email"}, p.JanuaClient.AllowedScopes)
+	assert.NotEqual(t, reg.Platforms["yantra4d-studio"].JanuaClient.ClientID, p.JanuaClient.ClientID,
+		"the admin must not share the Studio's client")
+}
+
 func TestLoadRegistry_creatorCensusWebLoginClient(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -1146,7 +1171,7 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 			machines++
 		}
 	}
-	require.Equal(t, 29, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal, Nuit One and Kalya.
+	require.Equal(t, 30, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal, Nuit One, Kalya and the Yantra4D admin panel.
 	require.Equal(t, 50, machines) // Includes the ops agents' Kalya premises reader (internal-devops RFC 0105). Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2), Nauta's converge-dash estate census reader (RFC 0094 P4) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)

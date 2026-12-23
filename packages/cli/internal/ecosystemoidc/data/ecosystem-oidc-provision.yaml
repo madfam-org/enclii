@@ -716,6 +716,39 @@ platforms:
         - refresh_token
 
   # ---------------------------------------------------------------------------
+  # yantra4d-admin — the Yantra4D admin panel at admin.yantra4d.com. A PUBLIC
+  # login client like yantra4d-studio above: the same browser flow
+  # (authorization_code + PKCE), the same API audience, no secret and so no
+  # intake_target. The consumer declares it in janua.admin-client.yaml, which
+  # its deploy.yml reads at build time. Declared 2026-12-23, after the id the
+  # admin shipped with turned out to be unknown to Janua.
+  #
+  # The callback carries a path, unlike the Studio's: the admin handles the
+  # return on /auth/callback. Exact, byte for byte.
+  #
+  # NOT PROVISIONED YET, so no client_id. After the first run pin the id it
+  # returns here and in the consumer's manifest.
+  # ---------------------------------------------------------------------------
+  yantra4d-admin:
+    janua_client:
+      name: yantra4d-admin
+      client_key: yantra4d-api  # pragma: allowlist secret
+      audience: yantra4d-api
+      description: Yantra4D admin panel (admin.yantra4d.com) — public PKCE login client, no secret
+      is_confidential: false
+      website_url: https://admin.yantra4d.com
+      redirect_uris:
+        - https://admin.yantra4d.com/auth/callback
+        - http://localhost:5174/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+      grant_types:
+        - authorization_code
+        - refresh_token
+
+  # ---------------------------------------------------------------------------
   # Kalya's hosted operator sign-in uses authorization code + S256 PKCE. It
   # has no secret and validates the same audience its management API expects.
   # APP_ORIGIN selects the apex in production. Keep the exact callbacks from
