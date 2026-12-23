@@ -725,15 +725,15 @@ platforms:
   #
   # The callback carries a path, unlike the Studio's: the admin handles the
   # return on /auth/callback. Exact, byte for byte.
-  #
-  # NOT PROVISIONED YET, so no client_id. After the first run pin the id it
-  # returns here and in the consumer's manifest.
   # ---------------------------------------------------------------------------
   yantra4d-admin:
     janua_client:
       name: yantra4d-admin
       client_key: yantra4d-api  # pragma: allowlist secret
       audience: yantra4d-api
+      # Pinned 2026-12-23 from the first provision run; the same id is in the
+      # consumer's janua.admin-client.yaml.
+      client_id: jnc_bVjnilgc_sVtIeDD3ZV7QFVqhemMdgQp
       description: Yantra4D admin panel (admin.yantra4d.com) — public PKCE login client, no secret
       is_confidential: false
       website_url: https://admin.yantra4d.com

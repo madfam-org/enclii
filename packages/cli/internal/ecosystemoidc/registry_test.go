@@ -364,8 +364,8 @@ func TestLoadRegistry_yantra4dAdminPublicLoginClient(t *testing.T) {
 	}, p.JanuaClient.RedirectURIs)
 	assert.ElementsMatch(t, []string{"authorization_code", "refresh_token"}, p.JanuaClient.GrantTypes)
 	assert.ElementsMatch(t, []string{"openid", "profile", "email"}, p.JanuaClient.AllowedScopes)
-	assert.NotEqual(t, reg.Platforms["yantra4d-studio"].JanuaClient.ClientID, p.JanuaClient.ClientID,
-		"the admin must not share the Studio's client")
+	assert.Equal(t, "jnc_bVjnilgc_sVtIeDD3ZV7QFVqhemMdgQp", p.JanuaClient.ClientID,
+		"the admin client must stay pinned so a re-run reconciles instead of duplicating")
 }
 
 func TestLoadRegistry_creatorCensusWebLoginClient(t *testing.T) {
