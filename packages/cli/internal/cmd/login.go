@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -434,6 +436,14 @@ func exchangeCodeForTokens(issuer, code, redirectURI, codeVerifier, clientID str
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if reason := config.ProviderReason(raw, code, codeVerifier); reason != "" {
+			return nil, errors.New(reason)
+		}
+		return nil, fmt.Errorf("the identity provider answered HTTP %d", resp.StatusCode)
+	}
 
 	var tokens TokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&tokens); err != nil {
