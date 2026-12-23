@@ -2210,6 +2210,9 @@ jobs:
           # pin_mode: pull-request, pin on a branch. Never claim a deploy here.
           if [ "$PIN_RESULT" = "success" ] && [ "$pins" -gt 0 ] && [ "$PIN_STATE" = "proposed" ]; then
             stale="The live host keeps serving the PREVIOUS build until the digest pin is merged."
+            # The runner decodes %25, %0A and %0D in a message, which cut this
+            # link off at its first line break. Escape the percent signs.
+            PR_URL="${PR_URL//%/%25}"
             if [ "$PR_STATE" = "opened" ]; then
               echo "::warning title=Not deployed yet - merge the digest pin::${stale} Pull request: ${PR_URL}"
               exit 0
