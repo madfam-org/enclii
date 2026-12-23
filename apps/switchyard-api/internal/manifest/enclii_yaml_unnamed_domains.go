@@ -12,8 +12,9 @@ import (
 // reads `name:`, a Project document reads `host:` under spec.services[]. An
 // item written with any other key (`domain:` is the usual one) decoded to a
 // domain with an empty name and no error. Everything downstream then treated
-// "" as a hostname: the status page derived a row with no name and the URL
-// `https://`, and onboarding reported a failure that named nothing.
+// "" as a hostname: the status config gained a row with no name and the URL
+// `https://`, which the page drops, and onboarding reported a failure that
+// named nothing.
 //
 // The parser sets such an item aside here, so Spec.Domains only ever holds
 // hostnames, and callers report it with Problem.
