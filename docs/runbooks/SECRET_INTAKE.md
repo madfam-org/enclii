@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-20
+**Last Updated:** 2026-12-23
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -115,6 +115,7 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `karafiel/nauta-panal-client` | `secret/karafiel` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`enclii secrets provision oidc --platform karafiel-nauta-panal`; see [Panal enrollment data](#panal-enrollment-data)) |
 | `dhanam/nauta-panal-pilot` | `secret/dhanam` | `nauta_payment_alert_pilot`, supplied-only space, organization and recipient binding |
 | `dhanam/nauta-panal-client` | `secret/dhanam` | `nauta_payment_alert_client_id`, `nauta_payment_alert_client_secret`, one Janua pair (`--platform dhanam-nauta-panal`; same section) |
+| `avala/api-runtime` | `secret/avala` | `redis_url` ([shared Redis URL](#shared-redis-url-submitted-by-a-script-2026-12-23)) |
 | `avala/nauta-panal-pilot` | `secret/avala` | `nauta_panal_pilot`, supplied-only organization, client and recipient binding |
 | `avala/nauta-panal-client` | `secret/avala` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`--platform avala-nauta-panal`; same section) |
 | `phynd-crm/lead-intake` | `secret/phynd-crm` | `lead_intake_secret` (shared group `phynd-crm/lead-intake-hmac`: one generated value for the four rows; see [phynd-crm lead-intake key](#phynd-crm-lead-intake-key-2026-11-15)) |
@@ -840,6 +841,31 @@ enclii secrets intake submit voxa/api-runtime --reason "voxa co-editing redis (o
 enclii secrets intake submit voxa-staging/api-runtime --reason "voxa staging co-editing redis (own DB index)"
 enclii secrets intake status int_<id>
 ```
+
+### Shared Redis URL, submitted by a script (2026-12-23)
+
+`scripts/submit-shared-redis-url.sh` files `redis_url` for any
+`<app>/api-runtime` target (`avala`, `voxa`, `voxa-staging`, `zavlo`). It
+composes the URL on the cluster host and pipes it into
+`enclii secrets intake submit --stdin`: nobody types, sees or pastes it.
+
+```bash
+scripts/submit-shared-redis-url.sh avala/api-runtime --check   # read-only: which database number it would take
+scripts/submit-shared-redis-url.sh avala/api-runtime           # submits it
+```
+
+- An app that already has a database number keeps it, so the same command
+  refreshes the URL after the password changes. A new app takes the highest free
+  number, 15 down to 1. A number counts as used when Redis holds keys in it or
+  when a Secret in the cluster names it.
+- It stops before submitting when Enclii does not know the target, Redis does not
+  accept the password, or no number is free.
+- It signs in with the `admin` CLI profile (`ENCLII_PROFILE` changes it).
+
+Avala, in order: this target is deployed (switchyard-api digest bump), the script
+runs, and only then the avala repo's `avala-api-runtime` ExternalSecret merges.
+Before that merge, intake reports `external_secret_refreshed: false`, which is
+expected.
 
 ### Cotiza web NextAuth secret (2026-10-11)
 
