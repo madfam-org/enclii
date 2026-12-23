@@ -708,6 +708,23 @@ under cloudflared's NetworkPolicy identity, whether the backend answers
 backend; `the canary could not check this route from cloudflared's side` is the
 probe ([its README](../../../infra/cloudflared-probe/README.md#on-demand-checks)).
 
+**When a hostname is left without a record.** An apply reads the registry
+back after it runs. A hostname the plan set out to create that still has no
+domain record is listed in `stillMissing`, the status is `partial`, and
+`stillMissingReasons` gives the reason per hostname (for example an environment
+the project does not have, or a registry read that failed), repeated as a
+warning. Such a hostname has no record for `enclii domains status` to show, so
+the response is where its reason is. A declaration the plan skips (an
+unreadable hostname or `external:` value) is not in `stillMissing`; its reason
+is on its `planned` and `observed` entries, as before. A project with no
+`production` environment yet gets one during the apply; any other environment
+a manifest names has to exist first.
+
+A hostname that has a record but was refused or failed at the edge (the DNS
+record, the custom hostname, or a hostname another project holds) gets a
+warning with the edge step's own message. When the record is this service's,
+`enclii domains status` shows the same message.
+
 `enclii domains reconcile` is an alias for the same operation.
 
 ## `ops junctions rebind`

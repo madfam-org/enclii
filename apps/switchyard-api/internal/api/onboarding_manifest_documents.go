@@ -21,6 +21,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -248,6 +249,13 @@ func manifestServiceNameDocuments(documents []*manifest.EncliiYAML) []*manifest.
 //     records and re-point live domains, so the single-document case is left
 //     exactly as it was.
 //
+// Each hostname's domain record is settled BEFORE this returns, and only the
+// edge (DNS record, tunnel route) is left to the background. The step is ok
+// when every declared hostname has a record; otherwise it fails and names each
+// hostname left out and why. It used to hand the whole job to a goroutine and
+// record ok unconditionally, so an onboarding that registered nothing reported
+// "ok" with every hostname listed as provisioning.
+//
 // Returns the per-hostname result lines the onboarding response reports.
 func (h *Handler) provisionDomainsFromManifest(
 	ctx context.Context,
@@ -270,7 +278,7 @@ func (h *Handler) provisionDomainsFromManifest(
 		return nil
 	}
 
-	svcList, _ := h.repos.Services.ListByProject(project.ID)
+	svcList, listErr := h.repos.Services.ListByProject(project.ID)
 	var captureService *types.Service
 	if len(svcList) > 0 {
 		captureService = svcList[0]
@@ -283,15 +291,102 @@ func (h *Handler) provisionDomainsFromManifest(
 		return nil
 	}
 
-	var domainResults []string
-	if captureService != nil {
-		go h.provisionDomainsFromYAML(context.Background(), captureService, primary)
-		for _, d := range primary.Spec.Domains {
-			domainResults = append(domainResults, d.Name+" (provisioning)")
+	if captureService == nil {
+		cause := "no service is registered for this project"
+		if listErr != nil {
+			cause = fmt.Sprintf("the project's services could not be read (%v)", listErr)
+		}
+		hostnames := manifestDomainBinding{Document: primary}.Hostnames()
+		h.recordStep(ctx, steps, "domain_provisioning", false, fmt.Errorf(
+			"%s, so the %d hostname(s) enclii.yaml declares (%s) have nothing to be bound to and were not provisioned",
+			cause, len(hostnames), strings.Join(hostnames, ", ")))
+		return nil
+	}
+
+	outcomes := h.captureDeclaredDomains(ctx, captureService, primary)
+	domainResults := make([]string, 0, len(outcomes))
+	for _, outcome := range outcomes {
+		domainResults = append(domainResults, onboardingDomainLine(outcome, ""))
+	}
+	h.recordStep(ctx, steps, "domain_provisioning", false, unregisteredDomainsError(outcomes))
+	return domainResults
+}
+
+// captureDeclaredDomains registers a document's hostnames before onboarding
+// answers, then leaves their edge to the background.
+//
+// The registration is database work only, so it fits inside the request. It is
+// detached from the request's cancellation, as the background pass always was:
+// an onboarding whose client stopped waiting still registers what the manifest
+// declares. The background pass is handed only the hostnames that now have a
+// record, so what the response reported as left out is not quietly retried
+// behind it.
+func (h *Handler) captureDeclaredDomains(
+	ctx context.Context,
+	service *types.Service,
+	document *manifest.EncliiYAML,
+) []declaredDomainOutcome {
+	outcomes := h.registerDeclaredDomains(context.WithoutCancel(ctx), service, document)
+	if registered := manifestWithRegisteredDomains(document, outcomes); registered != nil {
+		go h.provisionDomainsFromYAML(context.Background(), service, registered)
+	}
+	return outcomes
+}
+
+// manifestWithRegisteredDomains returns a copy of the manifest keeping only
+// the declarations a registration pass left with a record, or nil when there
+// are none. A copy, not a mutation: the caller's manifest is still in use.
+//
+// outcomes are positional: registerDeclaredDomains returns one per declaration,
+// in the manifest's order. Matching by position rather than by hostname keeps
+// a declaration that was left out from riding along with another declaration
+// of the same hostname that was registered.
+func manifestWithRegisteredDomains(config *manifest.EncliiYAML, outcomes []declaredDomainOutcome) *manifest.EncliiYAML {
+	if config == nil {
+		return nil
+	}
+
+	narrowed := *config
+	narrowed.Spec.Domains = nil
+	for i, domain := range config.Spec.Domains {
+		if i < len(outcomes) && outcomes[i].Registered {
+			narrowed.Spec.Domains = append(narrowed.Spec.Domains, domain)
 		}
 	}
-	h.recordStep(ctx, steps, "domain_provisioning", false, nil)
-	return domainResults
+	if len(narrowed.Spec.Domains) == 0 {
+		return nil
+	}
+	return &narrowed
+}
+
+// onboardingDomainLine renders one hostname's outcome as the line the
+// onboarding response lists. serviceName is set on the multi-document path,
+// where the line also says which service the hostname is bound to.
+func onboardingDomainLine(outcome declaredDomainOutcome, serviceName string) string {
+	label := outcome.Domain
+	if serviceName != "" {
+		label = fmt.Sprintf("%s → %s", outcome.Domain, serviceName)
+	}
+	if outcome.Registered {
+		return label + " (provisioning)"
+	}
+	return fmt.Sprintf("%s (not provisioned: %s)", label, outcome.Reason)
+}
+
+// unregisteredDomainsError is the step failure for the hostnames a
+// registration pass left without a record; nil when every one has a record.
+func unregisteredDomainsError(outcomes []declaredDomainOutcome) error {
+	var missing []string
+	for _, outcome := range outcomes {
+		if !outcome.Registered {
+			missing = append(missing, fmt.Sprintf("%s (%s)", outcome.Domain, outcome.Reason))
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d of %d declared hostname(s) were not provisioned: %s",
+		len(missing), len(outcomes), strings.Join(missing, "; "))
 }
 
 // provisionDomainsPerManifestDocument provisions each Service document's
@@ -324,15 +419,17 @@ func (h *Handler) provisionDomainsPerManifestDocument(
 	bindings, skipped := bindManifestDomainDocuments(ctx, documents, allow, resolve)
 
 	var domainResults []string
+	var outcomes []declaredDomainOutcome
 	for _, binding := range bindings {
 		h.logger.Info(ctx, "Provisioning domains declared by an enclii.yaml Service document",
 			logging.String("service", binding.Service.Name),
 			logging.String("namespace", namespace),
 			logging.Int("domain_count", len(binding.Document.Spec.Domains)))
 
-		go h.provisionDomainsFromYAML(context.Background(), binding.Service, binding.Document)
-		for _, host := range binding.Hostnames() {
-			domainResults = append(domainResults, fmt.Sprintf("%s → %s (provisioning)", host, binding.Service.Name))
+		bound := h.captureDeclaredDomains(ctx, binding.Service, binding.Document)
+		outcomes = append(outcomes, bound...)
+		for _, outcome := range bound {
+			domainResults = append(domainResults, onboardingDomainLine(outcome, binding.Service.Name))
 		}
 	}
 
@@ -342,10 +439,17 @@ func (h *Handler) provisionDomainsPerManifestDocument(
 			logging.String("namespace", namespace))
 	}
 
+	var problems []string
 	if len(skipped) > 0 {
-		h.recordStep(ctx, steps, "domain_provisioning", false, fmt.Errorf(
+		problems = append(problems, fmt.Sprintf(
 			"some declared hostnames were not provisioned because the service that declares them could not be registered: %s",
 			strings.Join(skipped, "; ")))
+	}
+	if err := unregisteredDomainsError(outcomes); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if len(problems) > 0 {
+		h.recordStep(ctx, steps, "domain_provisioning", false, errors.New(strings.Join(problems, "; ")))
 	} else if len(bindings) > 0 {
 		h.recordStep(ctx, steps, "domain_provisioning", false, nil)
 	}
