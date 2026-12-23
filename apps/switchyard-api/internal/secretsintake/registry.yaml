@@ -100,6 +100,22 @@ targets:
       - STRIPE_SECRET_KEY
       - STRIPE_WEBHOOK_SECRET
 
+  # avala/api-runtime (2026-12-23): the shared platform Redis for avala-api,
+  # with Avala's own database number. No ExternalSecret writes avala-secrets, so
+  # intake cannot reach it: the value has a dedicated one (avala repo,
+  # infra/enclii/api-runtime-external-secret.yaml). Submitted by
+  # scripts/submit-shared-redis-url.sh, which composes the URL on the host.
+  avala/api-runtime:
+    label: Avala API runtime Redis URL
+    description: REDIS_URL for avala-api's cache and rate-limit counters, on the shared platform Redis with its password and Avala's own database number. Composed on the host and piped in by scripts/submit-shared-redis-url.sh; never generated.
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-api-runtime # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - redis_url
+    generate:
+      disabled: true
+
   # Avala and Dhanam Panal enrollment is split like Karafiel's: the pilot
   # binding (owner-attested recipients, never in this public repo) and the Janua
   # client pair are separate writes, so `enclii secrets provision oidc` can file
