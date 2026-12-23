@@ -126,7 +126,13 @@ COPY packages/otel-go/ ./packages/otel-go/
 
 # Build the application
 WORKDIR /app/apps/switchyard-api
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/switchyard-api ./cmd/api
+# The commit this image is built from, reported by /health/public. CI passes it to
+# every image build under this name (ci.yml, "Prepare build args"); empty in a
+# local build, where the field is left out.
+ARG NEXT_PUBLIC_COMMIT_SHA=""
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags "-X github.com/madfam-org/enclii/apps/switchyard-api/internal/buildinfo.Commit=${NEXT_PUBLIC_COMMIT_SHA}" \
+    -o /app/switchyard-api ./cmd/api
 
 # Runtime base — everything the API needs in production. Production build
 # execution is delegated to Roundhouse (ENCLII_BUILD_MODE=roundhouse in
