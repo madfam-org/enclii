@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 187)
+	assert.Len(t, reg, 188)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 187)
+	require.Len(t, list, 188)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -52,6 +52,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"angelia/courier-database-url",
 		"angelia/courier-producer-keys",
 		"angelia/courier-webhook-signing-keys",
+		"avala/api-runtime",
 		"avala/nauta-panal-client",
 		"avala/nauta-panal-pilot",
 		"avala/oidc-janua",
@@ -707,6 +708,24 @@ func TestSelvaYantra4dClientTarget(t *testing.T) {
 	assert.NotEmpty(t, tgt.Label)
 	assert.NotEmpty(t, tgt.Description)
 	assert.Nil(t, tgt.Generate, "the provisioner writes Janua's pair; nothing is generated here")
+}
+
+// avala-api's Redis URL (2026-12-23). Pinned end to end because each link fails
+// silently: a wrong Vault path is a write nothing reads, and a wrong
+// ExternalSecret name means intake never force-syncs the Secret the pod reads.
+// It never routes to avala-secrets, which no ExternalSecret writes.
+// Generation stays off: a random value is not a Redis URL.
+func TestAvalaAPIRuntimeTarget(t *testing.T) {
+	tgt, err := GetTarget("avala/api-runtime")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/avala", tgt.VaultPath)
+	assert.Equal(t, "avala", tgt.Namespace)
+	assert.Equal(t, "avala-api-runtime", tgt.ExternalSecret)
+	assert.Equal(t, []string{"redis_url"}, tgt.Keys)
+	require.NotNil(t, tgt.Generate)
+	assert.True(t, tgt.Generate.Disabled)
+	assert.NotEmpty(t, tgt.Label)
+	assert.NotEmpty(t, tgt.Description)
 }
 
 // Voxa web session and API runtime (2026-10-04), production and staging.
