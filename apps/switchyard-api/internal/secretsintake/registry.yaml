@@ -1685,6 +1685,27 @@ targets:
     generate:
       disabled: true
 
+  # Fortuna's GitHub App (2026-12-23, internal-devops Fortuna ruling 1 of
+  # 2026-12-17): the App whose installation token Fortuna's jobs service uses to
+  # read public issues and discussions. GitHub issues the values, so generation
+  # is disabled. The private key is the PEM base64-encoded on one line, because
+  # intake values are single trimmed strings (as converge-dash/github-app).
+  # Its own Vault path, not secret/fortuna: the intake write is a
+  # read-merge-write, so sharing that path would let the writer read every other
+  # Fortuna secret. Its own ExternalSecret for the reason given above.
+  fortuna/github-app:
+    label: Fortuna GitHub App (public issues, read-only)
+    description: Id, installation id and private key (PEM, base64 on one line) of the GitHub App Fortuna's jobs service reads public GitHub issues and discussions with. The App holds only the read-only metadata permission every App has. Submit with --stdin or --value-file, because the masked prompt truncates long values on macOS. Read only by fortuna-jobs, through the ExternalSecret fortuna-github-app.
+    vault_path: secret/fortuna-github-app
+    namespace: fortuna
+    external_secret: fortuna-github-app  # pragma: allowlist secret
+    keys:
+      - github_app_id
+      - github_app_installation_id
+      - github_app_private_key_b64
+    generate:
+      disabled: true
+
   # phynd-crm convergence read API bearer (2026-11-04, phynd-crm#123): the one
   # value that converge-dash (dash.madfam.io) presents to phynd-crm's
   # GET /api/v1/convergence/* routes. phynd-crm verifies it, so its canonical

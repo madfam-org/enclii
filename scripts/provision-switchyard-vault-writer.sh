@@ -394,6 +394,17 @@ path "secret/data/fabrication-prep" {
 path "secret/data/fabrication-prep/*" {
   capabilities = ["create", "update", "patch", "read"]
 }
+# fortuna-github-app — added 2026-12-23 with the fortuna/github-app intake
+# target (the GitHub App Fortuna reads public issues with). One exact path of
+# its own: secret/fortuna stays outside this policy, because the intake write is
+# a read-merge-write and READ there would expose every other Fortuna secret.
+# Merged in git is not applied in Vault: re-apply this policy
+# (ASSERT_PATH=fortuna-github-app
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first submit, or
+# it 403s.
+path "secret/data/fortuna-github-app" {
+  capabilities = ["create", "update", "patch", "read"]
+}
 path "secret/metadata/ceq" {
   capabilities = ["read", "list"]
 }
