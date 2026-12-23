@@ -213,3 +213,88 @@ func TestProvisionDomainsFromManifestSaysWhenTheServicesCouldNotBeRead(t *testin
 		t.Fatalf("unmet sql expectations: %v", err)
 	}
 }
+
+// A record existing for a declared hostname does not make it this project's.
+// When the record is another project's the edge step refuses the hostname, and
+// that step runs after onboarding has answered: the response must say so
+// itself, not list the hostname as provisioning under a step recorded ok.
+func TestProvisionDomainsFromManifestFailsTheStepForAHostAnotherProjectHolds(t *testing.T) {
+	h, mock, cleanup := newSQLMockHandler(t)
+	defer cleanup()
+
+	project := &types.Project{ID: uuid.New(), Name: "fixture-app", Slug: "fixture-app"}
+	holderProject, holderService := uuid.New(), uuid.New()
+	const host = "app.example.com"
+
+	expectProjectServices(mock, project.ID, map[uuid.UUID]string{uuid.New(): "web"})
+	expectDomainRecordExists(mock, host, true)
+	expectHostnameOwnedBy(mock, host, holderService, holderProject, "")
+
+	var steps []stepResult
+	lines := h.provisionDomainsFromManifest(context.Background(), &steps, project, "fixture-app",
+		"example/fixture-app",
+		[]*manifest.EncliiYAML{
+			serviceManifest("web", manifest.EncliiYAMLDomain{Name: host, Environment: "production"}),
+		})
+
+	refusal := "refusing to route " + host + " to project " + project.ID.String() +
+		": it is already registered to project " + holderProject.String()
+	step := onlyStep(t, steps, "domain_provisioning")
+	if step.Status != "failed" || step.Critical {
+		t.Fatalf("step = %+v, want a failed, non-critical step", step)
+	}
+	if !strings.Contains(step.Detail, refusal) {
+		t.Errorf("step detail = %q, want %q", step.Detail, refusal)
+	}
+	if want := host + " (not provisioned: " + refusal + ")"; len(lines) != 1 || lines[0] != want {
+		t.Errorf("lines = %q, want [%q]", lines, want)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sql expectations: %v", err)
+	}
+}
+
+// The hostnames that do have a record are handed to the edge pass, which runs
+// after onboarding has answered. This follows that pass to its end: it starts,
+// it is given the registered hostname, and it reaches the edge step.
+func TestProvisionDomainsFromManifestRunsTheEdgePassForARegisteredHost(t *testing.T) {
+	h, mock, cleanup := newSQLMockHandler(t)
+	defer cleanup()
+
+	project := &types.Project{ID: uuid.New(), Name: "fixture-app", Slug: "fixture-app"}
+	serviceID := uuid.New()
+	const host = "app.example.com"
+
+	expectProjectServices(mock, project.ID, map[uuid.UUID]string{serviceID: "web"})
+	expectDomainRecordExists(mock, host, true)
+	expectHostnameOwnedBy(mock, host, serviceID, project.ID, "")
+	// The edge pass, in the background.
+	expectDomainRecordExists(mock, host, true)
+	expectEdgeStepWithoutAnEdge(mock, host, serviceID, project.ID)
+
+	var steps []stepResult
+	lines := h.provisionDomainsFromManifest(context.Background(), &steps, project, "fixture-app",
+		"example/fixture-app",
+		[]*manifest.EncliiYAML{
+			serviceManifest("web", manifest.EncliiYAMLDomain{Name: host, Environment: "production"}),
+		})
+
+	if step := onlyStep(t, steps, "domain_provisioning"); step.Status != "ok" {
+		t.Fatalf("step = %+v, want ok: the hostname has a record of this project's", step)
+	}
+	if want := host + " (provisioning)"; len(lines) != 1 || lines[0] != want {
+		t.Errorf("lines = %q, want [%q]", lines, want)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := mock.ExpectationsWereMet()
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the edge pass did not reach the edge step for the registered hostname: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

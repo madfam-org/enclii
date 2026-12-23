@@ -326,9 +326,41 @@ func (h *Handler) captureDeclaredDomains(
 	service *types.Service,
 	document *manifest.EncliiYAML,
 ) []declaredDomainOutcome {
-	outcomes := h.registerDeclaredDomains(context.WithoutCancel(ctx), service, document)
+	detached := context.WithoutCancel(ctx)
+	outcomes := h.withholdDomainsHeldElsewhere(detached, service,
+		h.registerDeclaredDomains(detached, service, document))
 	if registered := manifestWithRegisteredDomains(document, outcomes); registered != nil {
 		go h.provisionDomainsFromYAML(context.Background(), service, registered)
+	}
+	return outcomes
+}
+
+// withholdDomainsHeldElsewhere reports a hostname whose record is another
+// project's as left out, with the refusal the edge step gives for it.
+//
+// A registration pass counts a hostname as registered when a record for it
+// exists, and the check is by hostname alone: the record may be one another
+// project made. The edge step refuses to route such a hostname, but it runs
+// after onboarding has answered, so without this the response listed the
+// hostname as provisioning and recorded the step ok for a hostname this
+// project was never going to serve. The question asked is the edge step's own
+// (zonePathHostnameConflict), so the answer and its words are the same ones
+// the background pass would have logged; a lookup that cannot be resolved is
+// let through, as it is there.
+func (h *Handler) withholdDomainsHeldElsewhere(
+	ctx context.Context,
+	service *types.Service,
+	outcomes []declaredDomainOutcome,
+) []declaredDomainOutcome {
+	owner := ownerFromService(service)
+	for i := range outcomes {
+		if !outcomes[i].Registered {
+			continue
+		}
+		if err := h.zonePathHostnameConflict(ctx, outcomes[i].Domain, owner); err != nil {
+			outcomes[i].Registered = false
+			outcomes[i].Reason = err.Error()
+		}
 	}
 	return outcomes
 }
