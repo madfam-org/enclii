@@ -279,11 +279,12 @@ def test_no_branch_when_main_already_carries_the_digests(world):
 
 
 def test_a_rerun_keeps_the_commit_whose_checks_already_ran(world):
-    first = world.pin(PIN_MODE="pull-request").outputs
+    # A minute apart, or a second push would recreate the very same commit.
+    first = world.pin(PIN_MODE="pull-request", GIT_COMMITTER_DATE="2026-01-01T00:00:00Z").outputs
     commit = git(world.bare, "rev-parse", first["pin_branch"])
     git(world.runner, "reset", "-q", "--hard", world.sha)
 
-    second = world.pin(PIN_MODE="pull-request")
+    second = world.pin(PIN_MODE="pull-request", GIT_COMMITTER_DATE="2026-01-01T00:01:00Z")
 
     assert second.returncode == 0, second.said
     assert second.outputs == first
