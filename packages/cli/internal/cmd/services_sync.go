@@ -339,7 +339,7 @@ func runServicesSync(cfg *config.Config, dir, projectSlug string, dryRun, ignore
 		return fmt.Errorf("%d services failed to create", failCount)
 	}
 
-	fmt.Println("\nSync complete! Services are now registered and ready for GitHub webhooks.")
+	fmt.Println("\nSync complete! Services are now registered. Pushes reach Enclii only through a GitHub webhook; see docs/guides/WEBHOOK_SETUP_GUIDE.md.")
 	return nil
 }
 

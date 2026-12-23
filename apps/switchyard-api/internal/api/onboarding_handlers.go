@@ -24,7 +24,7 @@ type stepResult struct {
 	Name     string `json:"name"`
 	Critical bool   `json:"-"`
 	Err      error  `json:"-"`
-	Status   string `json:"status"` // "ok", "failed", "skipped"
+	Status   string `json:"status"` // "ok", "failed", "skipped", "warning"
 	Detail   string `json:"detail,omitempty"`
 }
 
@@ -311,6 +311,9 @@ func (h *Handler) OnboardRepo(c *gin.Context) {
 		h.recordStep(ctx, &steps, "r2", false, r2Err)
 	}
 
+	// Step: does GitHub deliver this repository's pushes here? (warning only)
+	pushDeliveryNextStep := h.checkGitHubPushDelivery(ctx, &steps, req.RepoFullName)
+
 	// Compute overall status
 	onboardStatus := computeOnboardStatus(steps)
 
@@ -364,7 +367,7 @@ func (h *Handler) OnboardRepo(c *gin.Context) {
 		nextSteps = append(nextSteps, fmt.Sprintf("1. ArgoCD registration requires remediation for %s", req.ProjectName))
 	}
 	nextSteps = append(nextSteps,
-		"2. Ensure GitHub webhook is configured to POST to https://api.enclii.dev/v1/webhooks/github",
+		"2. "+pushDeliveryNextStep,
 		"3. Push to main branch to trigger first auto-deploy",
 		"4. Check lifecycle events: GET /v1/lifecycle/timeline/"+req.RepoFullName,
 	)

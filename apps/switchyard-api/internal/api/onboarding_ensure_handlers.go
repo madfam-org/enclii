@@ -255,6 +255,9 @@ func (h *Handler) EnsureOnboarding(c *gin.Context) {
 		h.recordStep(ctx, &steps, "r2", false, r2Err)
 	}
 
+	// Does GitHub deliver this repository's pushes here? (warning only)
+	h.checkGitHubPushDelivery(ctx, &steps, req.RepoFullName)
+
 	ensureStatus := computeOnboardStatus(steps)
 	var statusErrMsg *string
 	if ensureStatus == "failed" {

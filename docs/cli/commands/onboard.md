@@ -81,6 +81,13 @@ Authentication provisioning is intentionally not hardcoded in Enclii. The produc
 - `partial` — non-critical steps failed (e.g., domain provisioning, R2)
 - `failed` — a critical step failed (namespace creation or legacy ArgoCD registration)
 
+**Pushes that never arrive.** Enclii learns about a push from a GitHub webhook it
+does not create. The `github_push_delivery` step is `ok` with the time of the
+last push received, or a `warning` when none has arrived, which leaves the
+overall status alone. While it is a warning, hostnames added to `enclii.yaml`
+are not recorded on push. See the
+[webhook guide](../../guides/WEBHOOK_SETUP_GUIDE.md).
+
 **Declared hostnames.** Hostnames are registered only once a workload serves
 the name the manifest declares. On a first `enclii onboard` nothing is live
 yet, so the step refuses them and the result is `partial`; `enclii onboard
