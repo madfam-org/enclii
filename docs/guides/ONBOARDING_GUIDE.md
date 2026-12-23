@@ -14,7 +14,7 @@ How to add a new repository to the Enclii platform for auto-deploy, deployment t
 
 ## Prerequisites
 
-- GitHub repository under `madfam-org` (or with webhook access)
+- GitHub repository whose pushes reach Enclii through a [GitHub webhook](./WEBHOOK_SETUP_GUIDE.md), on the organisation or on the repository. Onboarding does not create it; the `github_push_delivery` step warns when no push has arrived
 - `ENCLII_CALLBACK_TOKEN` secret configured in the repo's GitHub Actions
 - `MADFAM_BOT_PAT` secret for GHCR image push
 - **Automation team access** — the `automation` team (which includes `madfam-bot`) must have `write` (push) access to the repo for CI digest commits. The org default is `read`, so new repos do NOT inherit write access automatically. Grant it with:
@@ -268,6 +268,8 @@ The onboarding pipeline executes a multi-step provisioning workflow:
 - `completed` — all steps succeeded
 - `partial` — non-critical steps failed (domain items without a hostname, domain provisioning, secrets, R2, postgres)
 - `failed` — a critical step failed (namespace creation or ArgoCD config commit)
+
+A step can also be a `warning`, which leaves the overall status alone. `github_push_delivery` is one when no push from the repository has reached Enclii; see the [webhook guide](./WEBHOOK_SETUP_GUIDE.md#is-a-repository-covered).
 
 ### Preflight Validation
 

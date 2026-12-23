@@ -66,6 +66,10 @@ func (h *Handler) handleGitHubPush(c *gin.Context, ctx context.Context, body []b
 		return
 	}
 
+	// Before every filter below: a push to any branch, of any repository, shows
+	// that GitHub delivers that repository's pushes here.
+	h.recordGitHubPush(ctx, &event)
+
 	// Only trigger builds for pushes to main/master branch
 	branch := extractBranchName(event.Ref)
 	if branch != "main" && branch != "master" {
