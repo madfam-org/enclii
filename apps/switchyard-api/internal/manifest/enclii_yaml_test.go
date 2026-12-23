@@ -368,7 +368,7 @@ spec:
 				if cfg.Spec.Status == nil {
 					t.Fatal("expected Status to be non-nil")
 				}
-				if !cfg.Spec.Status.Enabled {
+				if !cfg.Spec.Status.IsExplicitlyEnabled() {
 					t.Error("expected Status.Enabled to be true")
 				}
 				if len(cfg.Spec.Status.Entries) != 2 {

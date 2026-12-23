@@ -6,7 +6,11 @@
 > `madfam-org/internal-devops`. Policy: `docs/PUBLIC_REPO_BOUNDARY.md` and the
 > canonical repo-boundary contract in `madfam-org/internal-devops`.
 
-_Last updated: 2026-05-18 — onboarding now stores status entries in the DB snapshot; runtime ConfigMap projection is the default zero-touch path._
+> **Boundary checkpoint (2026-12-23, code and docs change, pending maintainer
+> review):** how `status.enabled: false` takes a project off the page. Describes
+> product behaviour only and names no project or host; nothing was withheld.
+
+_Last updated: 2026-12-23 — `status.enabled: false` is honoured, and takes an already published entry off the page. 2026-05-18: onboarding now stores status entries in the DB snapshot; runtime ConfigMap projection is the default zero-touch path._
 
 ## Why this exists
 
@@ -46,12 +50,43 @@ Run regenerate after:
 
 - A new project is onboarded with `status.entries[]` in its `enclii.yaml`.
 - An existing project edits its `status.entries[]` (renames, adds, removes).
+- An existing project sets `status.enabled: false`, or turns it back on.
 - A platform-core entry is added/removed in `coreEncliiServicesForMadfamSite()`.
 - Suspicion that the live configmap drifted from source.
 
 A weekly cron (recommended deferred work, not yet wired) can call this
 endpoint as a self-healing safety net. Until that lands, regenerate is an
 operator action.
+
+## Take a project off the page
+
+`status.enabled: false` in the project's `enclii.yaml` publishes nothing, whether
+or not entries are written out, and none are derived from its domains. In a
+manifest with several documents it applies to the document that carries it; in
+the `kind: Project` document it turns the whole manifest off.
+
+| The manifest says | The page lists |
+|---|---|
+| `enabled: false` | nothing |
+| entries, `enabled` true or left out | those entries |
+| `enabled: true`, no entries | one entry per declared domain |
+| a `status:` block with neither | nothing |
+| no `status:` block | one entry per declared domain |
+
+1. Merge the manifest change.
+2. Run `enclii onboard ensure` for the project. It replaces the entries saved at
+   onboarding, with an empty list when the manifest publishes none.
+3. Run the regenerate. `withdrawn` in the response counts the entries that left.
+
+A regenerate reads the live manifest, so the entry leaves even if step 2 is
+skipped. Step 2 matters for a later one: when a manifest cannot be read (GitHub
+outage, no access, a parse error) regenerate uses the saved entries, and entries
+that were never cleared would come back.
+
+An existing row is withdrawn when it has the name and group, or the URL, of an
+entry the project wrote or saved, or when it is on a domain the turned-off
+document declares. Deleting an entry without `enabled: false` stops regenerate
+from adding it, but a row already on the page is kept as legacy.
 
 ## Retire the two legacy Voxa staging checks
 
@@ -162,7 +197,9 @@ configmap. Current floors:
 - `status.madfam.io`: at least 60 services.
 
 The API also refuses to project if the generated service count is lower than
-the existing configmap count. If a genuine catalog reduction is needed, land an
+the existing configmap count. Entries withdrawn by `status.enabled: false` do not
+count against it, because the project that owns them said so; the floors above
+still apply to what is left. For any other genuine catalog reduction, land an
 explicit source-of-truth migration first and document why the public inventory
 is being reduced.
 

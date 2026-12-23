@@ -112,6 +112,11 @@ spec:
         group: My Project
 ```
 
+To keep a project off the public status page, write `status: {enabled: false}`.
+Leaving the `status` block out does not do that: without it, every declared
+domain gets an entry. See
+[Take a project off the page](../runbooks/STATUS_REGENERATE.md#take-a-project-off-the-page).
+
 ### Network Section Reference
 
 The `network.services` section auto-generates Kubernetes NetworkPolicies during onboarding:

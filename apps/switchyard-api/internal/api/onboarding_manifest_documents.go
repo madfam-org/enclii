@@ -494,7 +494,8 @@ func (h *Handler) provisionDomainsPerManifestDocument(
 //
 // Telesia merged all three of its status entries into one document because only
 // the first was read. Entries are de-duplicated on name+url so a hostname
-// declared by two documents during a migration registers once.
+// declared by two documents during a migration registers once. A document that
+// says `enabled: false` registers nothing (manifest.SplitStatusDocuments).
 func (h *Handler) registerStatusEntriesForDocuments(
 	ctx context.Context,
 	projectName string,
@@ -504,7 +505,8 @@ func (h *Handler) registerStatusEntriesForDocuments(
 	var firstErr error
 	seen := make(map[string]bool)
 
-	for _, doc := range documents {
+	publishing, _ := manifest.SplitStatusDocuments(documents)
+	for _, doc := range publishing {
 		docEntries, err := h.registerStatusEntries(ctx, projectName, doc)
 		if err != nil && firstErr == nil {
 			firstErr = err
@@ -520,6 +522,24 @@ func (h *Handler) registerStatusEntriesForDocuments(
 	}
 
 	return entries, firstErr
+}
+
+// recordStatusEntriesInSnapshot writes what a manifest that was READ declares
+// for the status page, an empty list included.
+//
+// The snapshot is merged over the saved one key by key, so leaving the key out
+// keeps whatever an earlier onboarding saved. That is right when the manifest
+// could not be read and wrong when it was read and declares nothing: a project
+// that turned its status off kept its old entries in the snapshot for good.
+func recordStatusEntriesInSnapshot(snapshot, desiredState map[string]interface{}, documents []*manifest.EncliiYAML, entries []statusServiceEntry) {
+	if len(documents) == 0 {
+		return
+	}
+	if entries == nil {
+		entries = []statusServiceEntry{}
+	}
+	snapshot["status_entries"] = entries
+	desiredState["status_entries_count"] = len(entries)
 }
 
 // serviceForManifestName resolves a manifest document's service name inside
