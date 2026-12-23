@@ -299,27 +299,52 @@ func loginCommand(profile string) string {
 const maxRefreshReason = 200
 
 // refreshRefusal describes a non-2xx answer from the token endpoint: the
-// status and, when the body carries one, the provider's stated reason
-// (FastAPI `detail`, or OAuth `error` / `error_description`, RFC 6749 §5.2).
+// status and, when the body carries one, the provider's stated reason.
 func refreshRefusal(status int, body []byte, redact ...string) error {
+	reason := ProviderReason(body, redact...)
+	if reason == "" {
+		return fmt.Errorf("the identity provider answered HTTP %d", status)
+	}
+	return fmt.Errorf("the identity provider answered HTTP %d (%s)", status, reason)
+}
+
+// ProviderReason is the reason an identity provider's error body states, on
+// one line and bounded, or "" when it states none in words. It reads the three
+// shapes in use:
+//
+//   - {"error": {"message": "…"}}, which is how Janua answers;
+//   - {"error": "…", "error_description": "…"}, RFC 6749 §5.2;
+//   - {"detail": "…"}, FastAPI's own.
+//
+// A value that is not text is never echoed. redact lists what the caller sent,
+// so a provider that repeats it cannot put a credential on the terminal.
+func ProviderReason(body []byte, redact ...string) string {
 	var parsed struct {
 		Detail           json.RawMessage `json:"detail"`
-		Error            string          `json:"error"`
-		ErrorDescription string          `json:"error_description"`
+		Error            json.RawMessage `json:"error"`
+		ErrorDescription json.RawMessage `json:"error_description"`
 	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return ""
+	}
+	var wrapped struct {
+		Message json.RawMessage `json:"message"`
+	}
+	_ = json.Unmarshal(parsed.Error, &wrapped)
+
+	code, description := jsonText(parsed.Error), jsonText(parsed.ErrorDescription)
 	reason := ""
-	if json.Unmarshal(body, &parsed) == nil {
-		var detail string
-		_ = json.Unmarshal(parsed.Detail, &detail)
-		switch {
-		case detail != "":
-			reason = detail
-		case parsed.Error != "" && parsed.ErrorDescription != "":
-			reason = parsed.Error + ": " + parsed.ErrorDescription
-		default:
-			reason = parsed.Error + parsed.ErrorDescription
-		}
+	switch {
+	case jsonText(parsed.Detail) != "":
+		reason = jsonText(parsed.Detail)
+	case code != "" && description != "":
+		reason = code + ": " + description
+	case code+description != "":
+		reason = code + description
+	default:
+		reason = jsonText(wrapped.Message)
 	}
+
 	reason = strings.Join(strings.Fields(reason), " ")
 	for _, value := range redact {
 		if value != "" {
@@ -329,10 +354,16 @@ func refreshRefusal(status int, body []byte, redact ...string) error {
 	if runes := []rune(reason); len(runes) > maxRefreshReason {
 		reason = string(runes[:maxRefreshReason]) + "…"
 	}
-	if reason == "" {
-		return fmt.Errorf("the identity provider answered HTTP %d", status)
+	return reason
+}
+
+// jsonText is the value of a JSON string, and "" for anything else.
+func jsonText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return ""
 	}
-	return fmt.Errorf("the identity provider answered HTTP %d (%s)", status, reason)
+	return text
 }
 
 // CLI public OAuth client — must match the one in internal/cmd/login.go.
