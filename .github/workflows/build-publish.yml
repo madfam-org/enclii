@@ -375,7 +375,7 @@ jobs:
               git cat-file -e "${base}^{commit}" 2>/dev/null || base="HEAD~1"
               lines=$(git diff -U0 "$base" HEAD -- "$target" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
               other=$(printf '%s\n' "$lines" | grep -vE '^[+-][[:space:]]*(-[[:space:]]+)?(digest|name|newName|newTag):[[:space:]]' || true)
-              if [ -z "$other" ] && printf '%s\n' "$lines" | grep -qE '^\+.*digest:[[:space:]]*"?sha256:'; then
+              if [ -z "$other" ] && grep -qE '^\+.*digest:[[:space:]]*"?sha256:' <<< "$lines"; then
                 echo "This push only moves image pins in ${target}: the pin landed, nothing to build."
                 {
                   echo "matrix=[]"
@@ -1960,7 +1960,7 @@ jobs:
           done
 
           if [ -n "$url" ]; then
-            state=opened
+            state="opened"
             echo "Pull request open: ${url}"
             if [ "$OPENED_BY" = "commit-token" ]; then
               next="Its checks start on their own. Merge it to deploy."
@@ -1968,7 +1968,7 @@ jobs:
               next="Its checks wait for someone with write access to press **Approve workflows to run**. Then merge it to deploy."
             fi
           else
-            state=link
+            state="link"
             echo "Could not open the pull request with this token (HTTP ${code}): ${reason:-no reason given}"
             enc() { jq -rn --arg v "$1" '$v | @uri'; }
             url="${repo_url}/compare/${GITHUB_REF_NAME}...${PIN_BRANCH}?quick_pull=1&title=$(enc "$title")"
@@ -2043,7 +2043,7 @@ jobs:
           count=0
           while IFS= read -r pair; do
             [ -n "$pair" ] || continue
-            if printf '%s\n' "$before" | grep -qxF -- "$pair"; then continue; fi
+            if grep -qxF -- "$pair" <<< "$before"; then continue; fi
             name="${pair%%=*}"
             digest="${pair#*=}"
             svc="${name#"${IMAGE_PREFIX}"/}"

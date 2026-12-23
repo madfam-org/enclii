@@ -466,6 +466,16 @@ def test_only_the_digests_that_moved_are_reported_with_their_source_commit(tmp_p
     assert (world.runner / "digests/api.txt").read_text() == f"api={OURS}\n"
 
 
+def test_a_long_images_list_does_not_make_an_unchanged_digest_look_new(tmp_path):
+    """More than a pipe holds: `… | grep -q` under pipefail would misread it."""
+    padding = {f"n{i:02}{'x' * 4000}": OLD for i in range(40)}
+    world = World(tmp_path, api=OLD, web=OLD, **padding)
+    merge(world, {MANIFEST: manifest(api=OLD, web=OURS, **padding)}, "pin")
+
+    assert landed(world).outputs["count"] == "1"
+    assert [p.name for p in (world.runner / "digests").iterdir()] == ["web.txt"]
+
+
 def test_a_revert_reports_itself_not_the_commit_it_reverts(world):
     merge(world, {MANIFEST: manifest(api=THEIRS)}, f'Revert "ci: pin image digests from {"1" * 40}" (#8)')
 
