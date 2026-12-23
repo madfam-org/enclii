@@ -71,7 +71,7 @@ images:
 - digest: sha256:522fcf6b6156a705419a28517373b8f681d2750509b275b39dff4283295c30c4
   name: roundhouse-worker
   newName: ghcr.io/madfam-org/enclii/roundhouse-worker
-- digest: sha256:1e15ce7a6d2e2456627f9d91934a35c1ec7426df0a0de5cffde35b2fc372c8d4
+- digest: sha256:0027a52f46cdbd55c3fb004a87b6909950800f58390550a060cf9856b2dec901
   name: switchyard-api
   newName: ghcr.io/madfam-org/enclii/switchyard-api
 - digest: sha256:589fd85f9d575862b6d2b810f18c2db60737aa95af2ba07ded9b6930b3221e79
