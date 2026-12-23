@@ -96,6 +96,10 @@ the `Domains:` list. A hostname whose existing record belongs to another
 project counts as left out: it is marked the same way, with the refusal as its
 reason, and nothing is routed for it.
 
+A hostname that two services of one manifest declare is provisioned for
+neither, and is listed with both; declare it under one. A route it already has
+is left as it is.
+
 An item that declares no hostname at all (`domain:` written where a Service
 document reads `name:`, for example) is not in that count. It fails a step of
 its own, `manifest_domains`, whose detail gives the item's position and what it

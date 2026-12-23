@@ -333,7 +333,12 @@ func pushDomainBindings(
 			return nil, fmt.Errorf("no service named %q is registered for this repository, so a push cannot provision its hostnames (run `enclii onboard ensure` to register it)", name)
 		}
 
-		return bindManifestDomainDocuments(ctx, documents, nil, lookup)
+		kept, contested := withholdContestedHostnames(documents)
+		bindings, skipped = bindManifestDomainDocuments(ctx, kept, nil, lookup)
+		for _, claim := range contested {
+			skipped = append(skipped, claim.Hostname+": "+claim.Reason())
+		}
+		return bindings, skipped
 	}
 
 	return attributeSingleDocumentDomains(services, manifest.FirstServiceDocument(documents))
