@@ -554,3 +554,16 @@ def test_a_proposed_pin_is_never_reported_as_deployed(world, state, event, passe
     assert "PREVIOUS build" in result.stdout
     assert "deployed digest matches" not in result.stdout
     assert (OPEN_URL if state else "ci/pin-x") in result.stdout
+
+
+@pytest.mark.parametrize("event", ["workflow_dispatch", "push"])
+def test_the_link_survives_the_trip_through_an_annotation(world, event):
+    """GitHub decodes %0A in a message: pliego run 51259181695 showed half a link."""
+    link = open_pull_request(world, NOT_PERMITTED).outputs["url"]
+    assert "%0A" in link
+
+    result = guard(world, event=event, PIN_STATE="proposed", PIN_BRANCH="ci/pin-x", PR_STATE="link", PR_URL=link)
+
+    message = next(line for line in result.stdout.splitlines() if line.startswith("::") and "Open it: " in line)
+    shown = message.replace("%0D", "\r").replace("%0A", "\n").replace("%25", "%")  # as the runner does
+    assert shown.endswith(f"Open it: {link}")
