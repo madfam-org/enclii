@@ -22,7 +22,13 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 > review): the entry on the API's response headers says what the API sends.
 > Nothing was withheld to a private sink.
 
+> Boundary checkpoint (2026-12-22, workflow and docs change, pending maintainer
+> review): the entries on digest pins describe a public reusable workflow. They
+> name no deployment, host or secret value. Nothing was withheld to a private
+> sink.
+
 ### Added
+- Reusable `build-publish.yml`: `pin_mode: pull-request` proposes the digest pin on a branch, for repositories whose `main` requires status checks. The default is still the direct push
 - API: every answer carries security headers (a Content-Security-Policy that loads and frames nothing, HSTS for the API's own host, `nosniff`, a referrer and a permissions policy); the silent sign-in page has a policy of its own
 - Dispatch, the status page, the landing page and the docs site are restyled in the ASCII language, and share one generated kit of art, rules and components with the dashboard
 - Dashboard: usage gauges are a figure over a bar of cells, and the last-resort error page is drawn like the other error pages
@@ -49,6 +55,7 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - API: the silent sign-in callback page is built in one place, and browsers are told not to store it
 
 ### Fixed
+- Reusable `build-publish.yml`: a digest pin refused by branch protection fails at once with GitHub's reason, instead of retrying five times and blaming push contention
 - Dashboard: cards, dialogs and menus show their whole frame in current Chrome, not only its corners
 - Dispatch: the large sign-in button has its full height
 - Landing page and docs site: the tab icon is a valid file
