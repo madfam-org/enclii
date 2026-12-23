@@ -2397,6 +2397,19 @@ targets:
     keys:
       - dhanam_karafiel_signing_secret
 
+  # Dhanam → Nauta ERP paid events (2026-12-20): the same scheme, minted where it
+  # is verified. Nauta creates the buyer's workspace from the event this key
+  # signs, so it is generated only, never typed. There is no legacy signature to
+  # fall back on: a rotation stops deliveries until both sides have restarted.
+  nauta/dhanam-webhook-secret:
+    label: Nauta webhook key for Dhanam
+    description: HMAC key Dhanam signs Nauta ERP's subscription events with (X-Dhanam-Timestamp + X-Dhanam-Signature-V2) and Nauta's web verifies, projected by nauta-dhanam-webhook. Dhanam holds a read-only copy through its own ExternalSecret dhanam-nauta-signing (namespace dhanam). Mint server-side with --generate dhanam_nauta_signing_secret.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-dhanam-webhook  # pragma: allowlist secret
+    keys:
+      - dhanam_nauta_signing_secret
+
   # Karafiel PAC test-mode key (2026-12-01). The invoicing provider uses one
   # address for live and test; the key alone decides. This is the organisation's
   # TEST-mode key, used only by Karafiel's out-of-cluster test-stamp probe
