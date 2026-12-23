@@ -12,7 +12,8 @@ name: Reusable — Build, sign, publish, pin
 #   5. When require_image_scan=true, scan ALL verified digests before any pin edit.
 #      Fixed Trivy policy includes unfixed OS/language HIGH+CRITICAL; legacy default is false.
 #   6. kustomize edit set image → @sha256:<digest> in kustomization.yaml
-#   7. Commit the digest pin back to main (triggers ArgoCD sync)
+#   7. Commit the digest pin back to main (triggers ArgoCD sync), or, with
+#      `pin_mode: pull-request`, propose it on a branch for a pull request
 #      Partial success: if the build matrix has mixed results, pin still runs
 #      and commits digests for every service whose :${SHA} tag resolves in
 #      GHCR. Sibling build failures must not block deploy of successful builds
@@ -66,6 +67,9 @@ name: Reusable — Build, sign, publish, pin
 #                         (workflow-file, manifests, etc.)
 #   checkout_submodules: default "false"; "true" or "recursive" populates git
 #                         submodules in the BUILD job's checkout only
+#   pin_mode:            default "direct" (push the pin to the branch);
+#                         "pull-request" for a branch that requires status
+#                         checks. See docs/guides/reusable-workflows.md
 #
 # Secrets it reads (all declared under `on.workflow_call.secrets`, all
 # optional). Callers may keep `secrets: inherit` or pass just the ones they
@@ -239,6 +243,16 @@ on:
         required: false
         type: string
         default: 'false'
+      pin_mode:
+        description: |
+          How the digest pin reaches the branch that was built.
+          "direct" (default) pushes the pin commit to it. "pull-request" is
+          for a branch that requires status checks, which refuses that push
+          (GH006): the pin goes to its own branch and a pull request, and
+          nothing deploys until someone merges it.
+        required: false
+        type: string
+        default: direct
     # Every secret this workflow reads, declared so callers MAY pass them by
     # name instead of `secrets: inherit` (a named secret that is not declared
     # here is a caller-side error). All optional: each use below already
@@ -278,20 +292,31 @@ on:
         description: Enclii API base URL for the callback. Defaults to https://api.enclii.dev.
         required: false
 
-permissions:
-  contents: write
-  packages: write
-  id-token: write
+# PERMISSIONS ARE SET PER JOB, NEVER HERE, AND NEVER WIDER THAN THESE THREE:
+# contents, packages, id-token. GitHub checks every job of a called workflow
+# against what the caller grants BEFORE anything starts, skipped jobs included:
+# one job asking for `pull-requests: write` ends every existing caller's run in
+# startup_failure ("The nested job … is requesting 'pull-requests: write', but
+# is only allowed 'pull-requests: none'"). `pin-pull-request` needs that scope,
+# so it declares nothing and inherits the caller's grant; a workflow-level
+# block here would cap it. Both rules observed 2026-12-22 on throwaway runs
+# 51244114536 and 51244114620; guarded by
+# tests/scripts/test_build_publish_pin_mode.py.
 
 jobs:
   detect-changes:
     name: Detect changed services
+    permissions: &job_permissions
+      contents: write
+      packages: write
+      id-token: write
     # Keep lightweight orchestration off scarce ARC builders. Only Docker
     # builds need the self-hosted runner pool.
     runs-on: ${{ inputs.build_runner != '' && inputs.build_runner || (vars.ARC_BOOTSTRAP_COMPLETE == 'true' && 'madfam-runners-blue' || 'ubuntu-24.04') }}
     outputs:
       matrix: ${{ steps.filter.outputs.matrix }}
       any: ${{ steps.filter.outputs.any }}
+      pin_landed: ${{ steps.filter.outputs.pin_landed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,8 +327,16 @@ jobs:
         env:
           SERVICES_INPUT: ${{ inputs.services }}
           REBUILD_ALL_PATHS: ${{ inputs.rebuild_all_paths }}
+          PIN_MODE: ${{ inputs.pin_mode }}
+          KUSTOMIZATION_PATH: ${{ inputs.kustomization_path }}
         run: |
           set -euo pipefail
+
+          # Refuse a typo before spending a build on it.
+          case "$PIN_MODE" in
+            direct|pull-request) ;;
+            *) echo "::error::Unknown pin_mode '${PIN_MODE}'. Use 'direct' or 'pull-request'."; exit 1 ;;
+          esac
 
           services_all=$(printf '%s' "$SERVICES_INPUT" | jq -c .)
           echo "Input services: $services_all"
@@ -326,6 +359,33 @@ jobs:
             || true)
           echo "Changed files:"
           echo "${changed:-<none>}"
+
+          # The push that merges a pin pull request is a deploy, not a build.
+          # Unlike the direct push (github.token starts no workflows), a merge
+          # does start the caller's push workflow, and the kustomization
+          # matches the default `rebuild_all_paths`: without this, every merged
+          # pin would build a new image and open the next pin pull request,
+          # forever. A revert of a pin is the same shape and must not rebuild
+          # either. Anything beyond image-pin lines is a normal change.
+          if [ "$PIN_MODE" = "pull-request" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            target="${KUSTOMIZATION_PATH#./}"
+            target="${target%/}/kustomization.yaml"
+            if [ "$changed" = "$target" ]; then
+              base="${{ github.event.before || '' }}"
+              git cat-file -e "${base}^{commit}" 2>/dev/null || base="HEAD~1"
+              lines=$(git diff -U0 "$base" HEAD -- "$target" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+              other=$(printf '%s\n' "$lines" | grep -vE '^[+-][[:space:]]*(-[[:space:]]+)?(digest|name|newName|newTag):[[:space:]]' || true)
+              if [ -z "$other" ] && printf '%s\n' "$lines" | grep -qE '^\+.*digest:[[:space:]]*"?sha256:'; then
+                echo "This push only moves image pins in ${target}: the pin landed, nothing to build."
+                {
+                  echo "matrix=[]"
+                  echo "any=false"
+                  echo "pin_landed=true"
+                } >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+          fi
 
           # Services whose `paths` glob-root matched a changed file.
           # while-read (NOT `for row in $()`) preserves JSON with spaces.
@@ -421,6 +481,7 @@ jobs:
     name: Build ${{ matrix.service.name }}
     needs: detect-changes
     if: needs.detect-changes.outputs.any == 'true'
+    permissions: *job_permissions
     runs-on: ${{ inputs.build_runner != '' && inputs.build_runner || (vars.ARC_BOOTSTRAP_COMPLETE == 'true' && 'madfam-runners-blue' || 'ubuntu-24.04') }}
     strategy:
       fail-fast: false
@@ -623,6 +684,14 @@ jobs:
     outputs:
       pins_written: ${{ steps.digests.outputs.count }}
       pin_commit: ${{ steps.commit.outputs.pin_commit }}
+      # "proposed" only in pull-request mode, when the pin is on a branch and
+      # not yet on main. Empty otherwise.
+      pin_state: ${{ steps.commit.outputs.pin_state }}
+      pin_branch: ${{ steps.commit.outputs.pin_branch }}
+      pin_images: ${{ steps.commit.outputs.pin_images }}
+      # "protected" when GitHub refused the push by rule, so the guard does not
+      # advise a rerun that cannot help.
+      push_refusal: ${{ steps.commit.outputs.push_refusal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1477,6 +1546,7 @@ jobs:
           CI_USER_EMAIL: ${{ inputs.ci_user_email }}
           IMAGE_PREFIX: ${{ inputs.image_prefix }}
           KUSTOMIZATION_PATH: ${{ inputs.kustomization_path }}
+          PIN_MODE: ${{ inputs.pin_mode }}
         run: |
           set -euo pipefail
           check_scan_ledger() {
@@ -1521,6 +1591,73 @@ jobs:
             )
           }
 
+          # GitHub refuses some pushes by RULE, not because the branch moved:
+          # GH006 (branch protection) and GH013 (rulesets). No retry and no
+          # rerun changes that answer. Until 2026-12-22 the loop below treated
+          # them as a race: pliego run 51237989984 was refused five times with
+          # "11 of 11 required status checks are expected" and then reported
+          # push contention.
+          push_log=$(mktemp)
+          refused_by_rule() {
+            grep -qE 'GH006|GH013|protected branch hook declined|push declined due to repository rule' "$push_log"
+          }
+          refusal_reason() {
+            sed -nE 's/^remote:[[:space:]]*(error:[[:space:]]*)?//p' "$push_log" \
+              | sed -E 's/[[:space:]]+$//' | { grep -v '^$' || true; } | tr '\n' ' ' | cut -c1-600
+          }
+
+          # pin_mode: pull-request. Put the pin on a branch of its own, cut
+          # from the fresh tip, and hand it to the `pin-pull-request` job. One
+          # branch per run: two builds never share one, and if an older pin is
+          # merged after a newer one Git reports a conflict on the digest line
+          # instead of quietly rolling the image back.
+          propose_pin() {
+            local slug branch
+            if [ "${GITHUB_REF_TYPE:-branch}" != "branch" ]; then
+              echo "::error::pin_mode 'pull-request' needs a branch to propose the pin to, not the ${GITHUB_REF_TYPE} '${GITHUB_REF_NAME}'."
+              return 1
+            fi
+            slug=$(printf '%s' "$KUSTOMIZATION_PATH" | tr -c 'A-Za-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')
+            branch="ci/pin-${slug}-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}"
+
+            git fetch origin "refs/heads/${GITHUB_REF_NAME}"
+            git reset --hard FETCH_HEAD
+            apply_our_digests
+            if git diff --quiet -- "$target"; then
+              echo "${GITHUB_REF_NAME} already carries this run's digests; no pull request needed."
+              echo "pin_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              return 0
+            fi
+
+            # A rerun of this run finds its own branch. Leave it alone when it
+            # already proposes this exact manifest: pushing again would throw
+            # away the checks that ran on it.
+            if git fetch origin "refs/heads/${branch}" 2>/dev/null \
+                && git show "FETCH_HEAD:${target}" 2>/dev/null | cmp -s - "$target"; then
+              echo "Branch ${branch} already proposes these digests."
+            else
+              git add -- "$target"
+              git commit -m "ci: pin image digests from ${GITHUB_SHA}"
+              check_scan_ledger
+              if ! git push --force origin "HEAD:refs/heads/${branch}" >"$push_log" 2>&1; then
+                cat "$push_log"
+                echo "::error title=Could not push the digest pin branch::GitHub refused ${branch}: $(refusal_reason)"
+                return 1
+              fi
+              cat "$push_log"
+            fi
+            {
+              echo "pin_state=proposed"
+              echo "pin_branch=${branch}"
+              echo "pin_images=$(cat "$GITHUB_WORKSPACE"/digests/*.txt | jq -Rnc '[inputs | select(length > 0) | split("=") | {name: .[0], digest: .[1]}]')"
+            } >> "$GITHUB_OUTPUT"
+          }
+
+          if [ "${PIN_MODE:-direct}" = "pull-request" ]; then
+            propose_pin
+            exit 0
+          fi
+
           if git diff --quiet -- "$target"; then
             # Not a failure: the kustomization already carries these exact
             # digests (a rebuild of an unchanged tree reproduces them). The
@@ -1555,9 +1692,17 @@ jobs:
           # fails loudly, because apply_our_digests runs under `set -e`.
           for attempt in 1 2 3 4 5; do
             check_scan_ledger
-            if git push; then
+            if git push >"$push_log" 2>&1; then
+              cat "$push_log"
               echo "pin_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
               exit 0
+            fi
+            cat "$push_log"
+            if refused_by_rule; then
+              echo "push_refusal=protected" >> "$GITHUB_OUTPUT"
+              echo "::error title=${GITHUB_REF_NAME} does not accept direct pushes::GitHub refused the digest pin by rule: $(refusal_reason)"
+              echo "::error::Retrying or rerunning cannot change that. Call this workflow with 'pin_mode: pull-request', or put the pin on ${GITHUB_REF_NAME} through a pull request."
+              exit 1
             fi
             echo "push attempt ${attempt} rejected (non-fast-forward); reset onto fresh ${GITHUB_REF_NAME} and re-apply our digests"
             git fetch origin "${GITHUB_REF_NAME}"
@@ -1595,8 +1740,15 @@ jobs:
       # So: accept the name the org actually uses, fall back to the documented
       # endpoint rather than requiring a secret to hold a public URL, and only
       # skip when there is genuinely no credential.
+      #
+      # NOT while a pin is only proposed (pin_mode: pull-request). The event
+      # opens a production Deployment record in state "deploying", and the
+      # reconciler marks such a record "failed" when ArgoCD has not synced
+      # within 30 minutes: a pull request left open over lunch would be logged
+      # as a failed deploy of a healthy service. `notify-landed-pin` sends it
+      # when the pin reaches the branch.
       - name: Notify enclii lifecycle
-        if: ${{ steps.digests.outputs.count != '0' && inputs.enclii_notify_event != '' }}
+        if: ${{ steps.digests.outputs.count != '0' && inputs.enclii_notify_event != '' && steps.commit.outputs.pin_state != 'proposed' }}
         env:
           # ENCLII_CALLBACK_TOKEN is the lifecycle credential and must match the
           # server's ENCLII_ARGOCD_WEBHOOK_SECRET. It is NOT an `enclii tokens
@@ -1610,7 +1762,9 @@ jobs:
           # It is set on the kustomization step, which is a DIFFERENT step, so
           # it is not inherited here.
           IMAGE_PREFIX: ${{ inputs.image_prefix }}
-        run: |
+        # Shared with `notify-landed-pin` through a YAML anchor, so the payload
+        # has one definition.
+        run: &notify_lifecycle |
           if [ -z "${ENCLII_TOKEN:-}" ]; then
             echo "::warning::No ENCLII_CALLBACK_TOKEN (or ENCLII_DEPLOY_TOKEN) is set for this"
             echo "::warning::repository, so no Enclii Release will be registered for this build."
@@ -1673,7 +1827,9 @@ jobs:
             qualified="$svc"
             [ -n "$proj" ] && [ "$proj" != "$svc" ] && qualified="${proj}-${svc}"
 
-            export REPO="$GITHUB_REPOSITORY" SHA="$GITHUB_SHA" \
+            # PIN_SOURCE_SHA: set only by `notify-landed-pin`, whose own
+            # GITHUB_SHA is the merge, not the commit the image was built from.
+            export REPO="$GITHUB_REPOSITORY" SHA="${PIN_SOURCE_SHA:-$GITHUB_SHA}" \
                    BRANCH="$GITHUB_REF_NAME" REF="$GITHUB_REF" \
                    SVC="$qualified" IMG="$image" DIG="$digest" EV="$EVENT"
             # Built with python rather than a heredoc so every value is JSON-escaped.
@@ -1726,6 +1882,195 @@ jobs:
               *) echo "::error::Unexpected scanner cleanup path."; exit 1 ;;
             esac
           fi
+
+  # ---------------------------------------------------------------------------
+  # pin_mode: pull-request — open the pull request.
+  #
+  # HOW THE REQUIRED CHECKS GET STARTED. It depends on who opens it:
+  #   - a person (or ENCLII_COMMIT_TOKEN): the checks start at once.
+  #   - github.token: GitHub creates the runs in an approval-required state, and
+  #     someone with write access presses "Approve workflows to run".
+  # Starting them with workflow_dispatch does not work: GitHub does not count a
+  # dispatched run's jobs toward required status checks.
+  #
+  # github.token can open it only when the caller grants `pull-requests: write`
+  # AND the repository (and its organisation) allow Actions to create pull
+  # requests. Neither is assumed. When GitHub says no, the branch is already
+  # pushed and this job hands over a prefilled link, so the mode needs no new
+  # token, permission or setting.
+  # ---------------------------------------------------------------------------
+  pin-pull-request:
+    name: Open digest-pin pull request
+    needs: [detect-changes, pin]
+    # `!cancelled()`: a failed sibling build must not keep the services that
+    # did build from being proposed (RFC 0017 Tier B, as in the pin job).
+    if: ${{ !cancelled() && needs.pin.result == 'success' && needs.pin.outputs.pin_state == 'proposed' }}
+    # NO `permissions:` HERE, on purpose. See the note above `jobs:`.
+    runs-on: ${{ inputs.build_runner != '' && inputs.build_runner || (vars.ARC_BOOTSTRAP_COMPLETE == 'true' && 'madfam-runners-blue' || 'ubuntu-24.04') }}
+    outputs:
+      state: ${{ steps.open.outputs.state }}
+      url: ${{ steps.open.outputs.url }}
+    steps:
+      - name: Open the pull request, or hand over the link
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.ENCLII_COMMIT_TOKEN || github.token }}
+          OPENED_BY: ${{ secrets.ENCLII_COMMIT_TOKEN != '' && 'commit-token' || 'github-token' }}
+          PIN_BRANCH: ${{ needs.pin.outputs.pin_branch }}
+          PIN_IMAGES: ${{ needs.pin.outputs.pin_images }}
+          IMAGE_PREFIX: ${{ inputs.image_prefix }}
+        run: |
+          set -euo pipefail
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls"
+          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          # The merged commit keeps this title, and `notify-landed-pin` reads
+          # the source commit back from it.
+          title="ci: pin image digests from ${GITHUB_SHA}"
+          images=$(printf '%s' "$PIN_IMAGES" | jq -r --arg p "$IMAGE_PREFIX" '.[] | "- `\($p)/\(.name)@\(.digest)`"')
+          body=$(printf '%s\n' \
+            "**Merging this deploys.** It points the manifest at the images built and signed from \`${GITHUB_SHA}\` by [this run](${repo_url}/actions/runs/${GITHUB_RUN_ID})." \
+            "" \
+            "$images" \
+            "" \
+            "If a newer pin pull request is open, merge that one and close this one.")
+
+          out=$(mktemp)
+          call() {
+            curl -sS -o "$out" -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" "$@" || true
+          }
+          payload=$(jq -cn --arg title "$title" --arg head "$PIN_BRANCH" --arg base "$GITHUB_REF_NAME" --arg body "$body" \
+            '{title: $title, head: $head, base: $base, body: $body}')
+          url="" code="" reason=""
+          for wait in 0 5 15; do
+            [ "$wait" -gt 0 ] && sleep "$wait"
+            code=$(call -X POST "$api" --data-binary "$payload")
+            case "$code" in
+              201) url=$(jq -r '.html_url // empty' "$out"); break ;;
+              4*)
+                reason=$(jq -r '[.message, (.errors[]? | .message?)] | map(select(. != null)) | join(" ")' "$out" 2>/dev/null || true)
+                # A rerun finds the pull request it opened before.
+                if [ "$code" = "422" ]; then
+                  code=$(call -G "$api" --data-urlencode "state=open" --data-urlencode "head=${GITHUB_REPOSITORY_OWNER}:${PIN_BRANCH}")
+                  if [ "$code" = "200" ]; then url=$(jq -r '.[0].html_url // empty' "$out"); fi
+                fi
+                break ;;
+            esac
+          done
+
+          if [ -n "$url" ]; then
+            state=opened
+            echo "Pull request open: ${url}"
+            if [ "$OPENED_BY" = "commit-token" ]; then
+              next="Its checks start on their own. Merge it to deploy."
+            else
+              next="Its checks wait for someone with write access to press **Approve workflows to run**. Then merge it to deploy."
+            fi
+          else
+            state=link
+            echo "Could not open the pull request with this token (HTTP ${code}): ${reason:-no reason given}"
+            enc() { jq -rn --arg v "$1" '$v | @uri'; }
+            url="${repo_url}/compare/${GITHUB_REF_NAME}...${PIN_BRANCH}?quick_pull=1&title=$(enc "$title")"
+            enc_body=$(enc "$body")
+            # Very long links are refused (HTTP 414); the title is enough then.
+            if [ "${#enc_body}" -le 6000 ]; then url="${url}&body=${enc_body}"; fi
+            next="No pull request exists yet. Open it from the link: opened by a person, its checks start at once. Then merge it to deploy."
+          fi
+          {
+            echo "state=${state}"
+            echo "url=${url}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Not deployed yet: the digest pin needs a merge"
+            echo ""
+            if [ "$state" = "opened" ]; then echo "[Pull request](${url})"; else echo "[Open the pull request](${url})"; fi
+            echo ""
+            echo "$next"
+            echo ""
+            echo "$images"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The other half of pin_mode: pull-request. Runs in the caller's PUSH run on
+  # the merge (detect-changes reported `pin_landed`), and sends the lifecycle
+  # event the build run held back. A caller whose workflow has no `push`
+  # trigger covering the kustomization never gets here; see
+  # docs/guides/reusable-workflows.md.
+  notify-landed-pin:
+    name: Register the merged digest pin
+    needs: detect-changes
+    if: needs.detect-changes.outputs.pin_landed == 'true' && inputs.enclii_notify_event != ''
+    permissions:
+      contents: read
+    runs-on: ${{ inputs.build_runner != '' && inputs.build_runner || (vars.ARC_BOOTSTRAP_COMPLETE == 'true' && 'madfam-runners-blue' || 'ubuntu-24.04') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Read the digests that landed
+        id: landed
+        env:
+          SERVICES_INPUT: ${{ inputs.services }}
+          IMAGE_PREFIX: ${{ inputs.image_prefix }}
+          KUSTOMIZATION_PATH: ${{ inputs.kustomization_path }}
+        run: |
+          set -euo pipefail
+          target="${KUSTOMIZATION_PATH#./}"
+          target="${target%/}/kustomization.yaml"
+          # `<name>=<digest>` for every entry of the top-level `images:` list.
+          # kustomize writes the keys of an entry in any order, so an entry is
+          # collected whole before it is printed.
+          image_digests() {
+            awk '
+              function flush() { if (name != "" && digest != "") print name "=" digest; name = ""; digest = "" }
+              /^images:/ { on = 1; next }
+              on && /^[^ #-]/ { flush(); on = 0 }
+              !on { next }
+              {
+                line = $0
+                if (line ~ /^ *- /) { flush(); sub(/^ *- +/, "", line) }
+                gsub(/["\047]/, "", line)
+                n = split(line, kv, " ")
+                if (n >= 2 && kv[1] == "name:") name = kv[2]
+                if (n >= 2 && kv[1] == "digest:") digest = kv[2]
+              }
+              END { flush() }'
+          }
+          before=$(git show "HEAD~1:${target}" 2>/dev/null | image_digests || true)
+          mkdir -p digests
+          count=0
+          while IFS= read -r pair; do
+            [ -n "$pair" ] || continue
+            if printf '%s\n' "$before" | grep -qxF -- "$pair"; then continue; fi
+            name="${pair%%=*}"
+            digest="${pair#*=}"
+            svc="${name#"${IMAGE_PREFIX}"/}"
+            # Only this caller's own services; other images are not ours to report.
+            printf '%s' "$SERVICES_INPUT" | jq -e --arg n "$svc" 'any(.[]; .name == $n)' >/dev/null || continue
+            printf '%s=%s\n' "$svc" "$digest" > "digests/${svc}.txt"
+            echo "landed ${svc} -> ${digest}"
+            count=$((count + 1))
+          done < <(image_digests < "$target")
+          echo "count=${count}" >> "$GITHUB_OUTPUT"
+
+          # The commit the images were built from. A revert, or a pin whose
+          # title was rewritten, names no source commit of its own: report the
+          # commit that landed rather than guess.
+          source_sha=$(git log --format=%s HEAD~1..HEAD \
+            | sed -nE 's/^ci: pin image digests from ([0-9a-f]{40})( .*)?$/\1/p' | sed -n 1p)
+          echo "source_sha=${source_sha:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Notify enclii lifecycle
+        if: steps.landed.outputs.count != '0'
+        env:
+          ENCLII_TOKEN: ${{ secrets.ENCLII_CALLBACK_TOKEN || secrets.ENCLII_DEPLOY_TOKEN }}
+          ENCLII_API_URL: ${{ secrets.ENCLII_API_URL || 'https://api.enclii.dev' }}
+          EVENT: ${{ inputs.enclii_notify_event }}
+          IMAGE_PREFIX: ${{ inputs.image_prefix }}
+          PIN_SOURCE_SHA: ${{ steps.landed.outputs.source_sha }}
+        run: *notify_lifecycle
 
   # ---------------------------------------------------------------------------
   # The silent-stale-deploy guard.
@@ -1792,11 +2137,29 @@ jobs:
   #   derive step — a checkout/kustomize/login failure, or the job being skipped
   #   outright. Empty is treated as 0, which lands those rows in FAIL exactly as
   #   the table intends.
+  #
+  #   PIN PROPOSED, NOT MERGED (pin_mode: pull-request)
+  #
+  #   `pins_written > 0` with a green pin job no longer means "deployed" there:
+  #   the pin is on a branch. That is the mode working, not a failure, and a
+  #   red on every build would teach people to ignore this job. So it passes,
+  #   with a warning that says the host still serves the previous build and
+  #   links the pull request. One case does fail: GitHub would not let the
+  #   workflow open the pull request AND the run was not started by hand.
+  #   Then nobody is reading the run and nothing shows in the pull request
+  #   list, which is the silent stale deploy this job exists for.
+  #
+  #   pull request  started by         verdict
+  #   ------------- ------------------ -------
+  #   open          anything           PASS + warning
+  #   not opened    workflow_dispatch  PASS + warning with the link
+  #   not opened    anything else      FAIL with the link
   # ---------------------------------------------------------------------------
   deploy-state-guard:
     name: Guard against silent stale deploy
-    needs: [detect-changes, build, pin]
+    needs: [detect-changes, build, pin, pin-pull-request]
     if: always() && needs.detect-changes.outputs.any == 'true'
+    permissions: *job_permissions
     # Must run on the SAME pool as the jobs it guards.
     #
     # On ubuntu-latest this job dies before its first step whenever
@@ -1824,6 +2187,11 @@ jobs:
           # job, or a failure in checkout/kustomize/cosign/login before it).
           PINS_WRITTEN: ${{ needs.pin.outputs.pins_written }}
           PIN_COMMIT: ${{ needs.pin.outputs.pin_commit }}
+          PIN_STATE: ${{ needs.pin.outputs.pin_state }}
+          PIN_BRANCH: ${{ needs.pin.outputs.pin_branch }}
+          PUSH_REFUSAL: ${{ needs.pin.outputs.push_refusal }}
+          PR_STATE: ${{ needs.pin-pull-request.outputs.state }}
+          PR_URL: ${{ needs.pin-pull-request.outputs.url }}
         run: |
           set -euo pipefail
           # Normalize empty -> 0 so "the pin job never got that far" lands in
@@ -1837,6 +2205,23 @@ jobs:
           if [ "$BUILD_RESULT" = "skipped" ] || [ "$BUILD_RESULT" = "cancelled" ]; then
             echo "No build ran; nothing to guard."
             exit 0
+          fi
+
+          # pin_mode: pull-request, pin on a branch. Never claim a deploy here.
+          if [ "$PIN_RESULT" = "success" ] && [ "$pins" -gt 0 ] && [ "$PIN_STATE" = "proposed" ]; then
+            stale="The live host keeps serving the PREVIOUS build until the digest pin is merged."
+            if [ "$PR_STATE" = "opened" ]; then
+              echo "::warning title=Not deployed yet - merge the digest pin::${stale} Pull request: ${PR_URL}"
+              exit 0
+            fi
+            how="The pin is on branch ${PIN_BRANCH} and no pull request exists. Open it: ${PR_URL:-from that branch}"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::warning title=Not deployed yet - open the digest pin pull request::${stale} ${how}"
+              exit 0
+            fi
+            echo "::error title=Not deployed, and no pull request exists::${stale} ${how}"
+            echo "::error::This run was not started by hand, so nothing else would tell anyone. To have the pull request opened for you, see 'When main requires status checks' in madfam-org/enclii docs/guides/reusable-workflows.md."
+            exit 1
           fi
 
           # Rows: pin=success AND pins_written>0 -> PASS.
@@ -1871,6 +2256,12 @@ jobs:
           echo "::error::ArgoCD was never handed a new digest, so THE LIVE HOST IS STILL SERVING"
           echo "::error::THE PREVIOUS BUILD even though this commit is green on main."
           echo "::error::"
+          if [ "$PUSH_REFUSAL" = "protected" ]; then
+            echo "::error::Fix: ${GITHUB_REF_NAME} does not accept direct pushes, so a rerun fails the same"
+            echo "::error::way. Put the pin on it through a pull request, and set 'pin_mode: pull-request'"
+            echo "::error::on the build-publish call so the next build does that itself."
+            exit 1
+          fi
           echo "::error::Fix: rerun the failed jobs for this run (gh run rerun <run-id> --failed)."
           echo "::error::Do not merge over this; a later run that touches different paths may not"
           echo "::error::rebuild this service at all, leaving the host stale indefinitely."

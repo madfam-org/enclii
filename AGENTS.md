@@ -54,6 +54,13 @@ redirect and should not become the source of truth again.
   retry a rejected digest-pin push up to 5 times. Each retry fetches, resets
   onto `origin/main`, re-applies the digest, and exits 0 when fresh main
   already pins it. Tested by `tests/scripts/test_digest_pin_push_retry.py`.
+- **Never give a job in `build-publish.yml` a permission beyond `contents`,
+  `packages` and `id-token`,** even a job that is skipped. GitHub checks every
+  job of a called workflow against the caller's grant before anything starts,
+  so one wider job ends every caller's run in `startup_failure`.
+  `pin-pull-request` declares none and inherits the caller's. Tested by
+  `tests/scripts/test_build_publish_pin_mode.py`; behaviour in
+  [`reusable-workflows.md`](docs/guides/reusable-workflows.md#when-main-requires-status-checks).
 - **`arc-runner-image.yml` moves `:stable` only after** both smoke checks and
   the cosign signature, and never from a pull request. Tested by
   `tests/scripts/test_arc_runner_image_promotion.py`.
