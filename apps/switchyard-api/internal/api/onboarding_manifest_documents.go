@@ -458,7 +458,8 @@ func (h *Handler) provisionDomainsPerManifestDocument(
 		return service, err
 	}
 
-	bindings, skipped := bindManifestDomainDocuments(ctx, documents, allow, resolve)
+	kept, contested := withholdContestedHostnames(documents)
+	bindings, skipped := bindManifestDomainDocuments(ctx, kept, allow, resolve)
 
 	var domainResults []string
 	var outcomes []declaredDomainOutcome
@@ -482,6 +483,14 @@ func (h *Handler) provisionDomainsPerManifestDocument(
 	}
 
 	var problems []string
+	for _, claim := range contested {
+		h.logger.Warn(ctx, "Skipping a hostname more than one enclii.yaml Service document declares",
+			logging.String("domain", claim.Hostname),
+			logging.String("services", strings.Join(claim.Services, ", ")),
+			logging.String("namespace", namespace))
+		domainResults = append(domainResults, fmt.Sprintf("%s (not provisioned: %s)", claim.Hostname, claim.Reason()))
+		problems = append(problems, claim.Hostname+": "+claim.Reason())
+	}
 	if len(skipped) > 0 {
 		problems = append(problems, fmt.Sprintf(
 			"some declared hostnames were not provisioned because the service that declares them could not be registered: %s",
