@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/buildinfo"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/logging"
 )
 
 // ComponentHealth represents the health status of a component
@@ -66,6 +67,18 @@ func (h *Handler) Health(c *gin.Context) {
 	c.JSON(statusCode, response)
 }
 
+// componentFailure logs why a component's check failed and returns the fixed
+// words the response carries for it. The cause goes to the log only: the
+// response says which component failed, the log says why.
+func (h *Handler) componentFailure(ctx context.Context, component, text string, cause error) string {
+	if h.logger != nil {
+		h.logger.Warn(ctx, "Component health check failed",
+			logging.String("component", component),
+			logging.Error("error", cause))
+	}
+	return text
+}
+
 // checkDatabaseHealth checks database connectivity with timeout
 func (h *Handler) checkDatabaseHealth(ctx context.Context) (result ComponentHealth) {
 	// Recover from any panics
@@ -73,7 +86,7 @@ func (h *Handler) checkDatabaseHealth(ctx context.Context) (result ComponentHeal
 		if r := recover(); r != nil {
 			result = ComponentHealth{
 				Status: "unhealthy",
-				Error:  fmt.Sprintf("database health check panicked: %v", r),
+				Error:  h.componentFailure(ctx, "database", "database health check failed", fmt.Errorf("panic: %v", r)),
 			}
 		}
 	}()
@@ -97,7 +110,7 @@ func (h *Handler) checkDatabaseHealth(ctx context.Context) (result ComponentHeal
 		return ComponentHealth{
 			Status:    "unhealthy",
 			LatencyMs: latency,
-			Error:     err.Error(),
+			Error:     h.componentFailure(ctx, "database", "database unreachable", err),
 		}
 	}
 
@@ -116,7 +129,7 @@ func (h *Handler) checkCacheHealth(ctx context.Context) (result ComponentHealth)
 		if r := recover(); r != nil {
 			result = ComponentHealth{
 				Status: "degraded",
-				Error:  fmt.Sprintf("cache health check panicked: %v", r),
+				Error:  h.componentFailure(ctx, "cache", "cache health check failed", fmt.Errorf("panic: %v", r)),
 			}
 		}
 	}()
@@ -141,7 +154,7 @@ func (h *Handler) checkCacheHealth(ctx context.Context) (result ComponentHealth)
 		return ComponentHealth{
 			Status:    "degraded",
 			LatencyMs: latency,
-			Error:     fmt.Sprintf("cache unavailable: %s (session revocation disabled)", err.Error()),
+			Error:     h.componentFailure(ctx, "cache", "cache unavailable (session revocation disabled)", err),
 		}
 	}
 
@@ -159,7 +172,7 @@ func (h *Handler) checkK8sHealth(ctx context.Context) (result ComponentHealth) {
 		if r := recover(); r != nil {
 			result = ComponentHealth{
 				Status: "unhealthy",
-				Error:  fmt.Sprintf("kubernetes health check panicked: %v", r),
+				Error:  h.componentFailure(ctx, "kubernetes", "kubernetes health check failed", fmt.Errorf("panic: %v", r)),
 			}
 		}
 	}()
@@ -202,7 +215,7 @@ func (h *Handler) checkK8sHealth(ctx context.Context) (result ComponentHealth) {
 		return ComponentHealth{
 			Status:    "unhealthy",
 			LatencyMs: latency,
-			Error:     "kubernetes API unreachable: " + err.Error(),
+			Error:     h.componentFailure(ctx, "kubernetes", "kubernetes API unreachable", err),
 		}
 	}
 
