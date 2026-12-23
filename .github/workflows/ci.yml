@@ -2456,75 +2456,41 @@ jobs:
           echo "All ${BUILT} built service(s) pinned."
 
   # =============================================================================
-  # DEPLOYMENT VERIFICATION: Validate ArgoCD sync and smoke test production
+  # DEPLOYMENT VERIFICATION: is what was just pinned the thing that answers?
   # =============================================================================
+  # Runs after the pin, because the pin is what deploys. No cluster credential:
+  # the API reports the commit its image was built from, so the rollout is read
+  # from outside. A pinned service that reports no commit is named as not
+  # verified rather than counted as deployed.
   verify-deployment:
-    name: Verify Deployment Trigger
+    name: Verify Deployment
     runs-on: ubuntu-24.04
-    needs: [docker-build, detect-changes]
+    timeout-minutes: 20
+    needs: [commit-digests]
+    # commit-digests fails when one built service was not pinned, with its
+    # siblings' pins already on main: those are still verified.
     if: |
       always() &&
-      needs.docker-build.result == 'success' &&
+      needs.commit-digests.outputs.pinned != '' &&
       github.ref == 'refs/heads/main'
-
+    permissions:
+      contents: read
+    env:
+      PINNED: ${{ needs.commit-digests.outputs.pinned }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup and Validate kubectl
-        id: kubectl-setup
-        run: |
-          # Check if KUBECONFIG_PRODUCTION secret is configured
-          KUBECONFIG_B64="${{ secrets.KUBECONFIG_PRODUCTION }}"
-
-          if [ -z "$KUBECONFIG_B64" ]; then
-            echo "⚠️  KUBECONFIG_PRODUCTION secret not configured"
-            echo "   Deployment verification will be skipped"
-            echo "   To enable: Add KUBECONFIG_PRODUCTION secret with base64-encoded kubeconfig"
-            echo "has_cluster_access=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          # Setup kubeconfig
-          mkdir -p ~/.kube
-          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
-          chmod 600 ~/.kube/config
-
-          # Validate cluster connectivity (5s timeout)
-          if kubectl cluster-info --request-timeout=5s &>/dev/null; then
-            echo "✅ Cluster access verified"
-            echo "has_cluster_access=true" >> $GITHUB_OUTPUT
-          else
-            echo "⚠️  Cannot connect to cluster (kubeconfig may be invalid or cluster unreachable)"
-            echo "   Deployment verification will be skipped"
-            echo "has_cluster_access=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Wait for ArgoCD sync
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "⏳ Waiting 30s for ArgoCD to detect digest changes..."
-          sleep 30
-
-      - name: Check ArgoCD Application Status
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "🔍 Checking ArgoCD applications..."
-          kubectl get applications -n argocd -o wide
-
-      - name: Check Image Updates (dynamic from services.json)
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "📋 Checking current images in deployments..."
-          SERVICES_JSON=$(cat services.json)
-          echo "$SERVICES_JSON" | jq -r '.services[] | select(.deploy_check != null) | .deploy_check' | while read deploy; do
-            IMAGE=$(kubectl get deployment "$deploy" -n enclii -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || echo "not found")
-            echo "  $deploy: $IMAGE"
-          done
+      - name: Wait for the API to run this build
+        if: contains(format(' {0} ', needs.commit-digests.outputs.pinned), ' switchyard-api ')
+        env:
+          WANT_COMMIT: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/verify-api-rollout.sh
 
       - name: Production smoke test
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
+        if: always()
         run: |
-          echo "🏥 Running production smoke tests..."
+          echo "Running production smoke tests..."
           FAILED=0
           for url in https://api.enclii.dev/health https://app.enclii.dev https://auth.madfam.io/health; do
             echo "Checking $url..."
@@ -2534,40 +2500,29 @@ jobs:
                 SUCCESS=1
                 break
               fi
-              echo "  ⏳ Attempt $attempt failed, retrying in 10s..."
+              echo "  Attempt $attempt failed, retrying in 10s..."
               sleep 10
             done
             if [ $SUCCESS -eq 1 ]; then
-              echo "  ✅ $url"
+              echo "  ok: $url"
             else
-              echo "  ❌ FAILED: $url (after 3 attempts)"
+              echo "::error::smoke test failed after 3 attempts: $url"
               FAILED=1
             fi
           done
-          if [ $FAILED -eq 1 ]; then
-            echo "❌ Smoke tests failed!"
-            exit 1
+          exit $FAILED
+
+      - name: Name the services whose rollout was not verified
+        if: always()
+        run: |
+          UNVERIFIED=""
+          for name in $PINNED; do
+            [ "$name" = "switchyard-api" ] || UNVERIFIED="${UNVERIFIED:+$UNVERIFIED }$name"
+          done
+          if [ -n "$UNVERIFIED" ]; then
+            echo "::warning title=Rollout not verified::pinned, and not checked to be running: ${UNVERIFIED}"
+            echo "Pinned, rollout not verified: ${UNVERIFIED}" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "✅ All smoke tests passed"
-
-      - name: Validate NetworkPolicy Port Consistency
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "🔍 Validating NetworkPolicy port consistency..."
-          ./scripts/validate-network-ports.sh || echo "⚠️  Port mismatches detected (non-blocking)"
-        continue-on-error: true
-
-      - name: Skip Notice
-        if: steps.kubectl-setup.outputs.has_cluster_access != 'true'
-        run: |
-          echo "ℹ️  Deployment verification skipped (no cluster access)"
-          echo ""
-          echo "To enable deployment verification:"
-          echo "  1. Generate kubeconfig with cluster access"
-          echo "  2. Base64 encode: cat kubeconfig | base64 -w0"
-          echo "  3. Add as repository secret: KUBECONFIG_PRODUCTION"
-          echo ""
-          echo "This job will pass but deployment status was not verified."
 
   # =============================================================================
   # LIFECYCLE EVENTS: Report build status to Enclii deployment tracking
@@ -2825,4 +2780,4 @@ jobs:
         run: pytest tests/scripts/test_janua_staging_rbac.py -v
 
       - name: Run workflow contract tests
-        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py tests/scripts/test_build_publish_pin_mode.py tests/scripts/test_gitops_argo_sync.py tests/scripts/test_script_tests_run_in_ci.py -v -rs
+        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_verify_api_rollout.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py tests/scripts/test_build_publish_pin_mode.py tests/scripts/test_gitops_argo_sync.py tests/scripts/test_script_tests_run_in_ci.py -v -rs

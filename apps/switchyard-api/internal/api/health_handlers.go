@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/buildinfo"
 )
 
 // ComponentHealth represents the health status of a component
@@ -233,16 +235,26 @@ func (h *Handler) LivenessProbe(c *gin.Context) {
 // HTTP server itself up and serving anonymous requests?" That is what a
 // public status page should claim about a backend, and nothing more.
 //
-// Returning {ok, service, version, time} keeps the response small, gives
-// operators a way to verify which build answered, and avoids any
+// Returning {ok, service, version, commit, time} keeps the response small,
+// gives operators a way to verify which build answered, and avoids any
 // information disclosure that a deeper health check would expose.
+//
+// commit is the git SHA the image was built from, and is left out of a binary
+// the image build did not make. The deploy pipeline reads it to tell that a
+// pinned image is the one running (scripts/verify-api-rollout.sh). It says
+// nothing this repository does not: the deployed digest is pinned in
+// infra/k8s/production, in the open, by a commit that follows the build's.
 func (h *Handler) PublicHealth(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{
+	body := gin.H{
 		"ok":      true,
 		"service": "switchyard-api",
 		"version": "0.1.0",
 		"time":    time.Now().UTC().Format(time.RFC3339),
-	})
+	}
+	if buildinfo.Commit != "" {
+		body["commit"] = buildinfo.Commit
+	}
+	c.JSON(http.StatusOK, body)
 }
 
 // ReadinessProbe checks if the service is ready to accept traffic
