@@ -138,6 +138,25 @@ does not grant inference authority: use an independent organization-bound
 Janua machine edge with audience `selva-office` and scope `selva:infer`.
 Never forward a person's application/resource token to inference.
 
+### Domain Items
+
+The key that holds the hostname depends on the document:
+
+| Document | Where | Key |
+|----------|-------|-----|
+| `kind: Service` | `spec.domains[]` | `name` |
+| `kind: Project` | `spec.services[].domains[]` | `host` |
+
+An item written with another key (`- domain: app.example.com`, for example)
+declares no hostname. Enclii does not guess: nothing is provisioned for the item
+and it gets no status page entry. Onboarding and `enclii onboard ensure` fail
+the `manifest_domains` step and name each item, and
+`enclii ops domains reconcile` lists it as skipped with the reason.
+
+Correcting the key is what puts the hostname under Enclii. From the next push,
+its DNS record and tunnel route are managed from the manifest, so check first
+how a hostname that is already live is served.
+
 `janua` similarly permits its internal API pods on TCP 8080; the service
 transport is `http://janua-api.janua.svc.cluster.local:80`. Browser authorization
 and token issuer remain the canonical public Janua origin. Generic `https`
@@ -247,7 +266,7 @@ The onboarding pipeline executes a multi-step provisioning workflow:
 
 **Status reporting**: The response includes `step_results` and an overall `status`:
 - `completed` — all steps succeeded
-- `partial` — non-critical steps failed (domain provisioning, secrets, R2, postgres)
+- `partial` — non-critical steps failed (domain items without a hostname, domain provisioning, secrets, R2, postgres)
 - `failed` — a critical step failed (namespace creation or ArgoCD config commit)
 
 ### Preflight Validation

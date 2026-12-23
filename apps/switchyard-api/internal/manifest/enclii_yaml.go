@@ -32,6 +32,11 @@ type EncliiYAMLMeta struct {
 // EncliiYAMLSpec contains the service configuration
 type EncliiYAMLSpec struct {
 	Domains []EncliiYAMLDomain `yaml:"domains,omitempty"`
+
+	// UnnamedDomains are the `domains` items that declare no hostname. The
+	// parser sets them aside so nothing reading Domains meets an empty name.
+	UnnamedDomains []UnnamedDomain `yaml:"-" json:"-"`
+
 	Runtime EncliiYAMLRuntime  `yaml:"runtime,omitempty"`
 	Headers map[string]string  `yaml:"headers,omitempty"`
 	Network *EncliiYAMLNetwork `yaml:"network,omitempty"`
@@ -393,6 +398,7 @@ func parseEncliiYAMLDocument(node *yaml.Node) (*EncliiYAML, error) {
 		}
 		normalizeProjectSpec(&config, projectSpec)
 		applyEncliiYAMLDefaults(&config)
+		setAsideUnnamedDomains(&config, &header.Spec)
 		return &config, nil
 	}
 
@@ -400,6 +406,7 @@ func parseEncliiYAMLDocument(node *yaml.Node) (*EncliiYAML, error) {
 		return nil, fmt.Errorf("failed to parse Service spec: %w", err)
 	}
 	applyEncliiYAMLDefaults(&config)
+	setAsideUnnamedDomains(&config, &header.Spec)
 	return &config, nil
 }
 

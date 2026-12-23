@@ -256,6 +256,10 @@ func manifestServiceNameDocuments(documents []*manifest.EncliiYAML) []*manifest.
 // record ok unconditionally, so an onboarding that registered nothing reported
 // "ok" with every hostname listed as provisioning.
 //
+// An item that declares no hostname has nothing to provision, so it is not part
+// of that count. It fails a step of its own, `manifest_domains`, which says
+// where the item is and what it was written as.
+//
 // Returns the per-hostname result lines the onboarding response reports.
 func (h *Handler) provisionDomainsFromManifest(
 	ctx context.Context,
@@ -267,6 +271,12 @@ func (h *Handler) provisionDomainsFromManifest(
 ) []string {
 	if h == nil || project == nil || len(documents) == 0 {
 		return nil
+	}
+
+	if problems := manifest.UnnamedDomainProblems(documents); len(problems) > 0 {
+		h.recordStep(ctx, steps, "manifest_domains", false, fmt.Errorf(
+			"enclii.yaml has %d domain item(s) that declare no hostname, so nothing was provisioned for them: %s",
+			len(problems), strings.Join(problems, "; ")))
 	}
 
 	if len(manifest.ServiceDocuments(documents)) > 1 {

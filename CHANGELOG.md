@@ -22,6 +22,11 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 > review): the entry on the API's response headers says what the API sends.
 > Nothing was withheld to a private sink.
 
+> Boundary checkpoint (2026-12-23, code and docs change, pending maintainer
+> review): the entry on domain items without a hostname describes product
+> behaviour. It names no project or host. Nothing was withheld to a private
+> sink.
+
 > Boundary checkpoint (2026-12-22, workflow and docs change, pending maintainer
 > review): the entries on digest pins describe a public reusable workflow. They
 > name no deployment, host or secret value. Nothing was withheld to a private
@@ -63,6 +68,7 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - Reusable `build-publish.yml`: a digest pin refused by branch protection fails at once with GitHub's reason, instead of retrying five times and blaming push contention
 - Dashboard: cards, dialogs and menus show their whole frame in current Chrome, not only its corners
 - Dispatch: the large sign-in button has its full height
+- API: a `domains` item in `enclii.yaml` that declares no hostname (`domain:` written where `name:` is read) is reported, by position and by what it says, in onboarding, `enclii onboard ensure`, `enclii ops domains reconcile` and the API log. It no longer adds an entry with no name to the status page's configuration, which the page skipped without a word
 - Landing page and docs site: the tab icon is a valid file
 - NetworkPolicy default-deny across all namespaces
 - Cosign image verification (Audit mode, Enforce pending verification)

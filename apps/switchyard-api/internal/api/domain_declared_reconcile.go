@@ -190,6 +190,17 @@ func planDeclaredDomains(
 		plan.Entries = append(plan.Entries, entry)
 	}
 
+	// An item written with the wrong key is planned as a skip under the hostname
+	// it was given, so a reconcile scoped to that hostname answers with the
+	// reason instead of "not declared".
+	for _, unnamed := range envConfig.Spec.UnnamedDomains {
+		plan.Entries = append(plan.Entries, declaredDomainPlanEntry{
+			Domain: unnamed.WrittenHost,
+			Action: declaredDomainSkip,
+			Reason: unnamed.Problem(),
+		})
+	}
+
 	sort.SliceStable(plan.Entries, func(i, j int) bool {
 		return plan.Entries[i].Domain < plan.Entries[j].Domain
 	})
