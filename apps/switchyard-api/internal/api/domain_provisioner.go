@@ -55,8 +55,12 @@ type declaredDomainOutcome struct {
 	// by hostname alone, as it always was, so a record found already there is
 	// not necessarily this service's; the edge step is what refuses a hostname
 	// another project holds, and EdgeError is where that refusal is returned.
+	// Onboarding answers before its edge step runs, so it asks that question
+	// itself and reports such a hostname as not registered
+	// (withholdDomainsHeldElsewhere).
 	Registered bool `json:"registered"`
-	// Reason says why the hostname has no record. Empty when Registered.
+	// Reason says why the hostname has no record, or why a record that exists
+	// does not count as this project's. Empty when Registered.
 	Reason string `json:"reason,omitempty"`
 	// EdgeError is the edge step's failure for a registered hostname, in the
 	// step's own words: the same text it records on the hostname's own domain

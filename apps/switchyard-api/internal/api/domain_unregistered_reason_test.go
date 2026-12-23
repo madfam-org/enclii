@@ -409,3 +409,70 @@ func TestRegisterDeclaredDomainsRegistersWithoutTheEdge(t *testing.T) {
 		t.Fatalf("unmet sql expectations: %v", err)
 	}
 }
+
+// A dry run says what an apply would do. A hostname whose declared environment
+// does not exist is one the apply leaves without a record, so the plan warns
+// about it; the default environment is created on the way and is not reported.
+func TestOpsDomainsReconcileDryRunWarnsAboutAnEnvironmentThatDoesNotExist(t *testing.T) {
+	h, mock, cleanup := newSQLMockHandler(t)
+	defer cleanup()
+
+	projectID, serviceID := uuid.New(), uuid.New()
+	const preview, live = "preview.example.com", "app.example.com"
+
+	expectDomainRecordExists(mock, live, false)
+	expectDomainRecordExists(mock, preview, false)
+	expectNoEnvironment(mock, projectID, "staging")
+
+	resp := h.planDeclaredDomainReconcile(context.Background(), "ops.domains.reconcile", "op_test",
+		operatorOperationRequest{DryRun: true},
+		declaredDomainSource{
+			Service: &types.Service{ID: serviceID, ProjectID: projectID, Name: "web"},
+			Manifest: serviceManifest("web",
+				manifest.EncliiYAMLDomain{Name: live, Environment: "production"},
+				manifest.EncliiYAMLDomain{Name: preview, Environment: "staging"}),
+		})
+
+	if !resp.DryRun || resp.Status != "ready_to_apply" {
+		t.Fatalf("response = dry_run %v %q, want a dry run ready to apply", resp.DryRun, resp.Status)
+	}
+	want := preview + ` declares environment "staging", which does not exist in this project`
+	if warningNaming(resp.Warnings, want) == "" {
+		t.Errorf("warnings = %v, want one naming %q", resp.Warnings, want)
+	}
+	if got := warningNaming(resp.Warnings, live); got != "" {
+		t.Errorf("warnings name %s (%q), want none: its environment is the default one, which the apply creates", live, got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sql expectations: %v", err)
+	}
+}
+
+// A lookup that failed is not an environment that is missing: the plan says
+// nothing about it.
+func TestOpsDomainsReconcileDryRunDoesNotCallAFailedReadAMissingEnvironment(t *testing.T) {
+	h, mock, cleanup := newSQLMockHandler(t)
+	defer cleanup()
+
+	projectID, serviceID := uuid.New(), uuid.New()
+	const preview = "preview.example.com"
+
+	expectDomainRecordExists(mock, preview, false)
+	mock.ExpectQuery(`FROM environments WHERE project_id = \$1 AND name = \$2`).
+		WithArgs(projectID, "staging").
+		WillReturnError(errors.New("connection reset"))
+
+	resp := h.planDeclaredDomainReconcile(context.Background(), "ops.domains.reconcile", "op_test",
+		operatorOperationRequest{DryRun: true},
+		declaredDomainSource{
+			Service:  &types.Service{ID: serviceID, ProjectID: projectID, Name: "web"},
+			Manifest: serviceManifest("web", manifest.EncliiYAMLDomain{Name: preview, Environment: "staging"}),
+		})
+
+	if got := warningNaming(resp.Warnings, "does not exist"); got != "" {
+		t.Errorf("warnings = %v, want none about a missing environment", resp.Warnings)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sql expectations: %v", err)
+	}
+}

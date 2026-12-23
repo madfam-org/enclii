@@ -718,7 +718,9 @@ the response is where its reason is. A declaration the plan skips (an
 unreadable hostname or `external:` value) is not in `stillMissing`; its reason
 is on its `planned` and `observed` entries, as before. A project with no
 `production` environment yet gets one during the apply; any other environment
-a manifest names has to exist first.
+a manifest names has to exist first. A dry run says so ahead of the apply: a
+hostname it plans to create under an environment the project does not have
+gets a warning naming the hostname and the environment.
 
 A hostname that has a record but was refused or failed at the edge (the DNS
 record, the custom hostname, or a hostname another project holds) gets a

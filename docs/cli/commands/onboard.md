@@ -92,7 +92,9 @@ needed first. The `domain_provisioning` step is `ok` only when every declared
 hostname has a record. Otherwise it is `failed` (overall `partial`) and its
 detail names each hostname left out with the reason; a hostname that reached
 registration and was left out is also marked `(not provisioned: <reason>)` in
-the `Domains:` list.
+the `Domains:` list. A hostname whose existing record belongs to another
+project counts as left out: it is marked the same way, with the refusal as its
+reason, and nothing is routed for it.
 
 If `--preflight` is set, manifest validation runs first via `POST /v1/admin/onboard/preflight`. Violations (Kyverno policy failures, YAML parse errors) are printed and the command exits without onboarding.
 

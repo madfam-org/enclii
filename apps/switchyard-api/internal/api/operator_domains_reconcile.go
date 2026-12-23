@@ -13,6 +13,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -166,6 +167,18 @@ func (h *Handler) handleOpsDomainsReconcileDryRun(ctx context.Context, operation
 		}
 	}
 
+	return h.planDeclaredDomainReconcile(ctx, operation, operationID, req, source)
+}
+
+// planDeclaredDomainReconcile is the dry run once the service and its manifest
+// are in hand: it reads, and changes nothing.
+func (h *Handler) planDeclaredDomainReconcile(
+	ctx context.Context,
+	operation string,
+	operationID string,
+	req operatorOperationRequest,
+	source declaredDomainSource,
+) operatorOperationResponse {
 	host := selectDomainHostService([]*types.Service{source.Service}, source.Manifest)
 	scoped := hostnameScopedDomain(req)
 	plan := filterPlanToHostname(
@@ -184,6 +197,7 @@ func (h *Handler) handleOpsDomainsReconcileDryRun(ctx context.Context, operation
 	if len(plan.Entries) == 0 {
 		warnings = append(warnings, "enclii.yaml declares no domains for this service")
 	}
+	warnings = append(warnings, h.missingEnvironmentWarnings(source.Service, plan)...)
 
 	return operatorOperationResponse{
 		OperationID: operationID,
@@ -374,6 +388,40 @@ func (h *Handler) applyDeclaredDomainReconcile(
 			"re-run this operation freely; it is idempotent and re-asserts rather than duplicates",
 		},
 	}, statusCode
+}
+
+// missingEnvironmentWarnings names, for a dry run, each hostname an apply would
+// leave without a record because the environment it declares does not exist.
+//
+// It mirrors what the apply does with the same declaration
+// (environmentForDeclaredDomain): the default environment is created on the
+// way, so it is never reported here; any other environment has to exist first.
+// Only a lookup that answered "no such environment" is reported. A lookup that
+// failed says nothing about the environment, and the plan is not made to.
+func (h *Handler) missingEnvironmentWarnings(service *types.Service, plan declaredDomainPlan) []string {
+	if h == nil || h.repos == nil || h.repos.Environments == nil || service == nil {
+		return nil
+	}
+
+	var warnings []string
+	missing := map[string]bool{}
+	for _, entry := range plan.Entries {
+		if entry.Action != declaredDomainCreate || entry.Environment == defaultProductionEnvironmentName {
+			continue
+		}
+		absent, looked := missing[entry.Environment]
+		if !looked {
+			env, err := h.repos.Environments.GetByProjectAndName(service.ProjectID, entry.Environment)
+			absent = env == nil && errors.Is(err, sql.ErrNoRows)
+			missing[entry.Environment] = absent
+		}
+		if absent {
+			warnings = append(warnings, fmt.Sprintf(
+				"%s declares environment %q, which does not exist in this project: an apply leaves the hostname without a record until the environment is created",
+				entry.Domain, entry.Environment))
+		}
+	}
+	return warnings
 }
 
 // unregisteredDomainReasons maps each hostname that is still missing to the
