@@ -27,6 +27,10 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 > name no deployment, host or secret value. Nothing was withheld to a private
 > sink.
 
+> Boundary checkpoint (2026-12-23, code and docs change, pending maintainer
+> review): the entry on `status.enabled: false` describes product behaviour. It
+> names no project or host. Nothing was withheld to a private sink.
+
 ### Added
 - Reusable `build-publish.yml`: `pin_mode: pull-request` proposes the digest pin on a branch, for repositories whose `main` requires status checks. The default is still the direct push
 - API: every answer carries security headers (a Content-Security-Policy that loads and frames nothing, HSTS for the API's own host, `nosniff`, a referrer and a permissions policy); the silent sign-in page has a policy of its own
@@ -55,6 +59,7 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - API: the silent sign-in callback page is built in one place, and browsers are told not to store it
 
 ### Fixed
+- Status page: `status.enabled: false` in `enclii.yaml` is honoured. The project's entries are not published, an entry already on the page leaves on the next regenerate, and `enclii onboard ensure` clears the copy saved at onboarding
 - Reusable `build-publish.yml`: a digest pin refused by branch protection fails at once with GitHub's reason, instead of retrying five times and blaming push contention
 - Dashboard: cards, dialogs and menus show their whole frame in current Chrome, not only its corners
 - Dispatch: the large sign-in button has its full height

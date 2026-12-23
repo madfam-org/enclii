@@ -295,7 +295,7 @@ Creates or updates a Kubernetes Secret through Enclii's audited provisioning API
 enclii admin status regenerate --force
 ```
 
-Regenerates the public status page configmaps from the Enclii source of truth: core platform services plus every onboarded project's `enclii.yaml` `status.entries[]`. The Switchyard API commits any resulting diff to the Enclii repository for ArgoCD reconciliation. `--force` confirms the regeneration.
+Regenerates the public status page configmaps from the Enclii source of truth: core platform services plus every onboarded project's `enclii.yaml` `status.entries[]`, except the ones a project turned off with `status.enabled: false`. The Switchyard API commits any resulting diff to the Enclii repository for ArgoCD reconciliation. `--force` confirms the regeneration.
 
 ## Tenants (master-admin acting-as)
 

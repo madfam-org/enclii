@@ -293,10 +293,7 @@ func (h *Handler) EnsureOnboarding(c *gin.Context) {
 	if encliiConfig != nil {
 		ensureSnapshot["enclii_yaml_found"] = true
 	}
-	if len(statusEntries) > 0 {
-		ensureSnapshot["status_entries"] = statusEntries
-		ensureSnapshot["desired_state"].(map[string]interface{})["status_entries_count"] = len(statusEntries)
-	}
+	recordStatusEntriesInSnapshot(ensureSnapshot, ensureSnapshot["desired_state"].(map[string]interface{}), encliiDocs, statusEntries)
 	ensureSnapshot["argocd_registration_mode"] = argocdRegistration.Mode
 	if argocdRegistration.Action != "" {
 		ensureSnapshot["argocd_registration_action"] = argocdRegistration.Action

@@ -197,10 +197,11 @@ func TestShouldSkipPreflightObjectSkipsKustomizationControlFile(t *testing.T) {
 
 func TestRegisterStatusEntriesProjectsSnapshotEntries(t *testing.T) {
 	h := &Handler{}
+	enabled := true
 	cfg := &manifest.EncliiYAML{
 		Spec: manifest.EncliiYAMLSpec{
 			Status: &manifest.EncliiYAMLStatus{
-				Enabled: true,
+				Enabled: &enabled,
 				Entries: []manifest.EncliiYAMLStatusEntry{
 					{
 						Name:        "API",
@@ -236,7 +237,7 @@ func TestRegisterStatusEntriesDerivesDomainsWhenEnabledWithoutEntries(t *testing
 	enabled := true
 	cfg := &manifest.EncliiYAML{
 		Spec: manifest.EncliiYAMLSpec{
-			Status: &manifest.EncliiYAMLStatus{Enabled: enabled},
+			Status: &manifest.EncliiYAMLStatus{Enabled: &enabled},
 			Domains: []manifest.EncliiYAMLDomain{
 				{Name: "app.example.test"},
 			},
