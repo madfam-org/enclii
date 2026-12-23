@@ -308,6 +308,16 @@ func FetchAndParseDocuments(ctx context.Context, logger logging.Logger, githubTo
 			logging.String("documents", strings.Join(DocumentNames(documents), ", ")))
 	}
 
+	// A push and a status regenerate have nowhere else to say this. Onboarding
+	// also fails a step for it.
+	if problems := UnnamedDomainProblems(documents); len(problems) > 0 {
+		logger.Warn(ctx, "enclii.yaml has domain items that declare no hostname; nothing is provisioned or listed for them",
+			logging.String("repo", repoFullName),
+			logging.String("git_sha", gitSHA),
+			logging.Int("item_count", len(problems)),
+			logging.String("detail", strings.Join(problems, "; ")))
+	}
+
 	return documents
 }
 
