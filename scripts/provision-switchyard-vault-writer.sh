@@ -744,6 +744,23 @@ path "secret/data/polygloss/*" {
 path "secret/metadata/polygloss/*" {
   capabilities = ["read", "list"]
 }
+# curata — added 2026-12-24 with intake target curata/oidc-janua (exact
+# path). The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/curata/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=curata
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/curata" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/curata" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/curata/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/curata/*" {
+  capabilities = ["read", "list"]
+}
 EOF
 
 log "Writing Vault policy ${POLICY_NAME}..."

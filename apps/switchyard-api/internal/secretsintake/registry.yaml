@@ -2190,6 +2190,19 @@ targets:
       - janua_client_id
       - janua_client_secret
 
+  # curata (2026-12-24): both keys land in secret/curata, read by the
+  # `curata-janua` ExternalSecret (namespace curata):
+  #   `enclii --profile admin secrets provision oidc --platform curata --intake-profile default`
+  curata/oidc-janua:
+    label: Curata Janua OAuth client
+    description: Confidential login client of curata-app.madfam.io, filed by `enclii secrets provision oidc --platform curata`. Values never stored in source.
+    vault_path: secret/curata
+    namespace: curata
+    external_secret: curata-janua  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - janua_client_id
+      - janua_client_secret
+
   # Isolated training/staging custody: values never stored in source.
   crea-sim/ui-oidc:
     label: Training UI human OAuth client
