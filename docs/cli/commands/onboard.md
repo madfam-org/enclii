@@ -113,7 +113,7 @@ its own, `manifest_domains`, whose detail gives the item's position and what it
 says. See
 [Domain Items](../../guides/ONBOARDING_GUIDE.md#domain-items).
 
-If `--preflight` is set, manifest validation runs first via `POST /v1/admin/onboard/preflight`. Violations (Kyverno policy failures, YAML parse errors) are printed and the command exits without onboarding.
+If `--preflight` is set, manifest validation runs first via `POST /v1/admin/onboard/preflight`. Violations (Kyverno policy failures, YAML parse errors, a [NetworkPolicy that Enclii also writes](../../guides/ONBOARDING_GUIDE.md#requirements)) are printed and the command exits without onboarding.
 
 Notes are printed under `Preflight note(s):` and do not stop onboarding. On a first onboarding the project namespace does not exist yet, so the admission dry run of namespaced objects is skipped and reported as a note; static checks and cluster-scoped objects are still validated. See [Preflight Validation](../../guides/ONBOARDING_GUIDE.md#preflight-validation) for how to run the full check after onboarding.
 

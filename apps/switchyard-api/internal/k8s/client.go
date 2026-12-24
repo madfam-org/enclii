@@ -226,12 +226,16 @@ func (c *Client) EnsureNamespace(ctx context.Context, namespace string) error {
 	return nil
 }
 
+// DefaultDenyPolicyName is the NetworkPolicy Enclii creates and owns in every
+// project namespace.
+const DefaultDenyPolicyName = "default-deny"
+
 // ensureDefaultDenyPolicy creates a default-deny NetworkPolicy that blocks all
 // ingress and egress traffic except DNS. Service-specific allow rules are added
 // by the reconciler when services are deployed.
 func (c *Client) ensureDefaultDenyPolicy(ctx context.Context, namespace string) error {
 	npClient := c.Clientset.NetworkingV1().NetworkPolicies(namespace)
-	const policyName = "default-deny"
+	const policyName = DefaultDenyPolicyName
 
 	_, err := npClient.Get(ctx, policyName, metav1.GetOptions{})
 	if err == nil {

@@ -321,6 +321,23 @@ func FetchAndParseDocuments(ctx context.Context, logger logging.Logger, githubTo
 	return documents
 }
 
+// ReadDocuments reads the same documents as FetchAndParseDocuments, for a
+// caller that must tell "there is no enclii.yaml" (nil, nil) from "it could not
+// be read" (an error). GitHub answers "not found" for a private repository the
+// token cannot see, so such a caller must have read something else from the
+// repository first.
+func ReadDocuments(ctx context.Context, githubToken, repoFullName, gitSHA string) ([]*EncliiYAML, error) {
+	owner, repo, ok := strings.Cut(repoFullName, "/")
+	if !ok {
+		return nil, fmt.Errorf("invalid repository full name %q", repoFullName)
+	}
+	content, err := fetchGitHubRawFile(ctx, githubToken, owner, repo, "enclii.yaml", gitSHA)
+	if err != nil || content == nil {
+		return nil, err
+	}
+	return ParseEncliiYAMLDocuments(content)
+}
+
 // FetchAndParseForService fetches enclii.yaml and returns the document that
 // declares the named service.
 //
