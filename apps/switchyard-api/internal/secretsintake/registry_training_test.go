@@ -147,3 +147,30 @@ func TestTelemetryUmamiAccessIsItsOwnTarget(t *testing.T) {
 		}
 	}
 }
+
+// RFC 0104 INV-46 (2026-12-24): the staff sign-in's client pair is filed by the
+// OIDC provisioner and its cookie key by --generate, so each has its own target
+// and neither run asks for the other's values. One ExternalSecret reads both.
+func TestTelemetryUmamiSigninTargets(t *testing.T) {
+	client, err := GetTarget("telemetry-umami/oidc-janua")
+	require.NoError(t, err)
+	require.Equal(t, []string{"umami_signin_client_id", "umami_signin_client_secret"}, client.Keys)
+	session, err := GetTarget("telemetry-umami/signin-session")
+	require.NoError(t, err)
+	require.Equal(t, []string{"umami_signin_cookie_secret"}, session.Keys)
+	signin := append(append([]string{}, client.Keys...), session.Keys...)
+	for _, target := range []Target{client, session} {
+		require.Equal(t, "secret/telemetry-gate", target.VaultPath)
+		require.Equal(t, "telemetry", target.Namespace)
+		require.Equal(t, "telemetry-umami-signin-secrets", target.ExternalSecret)
+		require.Nil(t, target.Generate)
+	}
+	for _, id := range []string{"telemetry-umami/runtime", "telemetry-umami/access", "telemetry-gate/runtime"} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, client.ExternalSecret)
+		for _, k := range signin {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}

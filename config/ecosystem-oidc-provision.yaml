@@ -2851,6 +2851,41 @@ platforms:
         - authorization_code
 
   # ---------------------------------------------------------------------------
+  # The staff sign-in in front of the public-site analytics screens
+  # (analytics.madfam.io, RFC 0104 INV-46). CONFIDENTIAL: oauth2-proxy runs
+  # authorization_code + PKCE (S256) and exchanges the code with the client
+  # secret. It asks for `openid email` and nothing else and never refreshes: a
+  # session ends and the person signs in again. Who may enter is decided there,
+  # by account id, not by this client and not by the address alone.
+  #
+  # The pair lands in secret/telemetry-gate, read by the ExternalSecret
+  # `telemetry-umami-signin-secrets`. Its cookie key is a separate intake target
+  # (telemetry-umami/signin-session), so a re-run here never signs anybody out.
+  # NOT pinned with a client_id: the first run creates the client; pin the
+  # printed jnc_… id here (both copies) after it.
+  # ---------------------------------------------------------------------------
+  telemetry-umami:
+    intake_target: telemetry-umami/oidc-janua
+    intake_key_map:
+      umami_signin_client_id: client_id
+      umami_signin_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: MADFAM Analytics
+      client_key: telemetry-umami  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: telemetry-umami
+      description: MADFAM Analytics (analytics.madfam.io) — confidential OIDC authorization-code client for the staff sign-in
+      is_confidential: true
+      website_url: https://analytics.madfam.io
+      redirect_uris:
+        - https://analytics.madfam.io/oauth2/callback
+      allowed_scopes:
+        - openid
+        - email
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
   # Symbiosis-HCM browser consoles (hcm-admin.madfam.io, hcm-app.madfam.io).
   # PUBLIC browser PKCE login, copied byte for byte from symbiosis-hcm's
   # janua.client.yaml, which pins this id. No intake target, no silent SSO.
