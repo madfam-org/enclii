@@ -1,23 +1,29 @@
+// Every shade of a stock colour family answers with one colour of the palette
+// in app/globals.css, so `text-green-400` and `bg-green-500/20` are the green
+// lamp and nothing in Dispatch can drift from it (the One Palette Rule).
+const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+const family = (token) => Object.fromEntries(shades.map((shade) => [shade, `hsl(var(${token}))`]))
+const monospace = ['var(--font-geist-mono)', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace']
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  // Dispatch always uses Solarpunk theme (dark mode forced)
+  // Dispatch is always the night scheme
   darkMode: ['class', '[data-theme="solarpunk"]'],
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
     './app/**/*.{js,ts,jsx,tsx,mdx}',
+    // The shared controls: without this a size or variant no page happens to
+    // spell out, such as the large button, has no styles.
+    '../../packages/ui-components/src/components/ui/!(*.stories).tsx',
   ],
   theme: {
     extend: {
-      fontFamily: {
-        sans: ['var(--font-geist-sans)', 'system-ui', 'sans-serif'],
-        mono: ['var(--font-geist-mono)', 'JetBrains Mono', 'monospace'],
-        // Dispatch uses mono for display (terminal aesthetic)
-        display: ['JetBrains Mono', 'var(--font-geist-mono)', 'monospace'],
-      },
+      // One monospace family for everything (see DESIGN.md).
+      fontFamily: { sans: monospace, mono: monospace },
       colors: {
         // =================================================================
-        // SEMANTIC COLORS (Solarpunk Theme - Forced)
+        // SEMANTIC COLORS
         // =================================================================
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
@@ -54,18 +60,18 @@ module.exports = {
         },
 
         // =================================================================
-        // SOLARPUNK PALETTE (Bioluminescent)
+        // STOCK FAMILIES, ANSWERED FROM THE PALETTE
         // =================================================================
-        solarpunk: {
-          glow: 'hsl(var(--solarpunk-glow))',
-          'glow-muted': 'hsl(var(--solarpunk-glow-muted))',
-          substrate: 'hsl(var(--solarpunk-substrate))',
-          'substrate-elevated': 'hsl(var(--solarpunk-substrate-elevated))',
-          chlorophyll: '#00ff9d',
-          amber: '#ffb347',
-          coral: '#ff6b6b',
-          moss: '#2d5a27',
-        },
+        green: family('--status-success'),
+        emerald: family('--status-success'),
+        amber: family('--status-warning'),
+        yellow: family('--status-warning'),
+        orange: family('--status-warning'),
+        red: family('--status-error'),
+        blue: family('--status-info'),
+        cyan: family('--status-info'),
+        gray: family('--status-neutral'),
+        purple: family('--kind-violet'),
 
         // =================================================================
         // SEMANTIC STATUS COLORS (Dispatch-specific)
@@ -108,26 +114,9 @@ module.exports = {
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
       },
-      boxShadow: {
-        // Solarpunk bioluminescent glow effects
-        'glow-sm': '0 0 10px hsl(var(--solarpunk-glow) / 0.3)',
-        glow: '0 0 20px hsl(var(--solarpunk-glow) / 0.4)',
-        'glow-lg': '0 0 40px hsl(var(--solarpunk-glow) / 0.5)',
-      },
-      animation: {
-        'pulse-glow': 'pulse-glow 2s ease-in-out infinite',
-        'terminal-blink': 'terminal-blink 1s step-end infinite',
-      },
-      keyframes: {
-        'pulse-glow': {
-          '0%, 100%': { opacity: '1', filter: 'brightness(1)' },
-          '50%': { opacity: '0.8', filter: 'brightness(1.2)' },
-        },
-        'terminal-blink': {
-          '0%, 100%': { opacity: '1' },
-          '50%': { opacity: '0' },
-        },
-      },
+      // Flat by design (see DESIGN.md). Focus rings are unaffected; Tailwind
+      // draws those separately.
+      boxShadow: { sm: 'none', DEFAULT: 'none', md: 'none', lg: 'none', xl: 'none', '2xl': 'none' },
     },
   },
   plugins: [],

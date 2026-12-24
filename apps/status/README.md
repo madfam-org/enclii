@@ -15,7 +15,8 @@ Internal name: `enclii-status`. Runs on port 4204 per
 - 24h timeline with adaptive window sizing
 - Atom feed (`/feed.xml`)
 - Incident JSON API (`/api/incidents`) with ADMIN_SECRET-gated writes
-- Dark/light theme
+- Dark/light theme, in the ASCII language of [`DESIGN.md`](../../DESIGN.md);
+  `app/ascii.css`, `lib/ascii-art` and `components/ascii-art` are generated
 - **Component grouping by product family** (RFC 0002 S1) — two-level
   collapsible accordion, persisted per-user in localStorage
 - **Statuspage-compatible `/api/v2/summary.json`** (RFC 0002 S2) — shim

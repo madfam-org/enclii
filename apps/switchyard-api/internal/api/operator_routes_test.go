@@ -23,15 +23,38 @@ func TestOperatorRoutesRequireDatabasePlatformRank(t *testing.T) {
 		{http.MethodPost, "/v1/ops/apps/retire"},
 		{http.MethodPost, "/v1/ops/apps/rollback"},
 		{http.MethodPost, "/v1/ops/pods/restart"},
+		{http.MethodPost, "/v1/ops/logging/delivery"},
 		{http.MethodPost, "/v1/ops/storage/prune-detached"},
 		{http.MethodPost, "/v1/ops/addons/backup-credential"},
+		{http.MethodPost, "/v1/ops/addons/memory"},
+		{http.MethodPost, "/v1/ops/secrets/provision-cloudflare-analytics"},
+		{http.MethodPost, "/v1/ops/secrets/provision-cloudflare-%61nalytics"},
+		{http.MethodPost, "/v1/providers/cloudflare/r2"},
+		{http.MethodPost, "/v1/providers/cloudflare/%722"},
 		{http.MethodPost, "/v1/ops/pods/%72estart"},
 		{http.MethodPost, "/v1/ops/inventory/topology"},
 		{http.MethodPost, "/v1/ops/inventory/applications"},
 		{http.MethodPost, "/v1/ops/inventory/volumes"},
 		{http.MethodPost, "/v1/ops/inventory/network-policies"},
+		{http.MethodPost, "/v1/ops/inventory/backup-policy"},
+		{http.MethodPost, "/v1/ops/inventory/backup-dns"},
+		{http.MethodPost, "/v1/ops/inventory/backup-space"},
+		{http.MethodPost, "/v1/ops/inventory/write-drain"},
+		{http.MethodPost, "/v1/ops/inventory/wal-queue"},
 		{http.MethodPost, "/v1/ops/%69nventory/topology"},
 		{http.MethodPost, "/v1/ops/inventory%2Ftopology"},
+		// An edge redirect answers for hostnames in a shared zone, so it needs
+		// the rank too, dry run included.
+		{http.MethodPost, "/v1/providers/cloudflare/redirect-apply"},
+		{http.MethodPost, "/v1/providers/cloudflare/%72edirect-apply"},
+		// Retiring a hostname deletes a route and a record in the platform
+		// tunnel and a shared zone: platform rank, dry run included.
+		{http.MethodPost, "/v1/providers/cloudflare/route-delete"},
+		{http.MethodPost, "/v1/providers/cloudflare/%72oute-delete"},
+		// The Web Analytics switch writes an account-level site for any zone in
+		// the shared account: platform rank, dry run included.
+		{http.MethodPost, "/v1/providers/cloudflare/web-analytics-apply"},
+		{http.MethodPost, "/v1/providers/cloudflare/%77eb-analytics-apply"},
 	}
 	for _, enforce := range []string{"true", "false"} {
 		t.Run("tenant_enforce="+enforce, func(t *testing.T) {
@@ -122,6 +145,8 @@ func TestLegacyOperatorRoutesRetainAdminRoleDuringInventoryRollout(t *testing.T)
 		{http.MethodPost, "/v1/ops/pods/diagnose"},
 		{http.MethodGet, "/v1/providers/capabilities"},
 		{http.MethodPost, "/v1/providers/cloudflare/dns-apply"},
+		// The redirect read stays with its neighbours.
+		{http.MethodPost, "/v1/providers/cloudflare/redirects"},
 	}
 	for _, route := range routes {
 		for _, role := range []string{"admin", "superadmin", "developer", "viewer", "platform_admin", "tenant_admin", ""} {

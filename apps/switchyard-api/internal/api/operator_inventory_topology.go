@@ -27,17 +27,18 @@ type inventoryCondition struct {
 	Reason string `json:"reason,omitempty"`
 }
 type inventoryNode struct {
-	Name        string               `json:"name"`
-	Role        string               `json:"role"`
-	Status      string               `json:"status"`
-	Conditions  []inventoryCondition `json:"conditions"`
-	Kubelet     string               `json:"kubelet_version,omitempty"`
-	OS          string               `json:"os_image,omitempty"`
-	Capacity    inventoryResources   `json:"capacity"`
-	Allocatable inventoryResources   `json:"allocatable"`
-	Used        inventoryUsed        `json:"used"`
-	Taints      []corev1.Taint       `json:"taints"`
-	Labels      map[string]string    `json:"labels"`
+	Unschedulable bool                 `json:"unschedulable"`
+	Name          string               `json:"name"`
+	Role          string               `json:"role"`
+	Status        string               `json:"status"`
+	Conditions    []inventoryCondition `json:"conditions"`
+	Kubelet       string               `json:"kubelet_version,omitempty"`
+	OS            string               `json:"os_image,omitempty"`
+	Capacity      inventoryResources   `json:"capacity"`
+	Allocatable   inventoryResources   `json:"allocatable"`
+	Used          inventoryUsed        `json:"used"`
+	Taints        []corev1.Taint       `json:"taints"`
+	Labels        map[string]string    `json:"labels"`
 }
 type inventoryContainer struct {
 	Name  string `json:"name"`
@@ -45,14 +46,15 @@ type inventoryContainer struct {
 	Ready bool   `json:"ready"`
 }
 type inventoryPod struct {
-	Name       string               `json:"name"`
-	Namespace  string               `json:"namespace"`
-	Node       string               `json:"node"`
-	Phase      string               `json:"phase"`
-	Ready      string               `json:"ready"`
-	Restarts   int32                `json:"restart_count"`
-	Containers []inventoryContainer `json:"containers"`
-	Age        int64                `json:"age_seconds"`
+	EffectiveRequests *inventoryPodRequests `json:"effective_requests"`
+	Name              string                `json:"name"`
+	Namespace         string                `json:"namespace"`
+	Node              string                `json:"node"`
+	Phase             string                `json:"phase"`
+	Ready             string                `json:"ready"`
+	Restarts          int32                 `json:"restart_count"`
+	Containers        []inventoryContainer  `json:"containers"`
+	Age               int64                 `json:"age_seconds"`
 }
 type inventoryNamespace struct {
 	Name             string         `json:"name"`
@@ -170,7 +172,7 @@ func (h *Handler) readInventoryTopology(ctx context.Context) (inventoryTopology,
 		}
 		nodeIndexes[node.Name] = len(out.Nodes)
 		out.Nodes = append(out.Nodes, inventoryNode{Name: node.Name, Role: role, Status: status, Conditions: conditions,
-			Kubelet: node.Status.NodeInfo.KubeletVersion, OS: node.Status.NodeInfo.OSImage,
+			Unschedulable: node.Spec.Unschedulable, Kubelet: node.Status.NodeInfo.KubeletVersion, OS: node.Status.NodeInfo.OSImage,
 			Capacity: resourceInventory(node.Status.Capacity), Allocatable: resourceInventory(node.Status.Allocatable), Taints: taints, Labels: labels})
 	}
 	namespaceStats := map[string]*inventoryNamespace{}
@@ -200,7 +202,11 @@ func (h *Handler) readInventoryTopology(ctx context.Context) (inventoryTopology,
 		if phase == "" {
 			phase = "Unknown"
 		}
-		item := inventoryPod{Name: pod.Name, Namespace: pod.Namespace, Node: pod.Spec.NodeName, Phase: phase, Ready: fmt.Sprintf("%d/%d", ready, total), Restarts: restarts, Age: age, Containers: []inventoryContainer{}}
+		item := inventoryPod{
+			Name: pod.Name, Namespace: pod.Namespace, Node: pod.Spec.NodeName, Phase: phase,
+			Ready: fmt.Sprintf("%d/%d", ready, total), Restarts: restarts, Age: age,
+			Containers: []inventoryContainer{}, EffectiveRequests: inventoryEffectiveRequests(&pod),
+		}
 		for _, container := range pod.Spec.Containers {
 			item.Containers = append(item.Containers, inventoryContainer{container.Name, container.Image, states[container.Name].Ready})
 		}

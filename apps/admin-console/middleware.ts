@@ -8,6 +8,7 @@ import {
   extractRoles as _extractRoles,
   platformRankFromClaims as _platformRankFromClaims,
 } from './lib/auth-helpers'
+import { checkTenantZero, TENANT_ZERO_REFUSAL_MESSAGE } from './lib/tenant-zero'
 
 /**
  * Dispatch Middleware - Infrastructure Operator Access Control
@@ -20,6 +21,9 @@ import {
  * 2. Email domain must be from an allowed domain (configurable via env)
  * 3. User role must be an operator-level role (superadmin, admin, operator)
  * 4. ADR-003: if the token STATES the platform rank, it must not state false
+ * 5. RFC 0102 IR-3: Switchyard must say the caller is tenant zero (platform
+ *    rank AND membership of the operating team). Report-only until
+ *    ENCLII_TENANT_ZERO_ENFORCE is on; see lib/tenant-zero.ts.
  *
  * ADR-003 AND WHY STEP 4 IS SHAPED THE WAY IT IS
  * ----------------------------------------------
@@ -198,6 +202,22 @@ export async function middleware(request: NextRequest) {
     }
 
     return NextResponse.redirect(new URL('/access-denied', request.url))
+  }
+
+  // RFC 0102 IR-3: all of Dispatch is tenant zero's. Unlike step 4, this asks
+  // the API, which holds both halves of the answer. This is what closes the
+  // API routes that call Kubernetes directly, which no Switchyard guard sees.
+  const tenantZero = await checkTenantZero(token, pathname)
+  if (!tenantZero.admit) {
+    if (pathname.startsWith('/api/')) {
+      return new NextResponse(
+        JSON.stringify({ error: 'Forbidden', message: TENANT_ZERO_REFUSAL_MESSAGE, reason: tenantZero.reason }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    const denied = new URL('/access-denied', request.url)
+    denied.searchParams.set('reason', tenantZero.reason ?? 'not_tenant_zero')
+    return NextResponse.redirect(denied)
   }
 
   return addSecurityHeaders(NextResponse.next())

@@ -418,8 +418,17 @@ func (p *R2Provisioner) MintBucketToken(ctx context.Context, bucketName string) 
 		return nil, fmt.Errorf("decode token result: %w", err)
 	}
 	if result.ID == "" || result.Value == "" {
+		// A token that exists but whose value never arrived can be used by
+		// nobody and tracked by nobody: revoke it before reporting.
+		revoked := "no token id was returned, so there is nothing to revoke"
+		if result.ID != "" {
+			revoked = "the token " + result.ID + " was revoked"
+			if revokeErr := p.RevokeToken(ctx, result.ID); revokeErr != nil {
+				revoked = fmt.Sprintf("revoking the token %s failed (%v): revoke it in Cloudflare", result.ID, revokeErr)
+			}
+		}
 		return nil, fmt.Errorf("cloudflare returned an incomplete API token for bucket %q "+
-			"(id present: %t, value present: %t)", bucketName, result.ID != "", result.Value != "")
+			"(id present: %t, value present: %t); %s", bucketName, result.ID != "", result.Value != "", revoked)
 	}
 
 	// token_id is the Access Key ID — the non-secret half of the pair, and the
@@ -444,9 +453,15 @@ func (p *R2Provisioner) MintBucketToken(ctx context.Context, bucketName string) 
 // The IDs are stable per account but are not documented as constants, so they
 // are resolved at call time rather than hardcoded.
 func (p *R2Provisioner) lookupPermissionGroup(ctx context.Context, name string) (string, error) {
+	return p.lookupPermissionGroupInScope(ctx, name, r2BucketScope)
+}
+
+// lookupPermissionGroupInScope is lookupPermissionGroup for any scope, so an
+// account-scoped group (the analytics read token) resolves the same way.
+func (p *R2Provisioner) lookupPermissionGroupInScope(ctx context.Context, name, scope string) (string, error) {
 	q := url.Values{}
 	q.Set("name", name)
-	q.Set("scope", r2BucketScope)
+	q.Set("scope", scope)
 
 	status, respBody, err := p.do(ctx, http.MethodGet,
 		fmt.Sprintf("/accounts/%s/tokens/permission_groups?%s", p.accountID, q.Encode()), nil)
@@ -472,7 +487,7 @@ func (p *R2Provisioner) lookupPermissionGroup(ctx context.Context, name string) 
 		}
 	}
 	return "", fmt.Errorf("cloudflare permission group %q (scope %s) not found on account %s — "+
-		"cannot scope an R2 token to a single bucket without it", name, r2BucketScope, p.accountID)
+		"cannot mint a token scoped to it", name, scope, p.accountID)
 }
 
 // RevokeToken deletes a previously minted account-owned API token.

@@ -9,7 +9,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { TemplateCard } from "@/components/templates/TemplateCard";
 import { DeployTemplateModal } from "@/components/templates/DeployTemplateModal";
 import { ImportTemplateModal } from "@/components/templates/ImportTemplateModal";
-import { Github, Star, Search, X, LayoutTemplate } from "lucide-react";
+import { Github, Star, Search, X } from "lucide-react";
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 // Template types matching the API
 export type TemplateCategory = 'fullstack' | 'frontend' | 'backend' | 'api' | 'database' | 'microservice' | 'monorepo' | 'static';
@@ -339,9 +340,7 @@ export default function TemplatesPage() {
         <Card>
           <CardContent className="py-16">
             <div className="text-center">
-              <div className="mx-auto w-16 h-16 mb-4 rounded-full bg-muted flex items-center justify-center">
-                <LayoutTemplate className="w-8 h-8 text-muted-foreground" />
-              </div>
+              <AsciiScene show="end" className="mb-6" />
               <h3 className="text-lg font-medium mb-2">No templates found</h3>
               <p className="text-muted-foreground mb-6 max-w-md mx-auto">
                 {hasActiveFilters

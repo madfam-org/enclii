@@ -2,10 +2,13 @@
  * GET /api/storage/volumes
  *
  * Lists all Longhorn volumes via the K8s API server (custom resource).
- * Cached 5min. Auth: middleware enforces admin/operator + allowed domain.
+ * Cached 5min. Auth: middleware enforces admin/operator + allowed domain,
+ * then tenant zero (RFC 0102 IR-3), which this route checks again
+ * (lib/tenant-zero-route.ts).
  */
 import { NextResponse } from 'next/server'
 import { cached, customObjectsApi, formatBytes, parseMemory } from '@/lib/k8s-client'
+import { requireTenantZero } from '@/lib/tenant-zero-route'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,11 +84,21 @@ async function fetchVolumes(): Promise<LonghornVolumeSummary[]> {
 
   const [volBody, repBody] = await Promise.all([
     api
-      .listNamespacedCustomObject(LONGHORN_GROUP, LONGHORN_VERSION, LONGHORN_NAMESPACE, VOLUMES_PLURAL)
-      .then((r) => (r as { body: { items?: LonghornVolumeItem[] } }).body),
+      .listNamespacedCustomObject({
+        group: LONGHORN_GROUP,
+        version: LONGHORN_VERSION,
+        namespace: LONGHORN_NAMESPACE,
+        plural: VOLUMES_PLURAL,
+      })
+      .then((r) => r as { items?: LonghornVolumeItem[] }),
     api
-      .listNamespacedCustomObject(LONGHORN_GROUP, LONGHORN_VERSION, LONGHORN_NAMESPACE, 'replicas')
-      .then((r) => (r as { body: { items?: LonghornReplicaItem[] } }).body),
+      .listNamespacedCustomObject({
+        group: LONGHORN_GROUP,
+        version: LONGHORN_VERSION,
+        namespace: LONGHORN_NAMESPACE,
+        plural: 'replicas',
+      })
+      .then((r) => r as { items?: LonghornReplicaItem[] }),
   ])
 
   const replicasByVolume = new Map<string, VolumeReplica[]>()
@@ -125,6 +138,8 @@ async function fetchVolumes(): Promise<LonghornVolumeSummary[]> {
 }
 
 export async function GET() {
+  const refused = await requireTenantZero('/api/storage/volumes')
+  if (refused) return refused
   try {
     const volumes = await cached('storage:volumes:v1', 300_000, fetchVolumes)
     // Sort: faulted first, then degraded, then healthy

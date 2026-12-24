@@ -2,9 +2,11 @@
 
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from "@enclii/ui-components/button"
-import { Radio, Shield, ArrowRight, Users, UserPlus } from 'lucide-react'
+import { Shield, ArrowRight, Users, UserPlus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
+import { Spinner } from '@/components/ascii-art/spinner'
+import { Brand } from '@/components/ascii-art/brand'
 
 /**
  * Dispatch Login Page
@@ -26,7 +28,7 @@ export default function LoginPage() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="size-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <Spinner size="lg" />
       </div>
     )
   }
@@ -36,9 +38,7 @@ export default function LoginPage() {
       <div className="max-w-md w-full space-y-8">
         {/* Logo */}
         <div className="text-center">
-          <div className="inline-flex p-4 rounded-2xl bg-primary/10 border border-primary/20 mb-6">
-            <Radio className="size-12 text-primary glow-effect" />
-          </div>
+          <Brand as="div" className="mb-6" />
           <h1 className="text-3xl font-mono font-bold text-foreground tracking-tight">
             DISPATCH
           </h1>
@@ -48,8 +48,8 @@ export default function LoginPage() {
         </div>
 
         {/* Login Card */}
-        <div className="rounded-xl border border-border bg-card p-6 space-y-6 card-organic">
-          <div className="flex items-center gap-3 p-3 rounded-lg bg-status-warning-muted border border-status-warning/20">
+        <div className="ascii-frame bg-card p-6 space-y-6">
+          <div className="flex items-center gap-3 p-3 rounded-lg border border-status-warning/40 bg-status-warning-muted">
             <Shield className="size-5 text-status-warning shrink-0" />
             <div className="text-sm">
               <p className="font-medium text-foreground">Restricted Access</p>
@@ -68,7 +68,7 @@ export default function LoginPage() {
               <ArrowRight className="size-4" />
             </Button>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid gap-2">
               <Button
                 onClick={() => login({ prompt: 'select_account' })}
                 variant="outline"
@@ -108,7 +108,7 @@ export default function LoginPage() {
         </div>
 
         {/* Footer */}
-        <p className="text-xs text-center text-muted-foreground opacity-60">
+        <p className="text-xs text-center text-muted-foreground">
           Powered by Janua
         </p>
       </div>

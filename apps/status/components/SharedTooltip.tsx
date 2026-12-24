@@ -52,12 +52,12 @@ export function SharedTooltip({ visible, slot, anchor }: SharedTooltipProps) {
         transition: 'opacity 100ms ease-out',
       }}
     >
-      <div className="bg-card border border-border rounded-md px-2.5 py-1.5 text-xs shadow-lg whitespace-nowrap">
+      <div className="bg-card border border-border px-2.5 py-1.5 text-xs whitespace-nowrap">
         <div className="font-medium">
           {formatSlotTime(slot.start)} &ndash; {formatSlotTime(slot.end)}
         </div>
         <div className="flex items-center gap-1.5 mt-0.5">
-          <div className={cn('size-2 rounded-full', STATUS_COLORS[slot.status])} />
+          <div className={cn('size-2', STATUS_COLORS[slot.status])} />
           <span className="text-muted-foreground">{STATUS_LABELS[slot.status]}</span>
         </div>
         {slot.checks > 0 && (

@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/buildinfo"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/logging"
 )
 
 // ComponentHealth represents the health status of a component
@@ -64,6 +67,18 @@ func (h *Handler) Health(c *gin.Context) {
 	c.JSON(statusCode, response)
 }
 
+// componentFailure logs why a component's check failed and returns the fixed
+// words the response carries for it. The cause goes to the log only: the
+// response says which component failed, the log says why.
+func (h *Handler) componentFailure(ctx context.Context, component, text string, cause error) string {
+	if h.logger != nil {
+		h.logger.Warn(ctx, "Component health check failed",
+			logging.String("component", component),
+			logging.Error("error", cause))
+	}
+	return text
+}
+
 // checkDatabaseHealth checks database connectivity with timeout
 func (h *Handler) checkDatabaseHealth(ctx context.Context) (result ComponentHealth) {
 	// Recover from any panics
@@ -71,7 +86,7 @@ func (h *Handler) checkDatabaseHealth(ctx context.Context) (result ComponentHeal
 		if r := recover(); r != nil {
 			result = ComponentHealth{
 				Status: "unhealthy",
-				Error:  fmt.Sprintf("database health check panicked: %v", r),
+				Error:  h.componentFailure(ctx, "database", "database health check failed", fmt.Errorf("panic: %v", r)),
 			}
 		}
 	}()
@@ -95,7 +110,7 @@ func (h *Handler) checkDatabaseHealth(ctx context.Context) (result ComponentHeal
 		return ComponentHealth{
 			Status:    "unhealthy",
 			LatencyMs: latency,
-			Error:     err.Error(),
+			Error:     h.componentFailure(ctx, "database", "database unreachable", err),
 		}
 	}
 
@@ -114,7 +129,7 @@ func (h *Handler) checkCacheHealth(ctx context.Context) (result ComponentHealth)
 		if r := recover(); r != nil {
 			result = ComponentHealth{
 				Status: "degraded",
-				Error:  fmt.Sprintf("cache health check panicked: %v", r),
+				Error:  h.componentFailure(ctx, "cache", "cache health check failed", fmt.Errorf("panic: %v", r)),
 			}
 		}
 	}()
@@ -139,7 +154,7 @@ func (h *Handler) checkCacheHealth(ctx context.Context) (result ComponentHealth)
 		return ComponentHealth{
 			Status:    "degraded",
 			LatencyMs: latency,
-			Error:     fmt.Sprintf("cache unavailable: %s (session revocation disabled)", err.Error()),
+			Error:     h.componentFailure(ctx, "cache", "cache unavailable (session revocation disabled)", err),
 		}
 	}
 
@@ -157,7 +172,7 @@ func (h *Handler) checkK8sHealth(ctx context.Context) (result ComponentHealth) {
 		if r := recover(); r != nil {
 			result = ComponentHealth{
 				Status: "unhealthy",
-				Error:  fmt.Sprintf("kubernetes health check panicked: %v", r),
+				Error:  h.componentFailure(ctx, "kubernetes", "kubernetes health check failed", fmt.Errorf("panic: %v", r)),
 			}
 		}
 	}()
@@ -200,7 +215,7 @@ func (h *Handler) checkK8sHealth(ctx context.Context) (result ComponentHealth) {
 		return ComponentHealth{
 			Status:    "unhealthy",
 			LatencyMs: latency,
-			Error:     "kubernetes API unreachable: " + err.Error(),
+			Error:     h.componentFailure(ctx, "kubernetes", "kubernetes API unreachable", err),
 		}
 	}
 
@@ -233,16 +248,26 @@ func (h *Handler) LivenessProbe(c *gin.Context) {
 // HTTP server itself up and serving anonymous requests?" That is what a
 // public status page should claim about a backend, and nothing more.
 //
-// Returning {ok, service, version, time} keeps the response small, gives
-// operators a way to verify which build answered, and avoids any
+// Returning {ok, service, version, commit, time} keeps the response small,
+// gives operators a way to verify which build answered, and avoids any
 // information disclosure that a deeper health check would expose.
+//
+// commit is the git SHA the image was built from, and is left out of a binary
+// the image build did not make. The deploy pipeline reads it to tell that a
+// pinned image is the one running (scripts/verify-api-rollout.sh). It says
+// nothing this repository does not: the deployed digest is pinned in
+// infra/k8s/production, in the open, by a commit that follows the build's.
 func (h *Handler) PublicHealth(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{
+	body := gin.H{
 		"ok":      true,
 		"service": "switchyard-api",
 		"version": "0.1.0",
 		"time":    time.Now().UTC().Format(time.RFC3339),
-	})
+	}
+	if buildinfo.Commit != "" {
+		body["commit"] = buildinfo.Commit
+	}
+	c.JSON(http.StatusOK, body)
 }
 
 // ReadinessProbe checks if the service is ready to accept traffic

@@ -30,7 +30,8 @@ func (c *Client) EnsureOnboardingNamespace(ctx context.Context, namespace string
 	namespaces := c.kubeClient().CoreV1().Namespaces()
 	ns, err := namespaces.Get(ctx, namespace, metav1.GetOptions{})
 	if k8serrors.IsNotFound(err) {
-		ns = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace, Labels: onboardingNamespaceLabels(projectID)}}
+		ns = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}
+		reconcileOnboardingNamespaceLabels(ns, projectID)
 		created, createErr := namespaces.Create(ctx, ns, metav1.CreateOptions{})
 		if createErr != nil {
 			// A race must not convert another caller's namespace into ours.
@@ -56,17 +57,7 @@ func (c *Client) EnsureOnboardingNamespace(ctx context.Context, namespace string
 	if !registeredOwner || (ns.Labels[LabelProjectNamespace] != "" && ns.Labels[LabelProjectNamespace] != projectID.String()) {
 		return ErrNamespaceOwnership
 	}
-	if ns.Labels == nil {
-		ns.Labels = make(map[string]string)
-	}
-	changed := false
-	for key, value := range onboardingNamespaceLabels(projectID) {
-		if ns.Labels[key] != value {
-			ns.Labels[key] = value
-			changed = true
-		}
-	}
-	if changed {
+	if reconcileOnboardingNamespaceLabels(ns, projectID) {
 		if _, err = namespaces.Update(ctx, ns, metav1.UpdateOptions{}); err != nil {
 			return fmt.Errorf("update owned onboarding namespace: %w", err)
 		}
@@ -105,13 +96,39 @@ func onboardingNamespaceLabels(projectID uuid.UUID) map[string]string {
 	}
 }
 
+func reconcileOnboardingNamespaceLabels(namespace *corev1.Namespace, projectID uuid.UUID) bool {
+	labels := onboardingNamespaceLabels(projectID)
+	changed := false
+	if namespace.Name == "janua-staging" {
+		// The held Janua profile permits only its dedicated database. Repair
+		// the two shared-data labels on namespaces created by legacy onboarding.
+		delete(labels, "enclii.dev/data-access")
+		for _, key := range []string{"enclii.dev/data-access", "enclii.dev/postgres-consumer"} {
+			if _, exists := namespace.Labels[key]; exists {
+				delete(namespace.Labels, key)
+				changed = true
+			}
+		}
+	}
+	if namespace.Labels == nil {
+		namespace.Labels = make(map[string]string, len(labels))
+	}
+	for key, value := range labels {
+		if namespace.Labels[key] != value {
+			namespace.Labels[key] = value
+			changed = true
+		}
+	}
+	return changed
+}
+
 // Bounded onboarding uses its injectable client while the legacy namespace
 // helper stays unchanged. Reconcile only the centrally owned default rule.
 func (c *Client) ensureOnboardingDefaultDeny(ctx context.Context, namespace string, projectID uuid.UUID) error {
 	port := intstr.FromInt32(53)
 	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
 	desired := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: "default-deny", Namespace: namespace, Labels: map[string]string{"enclii.dev/managed-by": "onboarding-api", LabelProjectNamespace: projectID.String()}},
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultDenyPolicyName, Namespace: namespace, Labels: map[string]string{"enclii.dev/managed-by": "onboarding-api", LabelProjectNamespace: projectID.String()}},
 		Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},

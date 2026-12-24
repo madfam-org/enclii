@@ -79,6 +79,9 @@ type Config struct {
 	WaybillBaseURL        string // Base URL of the Waybill service, e.g. http://waybill:8080
 	WaybillInternalAPIKey string // Optional internal API key forwarded as X-API-Key
 
+	// Native MCP (RFC 0051): POST /mcp, off unless ENCLII_MCP_ENABLED (mcp.go).
+	MCP MCPConfig
+
 	// Dhanam Billing Federation (checkout relay — mirrors janua#453)
 	DhanamFederationURL string // ENCLII_DHANAM_FEDERATION_URL — Dhanam federation API origin (e.g. https://api.dhan.am). Empty disables the relay (fails closed 503).
 	FederationAPIToken  string // FEDERATION_API_TOKEN — ecosystem-shared bearer for Dhanam customer-federation calls. Empty disables the relay (fails closed 503).
@@ -128,6 +131,18 @@ type Config struct {
 	// steady state is close to never. Flag exists as a break-glass off switch
 	// and so unit tests can write rules without dialing anything.
 	TunnelRouteCanaryEnabled bool // ENCLII_TUNNEL_ROUTE_CANARY_ENABLED (default true)
+
+	// Where the canary asks its question from. Set, the canary does not dial
+	// the backend itself: it asks cloudflared-probe's on-demand check
+	// (infra/cloudflared-probe/reach.py), which runs in cloudflared's
+	// namespace under cloudflared's NetworkPolicy identity, so its answer is
+	// the one cloudflared would get. Empty, the canary dials from this pod,
+	// which a tenant that admits only `cloudflare-tunnel` refuses (ceq and
+	// asset-shells, 2026-12-07: rules withdrawn that cloudflared could use).
+	// The token file is a projected ServiceAccount token whose audience is the
+	// probe's; it is read on every check because the kubelet rotates it.
+	TunnelCanaryProbeURL       string // ENCLII_TUNNEL_CANARY_PROBE_URL (default empty: dial from this pod)
+	TunnelCanaryProbeTokenPath string // ENCLII_TUNNEL_CANARY_PROBE_TOKEN_PATH
 
 	// Status ConfigMap Projection
 	StatusProjectionMode              string // "runtime" (default zero-touch ConfigMap projection) or "gitops" (legacy Enclii config commit)
@@ -233,6 +248,8 @@ type Config struct {
 	// query_range calls. Default 32/min matches Vercel/Railway parity.
 	LokiQueryBudgetPerMinute int
 	LokiQueryBudgetBurst     int
+	// LoggingDeliveryPrometheusURL is empty unless the operator delivery readback is wired.
+	LoggingDeliveryPrometheusURL string
 
 	// Outbound Lifecycle Webhooks (P2.3)
 	// WebhookMasterKeyB64 is a base64-encoded 32-byte key used to
@@ -329,7 +346,9 @@ func Load() (*Config, error) {
 	viper.SetDefault("timetable-reconciler-enabled", true)  // ENCLII_TIMETABLE_RECONCILER_ENABLED — jobs runner, on by default
 	viper.SetDefault("pgbouncer-drift-check-enabled", true) // ENCLII_PGBOUNCER_DRIFT_CHECK_ENABLED — userlist drift checker, on by default
 	viper.SetDefault("tunnel-route-canary-enabled", true)   // ENCLII_TUNNEL_ROUTE_CANARY_ENABLED — post-write tunnel-route probe + revert, on by default
-	viper.SetDefault("status-projection-mode", "runtime")   // "runtime" or legacy "gitops"
+	viper.SetDefault("tunnel-canary-probe-url", "")         // ENCLII_TUNNEL_CANARY_PROBE_URL — ask cloudflared-probe instead of dialling from this pod
+	viper.SetDefault("tunnel-canary-probe-token-path", "/var/run/secrets/tokens/cloudflared-probe/token")
+	viper.SetDefault("status-projection-mode", "runtime") // "runtime" or legacy "gitops"
 	viper.SetDefault("allow-legacy-gitops-status-projection", false)
 	viper.SetDefault("status-config-namespace", "enclii")
 	viper.SetDefault("compliance-webhooks-enabled", false)
@@ -380,6 +399,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("loki-url", "http://loki.monitoring.svc.cluster.local:3100")
 	viper.SetDefault("loki-query-budget-per-minute", 32) // per-caller
 	viper.SetDefault("loki-query-budget-burst", 8)
+	viper.SetDefault("logging-delivery-prometheus-url", "")
 
 	// Outbound lifecycle webhooks (P2.3)
 	viper.SetDefault("webhook-master-key", "") // ENCLII_WEBHOOK_MASTER_KEY — base64 32-byte; empty disables feature
@@ -446,6 +466,8 @@ func Load() (*Config, error) {
 		TimetableReconcilerEnabled:        viper.GetBool("timetable-reconciler-enabled"),
 		PgbouncerDriftCheckEnabled:        viper.GetBool("pgbouncer-drift-check-enabled"),
 		TunnelRouteCanaryEnabled:          viper.GetBool("tunnel-route-canary-enabled"),
+		TunnelCanaryProbeURL:              viper.GetString("tunnel-canary-probe-url"),
+		TunnelCanaryProbeTokenPath:        viper.GetString("tunnel-canary-probe-token-path"),
 		ArgocdPollInterval:                viper.GetString("argocd-poll-interval"),
 		StatusProjectionMode:              viper.GetString("status-projection-mode"),
 		AllowLegacyGitOpsStatusProjection: viper.GetBool("allow-legacy-gitops-status-projection"),
@@ -494,6 +516,7 @@ func Load() (*Config, error) {
 		LokiURL:                           viper.GetString("loki-url"),
 		LokiQueryBudgetPerMinute:          viper.GetInt("loki-query-budget-per-minute"),
 		LokiQueryBudgetBurst:              viper.GetInt("loki-query-budget-burst"),
+		LoggingDeliveryPrometheusURL:      viper.GetString("logging-delivery-prometheus-url"),
 		WebhookMasterKeyB64:               viper.GetString("webhook-master-key"),
 		WebhookWorkerPool:                 viper.GetInt("webhook-worker-pool"),
 
@@ -510,6 +533,8 @@ func Load() (*Config, error) {
 		SignupEnabled:         viper.GetBool("signup-enabled"),
 		SelfServiceAPIBaseURL: viper.GetString("self-service-api-base-url"),
 	}
+
+	config.MCP = loadMCPConfig()
 
 	// SEC-001: Validate required configuration
 	if config.DatabaseURL == "" {

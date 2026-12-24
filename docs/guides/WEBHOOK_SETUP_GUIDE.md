@@ -8,143 +8,106 @@
 > missing Enclii adapter gap.
 
 
-**Last Updated:** Feb 3, 2026 (Wave 13)
-**Purpose:** Enable automatic deployments for all MADFAM ecosystem repositories
+**Last Updated:** Dec 23, 2026
+**Purpose:** Have GitHub tell Enclii about pushes
 
 ---
 
-## Overview
+## What the webhook is for
 
-This guide covers setting up GitHub webhooks to trigger Enclii's build and deployment pipeline for:
-- `madfam-org/janua` → Janua SSO (auth.madfam.io)
-- `madfam-org/dhanam` → Dhanam Finance (api.dhan.am, app.dhan.am)
-- `madfam-org/enclii` → Enclii Platform (already configured)
-- `madfam-org/solarpunk-foundry` → Infrastructure
+On a push to `main`, Enclii reads the repository's `enclii.yaml` and records and
+routes the hostnames it declares. It also builds the push when Roundhouse push
+builds are on (`ENCLII_GITHUB_WEBHOOK_BUILDS_ENABLED`, off by default; images
+are normally built by the repository's own CI).
 
----
-
-## Prerequisites
-
-1. **GitHub Personal Access Token (PAT)** with `admin:repo_hook` permission
-2. **Enclii API Token** for project registration
-3. **Cluster access** to retrieve webhook secret
+None of that starts until GitHub calls Enclii, and GitHub calls only when a
+webhook tells it to. **Enclii does not create the webhook.** Without one, pushes
+change nothing here: a hostname added to `enclii.yaml` stays unrecorded until
+someone runs [`enclii ops domains reconcile`](../cli/commands/ops.md#ops-domains-reconcile).
+Rollouts through ArgoCD do not depend on it.
 
 ---
 
-## Quick Setup (Automated)
+## Is a repository covered?
 
-The fastest way to set up webhooks for all repositories:
+Enclii remembers the last push it received for each repository, and `enclii
+onboard` and `enclii onboard ensure` report it as the `github_push_delivery`
+step:
 
-```bash
-# Set environment variables
-export ENCLII_API_TOKEN="your-enclii-api-token"
-export GITHUB_TOKEN="your-github-pat"
+| Status | Meaning |
+|--------|---------|
+| `ok` | Pushes arrive. The detail gives the time and branch of the last one |
+| `warning` | No push from this repository has reached Enclii, or the record could not be read. The detail says which |
 
-# Run automated setup
-./scripts/setup-auto-deploy.sh
-```
+A `warning` does not make onboarding `partial`. A repository whose webhook works
+also shows it until its next push, to any branch.
 
-This script will:
-1. Create projects in Enclii for each repository
-2. Create production environments
-3. Configure GitHub webhooks with HMAC secrets
-4. Display the webhook secrets for each repo
+Both commands change the project as well as report on it. To check delivery and
+change nothing, read the webhook's **Recent Deliveries** in GitHub (see
+[Check it](#check-it)).
+
+Do not judge by a repository's **Settings → Webhooks** page alone. An
+organisation webhook is not listed there, and a webhook that is listed may be
+signing with another key, in which case Enclii refuses every delivery.
 
 ---
 
-## Manual Setup
+## Setup
 
-### Step 1: Get Webhook Secret
-
-```bash
-# From the enclii namespace
-kubectl get secret enclii-github-webhook -n enclii -o jsonpath='{.data.secret}' | base64 -d
-```
-
-Save this secret — you'll need it for each webhook configuration.
-
-### Step 2: Configure Webhook in GitHub
-
-For each repository:
-
-1. Go to **Settings** → **Webhooks** → **Add webhook**
-2. Configure:
+Every delivery is checked against one secret, shared by all webhooks: the
+`secret` key of the Kubernetes Secret `enclii-github-webhook` in the `enclii`
+namespace. A webhook created with any other value gets `401` on every delivery.
 
 | Setting | Value |
 |---------|-------|
 | **Payload URL** | `https://api.enclii.dev/v1/webhooks/github` |
 | **Content type** | `application/json` |
-| **Secret** | (from Step 1) |
+| **Secret** | the shared secret above |
 | **SSL verification** | Enable |
-| **Events** | `push` events only |
+| **Events** | `push` only |
 
-3. Click **Add webhook**
+Choose `push` only. `pull_request` deliveries make Enclii create preview
+environments, so add that event only on repositories that want them.
 
-### Step 3: Verify Webhook
+### One webhook for the organisation (preferred)
 
-After adding the webhook:
+It covers every repository, including ones created later. An organisation owner
+adds it under the organisation's **Settings → Webhooks**, or with the command
+below, which passes the secret straight from the cluster to GitHub without
+showing it. It needs cluster access and a `gh` login with the `admin:org_hook`
+scope.
 
-1. Make a small commit and push to the `main` branch
-2. Check webhook delivery in GitHub: **Settings** → **Webhooks** → **Recent Deliveries**
-3. Verify deployment started: `curl https://api.enclii.dev/v1/deployments?project=<project-slug>`
+```bash
+set -o pipefail
+kubectl get secret enclii-github-webhook -n enclii -o jsonpath='{.data.secret}' | base64 -d \
+  | jq -Rse 'if length == 0 then error("the webhook secret is empty") else
+      {name: "web", active: true, events: ["push"],
+       config: {url: "https://api.enclii.dev/v1/webhooks/github",
+                content_type: "json", insecure_ssl: "0", secret: .}} end' \
+  | gh api orgs/madfam-org/hooks --method POST --input - --silent
+```
 
----
+Repositories that already have a working webhook of their own are then delivered
+twice. That is harmless for hostnames, because recording one again changes
+nothing. Remove `push` from the older webhook to stop it.
 
-## Repository-Specific Configuration
+### A webhook for one repository
 
-### Janua (madfam-org/janua)
+Use the same settings under the repository's **Settings → Webhooks**. This is
+the option for a repository outside the organisation.
 
-**Webhook URL:** `https://api.enclii.dev/v1/webhooks/github`
-**Events:** Push to `main` branch
-**Project slug:** `janua`
+### Check it
 
-**Build triggers:**
-- Changes to `apps/janua-api/**`
-- Changes to `infra/k8s/**`
+1. The new webhook's **Recent Deliveries** shows a `ping` answered `200`.
+2. After a push to any branch of a covered repository, **Recent Deliveries**
+   shows a `push` with one of the answers below. The next onboarding run for that
+   repository reports `github_push_delivery` as `ok`.
 
-**Deployment targets:**
-- `janua-api` → auth.madfam.io
-- `janua-dashboard` → app.janua.dev
-- `janua-admin` → admin.janua.dev
-
-### Dhanam (madfam-org/dhanam)
-
-**Webhook URL:** `https://api.enclii.dev/v1/webhooks/github`
-**Events:** Push to `main` branch
-**Project slug:** `dhanam`
-
-**Build triggers:**
-- Changes to `apps/api/**`
-- Changes to `apps/web/**`
-- Changes to `apps/admin/**`
-- Changes to `infra/k8s/**`
-
-**Deployment targets:**
-- `dhanam-api` → api.dhan.am
-- `dhanam-web` → app.dhan.am
-- `dhanam-admin` → admin.dhan.am
-
-### Enclii (madfam-org/enclii)
-
-**Webhook URL:** `https://api.enclii.dev/v1/webhooks/github`
-**Events:** Push to `main` branch
-**Project slug:** `enclii`
-
-**Build triggers:**
-- Changes to `apps/switchyard-api/**`
-- Changes to `apps/switchyard-ui/**`
-- Changes to `apps/admin-console/**`
-- Changes to `apps/roundhouse/**`
-- Changes to `apps/status/**`
-
-**Deployment targets:**
-- `switchyard-api` → api.enclii.dev
-- `switchyard-ui` → app.enclii.dev
-- `dispatch` → admin.enclii.dev
-- `docs-site` → docs.enclii.dev
-- `landing-page` → enclii.dev
-- `status-enclii` → status.enclii.dev
-- `status-madfam` → status.madfam.io
+| Answer to a `push` delivery | Meaning |
+|-----------------------------|---------|
+| `200` | Received. Pushes to branches other than `main` and `master` are acknowledged and ignored |
+| `401` | The webhook signs with a different secret |
+| `404` | Received, but no Enclii service is registered for the repository |
 
 ---
 
@@ -152,23 +115,22 @@ After adding the webhook:
 
 ### Webhook Not Triggering
 
-1. **Check GitHub delivery status:**
-   - Go to repo Settings → Webhooks → Recent Deliveries
-   - Look for HTTP 200 responses
+1. **Check GitHub delivery status** under **Recent Deliveries** of the webhook,
+   on the organisation or the repository, against the table above.
 
 2. **Verify Enclii API health:**
    ```bash
    curl -s https://api.enclii.dev/health | jq
    ```
 
-3. **Check webhook secret match:**
-   ```bash
-   # On cluster
-   kubectl get secret enclii-github-webhook -n enclii -o jsonpath='{.data.secret}' | base64 -d
-   ```
-   Compare with GitHub webhook secret.
+3. **On `401`**, set the webhook's secret again from the Kubernetes Secret. GitHub
+   never shows a stored secret, so the two cannot be compared by eye.
 
 ### Build Not Starting
+
+Roundhouse builds a push only when `ENCLII_GITHUB_WEBHOOK_BUILDS_ENABLED` is
+`true`. Otherwise the delivery is answered `200` with "Roundhouse auto-builds are
+disabled", which is the normal state for a repository that builds in its own CI.
 
 1. **Check Roundhouse worker:**
    ```bash
@@ -220,36 +182,21 @@ All webhooks are verified using HMAC-SHA256:
 
 ### Secret Rotation
 
-To rotate the webhook secret:
+All webhooks share one secret, so a rotation has to reach every one of them.
+From the moment Switchyard restarts with the new value until a webhook is
+updated, that webhook's deliveries are refused with `401`.
 
-```bash
-# 1. Generate new secret
-NEW_SECRET=$(openssl rand -hex 32)
+1. List the webhooks to update before changing anything: the organisation's
+   webhook, and each repository webhook whose URL is the one above.
+2. Write a new random value (`openssl rand -hex 32`) to the `secret` key of
+   `enclii-github-webhook`, without printing it.
+3. Restart `switchyard-api`, which reads the secret at start-up.
+4. Set the new value on every webhook from step 1.
+5. Redeliver what was refused in between from each webhook's **Recent
+   Deliveries**.
 
-# 2. Update Enclii secret
-kubectl create secret generic enclii-github-webhook -n enclii \
-  --from-literal=secret=$NEW_SECRET \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-# 3. Restart Switchyard API
-kubectl rollout restart deploy/switchyard-api -n enclii
-
-# 4. Update each GitHub webhook with the new secret
-echo "New secret: $NEW_SECRET"
-```
-
----
-
-## Current Status (Wave 13)
-
-| Repository | Webhook | Auto-Deploy | Notes |
-|------------|---------|-------------|-------|
-| madfam-org/enclii | ✅ Configured | ✅ Working | Primary platform |
-| madfam-org/janua | ⚠️ Manual | ⚠️ ArgoCD only | Needs webhook setup |
-| madfam-org/dhanam | ⚠️ Manual | ⚠️ ArgoCD only | Needs webhook setup |
-| madfam-org/solarpunk-foundry | ⚠️ Manual | ⚠️ ArgoCD only | Infrastructure repo |
-
-**Action Required:** Run `./scripts/setup-auto-deploy.sh` with `GITHUB_TOKEN` to configure missing webhooks.
+There is no script for this. The one that existed updated a single webhook and
+would have broken all the others.
 
 ---
 

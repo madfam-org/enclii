@@ -16,6 +16,9 @@ if (!global.TextDecoder) {
   global.TextDecoder = TextDecoder;
 }
 
+// Suites that declare `@jest-environment node` (middleware and Web Crypto
+// tests) have no window; the browser stubs below apply only under jsdom.
+if (typeof window !== 'undefined') {
 // Mock window.matchMedia for components that use media queries
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -50,3 +53,4 @@ global.ResizeObserver = class ResizeObserver {
   unobserve() { return null; }
   disconnect() { return null; }
 };
+}

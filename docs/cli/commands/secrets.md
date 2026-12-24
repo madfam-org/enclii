@@ -212,6 +212,7 @@ enclii secrets list --file ./deploy/enclii.yaml
 |------|---------|
 | `0` | Operation successful |
 | `1` | Any error: invalid arguments or flags (for example a malformed `KEY=VALUE`), a missing spec file, API errors (including `403 Forbidden`), or an expired/invalid API token |
+| `2` | `provision oidc scope-holders` only: the audit completed and found at least one Janua client holding the scope that the registry does not declare; review it before registering anything |
 
 ## See Also
 
@@ -275,6 +276,7 @@ Chat-safe credential handoff into Vault — values never appear in agent transcr
 ```bash
 enclii secrets intake targets
 enclii secrets intake training-capabilities --json
+enclii secrets intake coupler-key-presence --json
 enclii secrets intake submit ceq/vast-api-key --reason "orchestrator bootstrap"
 enclii secrets intake submit ceq/vast-api-key --value-file ~/.config/madfam/vast.key --reason "orchestrator bootstrap"
 enclii secrets intake submit <client-portal>/internal-api-key --generate internal_api_key --reason "client portal smoke gate"
@@ -286,6 +288,7 @@ enclii secrets intake status int_1234567890
 |------------|-------------|
 | `targets` | List registered intake targets (Vault path, keys, namespace) |
 | `training-capabilities` | Observe current writer authorization on ten fixed training custody paths; metadata only |
+| `coupler-key-presence` | Report the presence of the Zoom webhook and Nauta ingestion keys in the current Coupler Vault version |
 | `submit TARGET` | Send secret value(s) once; masked prompt, `--value-file`, `--stdin`, or `--generate` |
 | `group GROUP` | Write one server-generated value to every member of a shared group ([below](#group-one-value-for-several-targets)); `--rotate` replaces it |
 | `status INTAKE_ID` | Poll metadata only — safe for agents (no values returned) |
@@ -320,6 +323,21 @@ is refused without printing it. This proves the current scoped writer's path
 authorization only; it grants no permission to mint credentials and proves no
 delivery, ownership, admission or runtime readiness. See the
 [training custody capability contract](../../runbooks/TRAINING_CUSTODY_CAPABILITIES.md).
+
+### `coupler-key-presence` (read-only custody evidence)
+
+Requires a platform operator and a separately authorized `read` capability for
+exactly `secret/subkeys/coupler` on the configured Vault client. The command
+accepts no target, query or body. Switchyard requests the current KV v2 subkey
+names at depth one and returns only the Vault version and two presence flags.
+A missing, denied or unverifiable response exits nonzero.
+The command reports a fixed diagnostic when Vault denies the read, returns 404,
+or returns metadata that fails validation. A Vault 404 leaves both record
+existence and route availability unverified. Diagnostic output contains no Vault
+response body or key values.
+
+This shows key membership only. Populated values, credential identity or
+equality, and ESO and workload readiness require separate evidence.
 
 ### `--generate` (server-side minting)
 
@@ -441,7 +459,8 @@ silently only to confidential clients. What a run does to an existing client:
 - The admin path PATCHes `redirect_uris`, `allowed_scopes`, `grant_types` and
   `audience` **wholesale** to the declaration. A scope granted in Janua but not
   listed in the registry is removed. Read the live row first:
-  `enclii --profile admin secrets provision oidc inspect --platform <id> --json`.
+  `enclii --profile admin secrets provision oidc inspect --platform <id> --json`
+  (see [read-only commands](#read-only-inspect-and-scope-holders)).
 - `madfam:silent_auth` is a reserved scope. Adding it, and every later edit or
   rotation of a client that holds it, needs a Janua platform-admin session.
 - On an existing **confidential** client without `--rotate-secret`, the PATCH
@@ -528,6 +547,118 @@ requested grace, the new secret is still filed and the command exits non-zero.
 enclii secrets provision oidc --profile admin --platform zavlo-cfdi-emitter \
   --rotate-secret --grace-hours 0 --json --reason "digital-twins machine edges"
 ```
+
+### Read-only: `inspect` and `scope-holders`
+
+Both use the managed admin session (`--profile admin`) and issue Janua admin GETs
+only. They never use `JANUA_INTERNAL_API_KEY`, never register, reconcile, rotate
+or intake, accept no registry override, and refuse any response that carries a
+credential field.
+
+`inspect --platform <id> [--json]` reads one registry client's live row
+(identity, audience, organization, callbacks, scopes, grants, state).
+
+`scope-holders --scope <scope> [--json]` answers "which Janua clients already
+carry this scope, and does the registry declare them". It pages Janua's full
+admin inventory (the same 20-page cap as the provisioner's discovery; running
+past it is an error, never a partial list), detail-reads every client whose
+`allowed_scopes` contains the scope exactly, and marks a holder `declared` only
+when an embedded registry platform declares the scope and matches the client by
+its pinned `client_id`, or (unpinned) by exact name, with the same audience,
+organization, confidentiality, grant types, exact scope set and redirect URIs.
+A platform declares one client: when more than one live client matches the same
+platform, none of them is declared and each carries a `reason`. The read must be
+provably complete: every inventory page must report the same `total` and the
+walk must visit exactly that many clients, or the command fails and says to run
+it again.
+
+```text
+holder declared=true platform=karafiel-nauta-panal id=… client_id=jnc_… name="Karafiel → Nauta Panal (publisher)" audience=nauta-api organization_id=… grant_types=client_credentials confidential=true active=true
+scope=nauta-plinth-alerts:publish listed=… holders=1 declared=1 undeclared=0
+```
+
+`--json` prints `{"scope", "listed", "holders", "declared", "undeclared",
+"clients": [{"id", "client_id", "name", "audience", "organization_id",
+"grant_types", "is_confidential", "is_active", "declared", "platform",
+"reason"}]}` (`platform` only when declared, `reason` only when a duplicate
+match made a holder undeclared). `listed` is the read proof: `listed=0` is an
+error, because an empty inventory can never be a clean audit. Exit `0` when no
+holder is undeclared, `2` when any holder is undeclared, `1` on any error (an
+unreadable page, a non-200 status, malformed JSON, a credential-bearing
+response or the page limit), with no partial output.
+
+### Panal publisher clients
+
+Karafiel, Avala and Dhanam publish per-recipient count snapshots to Nauta's ERP
+tray ("Panal") with a Janua `client_credentials` token: audience `nauta-api`,
+scope `nauta-plinth-alerts:publish`, org-bound to the madfam-ecosystem
+organization. The registry declares one client each: `karafiel-nauta-panal`,
+`avala-nauta-panal` and `dhanam-nauta-panal`. The scope is **reserved** in
+Janua: registering, editing or rotating a client that carries it needs a Janua
+platform-admin session. Order of operations:
+
+1. Audit the scope. It must exit `0` before anything is registered:
+
+   ```bash
+   enclii --profile admin secrets provision oidc scope-holders --scope nauta-plinth-alerts:publish --json
+   ```
+
+2. One platform at a time: a dry run, then the run that creates the client and
+   files the pair through `<app>/nauta-panal-client`, then the audit again
+   (the new client must be counted as `declared`):
+
+   ```bash
+   enclii --profile admin secrets provision oidc --platform karafiel-nauta-panal --dry-run --reason "Panal publisher client for Karafiel"
+   ```
+
+   Review the plan, then, as a separate step:
+
+   ```bash
+   enclii --profile admin secrets provision oidc --platform karafiel-nauta-panal --intake-profile default --reason "Panal publisher client for Karafiel"
+   ```
+
+   ```bash
+   enclii --profile admin secrets provision oidc scope-holders --scope nauta-plinth-alerts:publish --json
+   ```
+
+   ```bash
+   enclii --profile admin secrets provision oidc --platform avala-nauta-panal --dry-run --reason "Panal publisher client for Avala"
+   ```
+
+   Review the plan, then, as a separate step:
+
+   ```bash
+   enclii --profile admin secrets provision oidc --platform avala-nauta-panal --intake-profile default --reason "Panal publisher client for Avala"
+   ```
+
+   ```bash
+   enclii --profile admin secrets provision oidc scope-holders --scope nauta-plinth-alerts:publish --json
+   ```
+
+   ```bash
+   enclii --profile admin secrets provision oidc --platform dhanam-nauta-panal --dry-run --reason "Panal publisher client for Dhanam"
+   ```
+
+   Review the plan, then, as a separate step:
+
+   ```bash
+   enclii --profile admin secrets provision oidc --platform dhanam-nauta-panal --intake-profile default --reason "Panal publisher client for Dhanam"
+   ```
+
+   ```bash
+   enclii --profile admin secrets provision oidc scope-holders --scope nauta-plinth-alerts:publish --json
+   ```
+
+3. Pin each printed `jnc_…` id as `client_id` in both registry copies, in a
+   follow-up PR. (Done for all three on 2026-12-06.)
+4. The pilot bindings (`karafiel/nauta-panal-pilot`, `avala/nauta-panal-pilot`,
+   `dhanam/nauta-panal-pilot`) and Nauta's `nauta/erp-notification-producers`
+   are owner-attested values, submitted through the intake separately. Wire a
+   consumer's ExternalSecret only after both halves are in Vault: an
+   ExternalSecret whose Vault property is missing goes Degraded. Avala's pilot
+   names its publisher `client_id`; the intake cannot compare it with the
+   separately filed pair, and Avala's publisher refuses to run when the two
+   differ.
 
 Rebuild CLI after pulling: `cd packages/cli && go build -o ~/.local/bin/enclii ./cmd/enclii/`
 

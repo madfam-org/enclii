@@ -38,7 +38,7 @@ k8s/production/
   kustomization.yaml        # Image transformer (CI commits digests here)
   ${SERVICE}-deployment.yaml
   ${SERVICE}-service.yaml
-  network-policies.yaml     # Optional: namespace NetworkPolicies
+  network-policies.yaml     # Optional: rules enclii.yaml cannot express, under names Enclii does not write
 ```
 
 ### 3. CI Workflow (`.github/workflows/deploy.yml`)

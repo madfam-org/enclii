@@ -162,8 +162,9 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 			// Typed so callers can errors.As() the Cloudflare error code.
 			// Renders identically to the previous fmt.Errorf.
 			return &APIError{
-				Code:    apiResp.Errors[0].Code,
-				Message: apiResp.Errors[0].Message,
+				Code:       apiResp.Errors[0].Code,
+				Message:    apiResp.Errors[0].Message,
+				HTTPStatus: resp.StatusCode,
 			}
 		}
 		return fmt.Errorf("cloudflare: HTTP error %d: %s", resp.StatusCode, string(body))

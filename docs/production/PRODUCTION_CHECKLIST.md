@@ -225,11 +225,11 @@ tags: [production, deployment, checklist, operations]
 - [x] api.janua.dev/health → 200
 - [x] app.janua.dev → 200
 - [x] admin.janua.dev → 200
-- [x] agents-api.madfam.io → 200
-- [x] agents.madfam.io → 307 (login redirect)
-- [x] agents-admin.madfam.io → 307 (login redirect)
-- [x] agents-ws.madfam.io/health → 200
-- [x] agents-gw.madfam.io → 502 (expected: background worker, no HTTP)
+- [x] api.selva.town/health → 200
+- [x] app.selva.town → 307 (login redirect)
+- [x] admin.selva.town → 307 (login redirect)
+- [x] ws.selva.town/health → 200
+- [x] gw.selva.town → 404 at the root (background worker, no HTTP routes)
 - [x] mes.madfam.io → 200
 - [x] mes-api.madfam.io/health → 200
 
@@ -269,11 +269,11 @@ tags: [production, deployment, checklist, operations]
 | Janua Dashboard | app.janua.dev | - | Running |
 | Janua Admin | admin.janua.dev | - | Running |
 | Status (madfam) | status.madfam.io | 4204 | Running |
-| Selva Nexus API | agents-api.madfam.io | 4300 | Running |
-| Selva Office UI | agents.madfam.io | 4301 | Running |
-| Selva Admin | agents-admin.madfam.io | 4302 | Running |
-| Selva Colyseus | agents-ws.madfam.io | 4303 | Running |
-| Selva Gateway | agents-gw.madfam.io | 4304 | Running (no HTTP) |
+| Selva Nexus API | api.selva.town | 4300 | Running |
+| Selva Office UI | app.selva.town | 4301 | Running |
+| Selva Admin | admin.selva.town | 4302 | Running |
+| Selva Colyseus | ws.selva.town | 4303 | Running |
+| Selva Gateway | gw.selva.town | 4304 | Running (no HTTP) |
 | Selva Workers | - | - | Running (background) |
 | MES Web | mes.madfam.io | 4501 | Running |
 | MES API | mes-api.madfam.io | 4500 | Running |

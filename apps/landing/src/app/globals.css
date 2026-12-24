@@ -2,64 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The day and night schemes of Enclii's ASCII language (DESIGN.md at the
+   repository root). The art and the shared rules are in ascii.css, which
+   layout.tsx imports after this file. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --solarpunk-deep: #1a1f2e;
-  --solarpunk-green: #00ff9d;
-  --solarpunk-green-dim: #00cc7d;
-  --solarpunk-slate: #0f1420;
+  color-scheme: light dark;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', 'Liberation Mono', 'DejaVu Sans Mono', monospace;
+  --background: #f2f7f4;
+  --ink: #0b1a14;
+  --soft: #41534a;
+  --wash: #e5efe9;
+  --rule: #c3d3ca;
+  --primary: #00794f;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #0b0e13;
+    --ink: #e4efe9;
+    --soft: #9fb2a9;
+    --wash: #121821;
+    --rule: #26313a;
+    --primary: #00ff9d;
   }
 }
 
 body {
-  color: var(--foreground);
+  color: var(--ink);
   background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  font-family: var(--font-mono);
 }
 
-/* Smooth scroll */
-html {
-  scroll-behavior: smooth;
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
 }
 
-/* Custom gradient for hero - Solarpunk aesthetic */
-.hero-gradient {
-  background: linear-gradient(135deg, var(--solarpunk-slate) 0%, var(--solarpunk-deep) 50%, #1e293b 100%);
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
-/* Card hover effect */
-.feature-card {
-  transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+/* The hero's scene: 50 columns on one grid, standing on a track that runs the
+   width of the window. One column is about 0.6em. */
+.scene {
+  --scene: min(1.25rem, calc((100vw - 2.5rem) / 30.5));
+  overflow: hidden;
+  font-size: var(--scene);
+  background: linear-gradient(
+    to bottom,
+    var(--background),
+    color-mix(in srgb, var(--ascii-lamp-green) 18%, var(--background)) calc(100% - 3.6em),
+    var(--background) calc(100% - 3.6em)
+  );
 }
-
-.feature-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 20px 40px rgba(0, 255, 157, 0.08);
+.scene-stage {
+  position: relative;
+  height: 12em;
 }
-
-/* Solarpunk glow effects */
-.glow-border {
-  border-color: rgba(0, 255, 157, 0.3);
+.scene-stage > * {
+  position: absolute;
 }
-
-.glow-border:hover {
-  border-color: rgba(0, 255, 157, 0.5);
-  box-shadow: 0 0 20px rgba(0, 255, 157, 0.1);
+.scene-night {
+  display: none;
 }
-
-/* Pulse glow for badge */
-@keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 4px rgba(0, 255, 157, 0.4); }
-  50% { box-shadow: 0 0 12px rgba(0, 255, 157, 0.7); }
-}
-
-.pulse-glow {
-  animation: pulse-glow 2s ease-in-out infinite;
+@media (prefers-color-scheme: dark) {
+  .scene-night {
+    display: block;
+  }
+  .scene-day {
+    display: none;
+  }
 }

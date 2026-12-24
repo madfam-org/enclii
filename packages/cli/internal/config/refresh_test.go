@@ -296,6 +296,9 @@ func TestRefreshRefusal(t *testing.T) {
 		{"fastapi detail", `{"detail":"invalid_grant: Invalid refresh token"}`, "HTTP 400 (invalid_grant: Invalid refresh token)"},
 		{"oauth error pair", `{"error":"invalid_grant","error_description":"expired"}`, "HTTP 400 (invalid_grant: expired)"},
 		{"oauth error only", `{"error":"invalid_client"}`, "HTTP 400 (invalid_client)"},
+		{"janua wraps its message", `{"error":{"code":"HTTP_ERROR","message":"Authentication session is no longer active","request_id":"r-1","timestamp":1.5}}`, "HTTP 400 (Authentication session is no longer active)"},
+		{"janua message that is not text", `{"error":{"code":"VALIDATION","message":[{"loc":["body"]}]}}`, "HTTP 400"},
+		{"error object without a message", `{"error":{"code":"HTTP_ERROR"}}`, "HTTP 400"},
 		{"structured detail is not echoed", `{"detail":[{"loc":["body"],"msg":"x"}]}`, "HTTP 400"},
 		{"not json", `<html>bad gateway</html>`, "HTTP 400"},
 		{"empty", ``, "HTTP 400"},
@@ -315,6 +318,12 @@ func TestRefreshRefusal(t *testing.T) {
 
 	t.Run("a token echoed by the server is redacted", func(t *testing.T) {
 		got := refreshRefusal(400, []byte(`{"detail":"bad token tok-123 given"}`), "tok-123", "").Error()
+		if strings.Contains(got, "tok-123") || !strings.Contains(got, "[redacted]") {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("a token echoed inside janua's message is redacted", func(t *testing.T) {
+		got := refreshRefusal(400, []byte(`{"error":{"message":"bad token tok-123 given"}}`), "tok-123").Error()
 		if strings.Contains(got, "tok-123") || !strings.Contains(got, "[redacted]") {
 			t.Errorf("got %q", got)
 		}

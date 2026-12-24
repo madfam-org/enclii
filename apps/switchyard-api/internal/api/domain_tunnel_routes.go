@@ -69,6 +69,12 @@ func (h *Handler) ensureTunnelRoute(
 	// been computed; doing it in the caller would repeat that lookup.
 	if servicePort <= 0 {
 		servicePort = h.resolveTunnelBackendPort(ctx, service, namespace, 0)
+	} else {
+		// A declared port that is the Service's targetPort (runtime.port is
+		// the container port) becomes the port the Service publishes for it,
+		// before the incumbent comparison, so a rule already on that port
+		// reads as "already right" rather than drift.
+		servicePort = h.publishedServicePort(ctx, service, namespace, servicePort)
 	}
 
 	// Connect/keepAlive timeouts intentionally omitted: Cloudflare's
@@ -208,7 +214,7 @@ func (h *Handler) refuseUnresolvableTunnelRoute(
 }
 
 // canaryTunnelRoute probes a freshly written rule and undoes it if nothing
-// answers.
+// answers, or if the probe could not find out (errTunnelCanaryInconclusive).
 //
 // The revert is what makes the probe worth running: detecting a broken route
 // and leaving it in place would only have added a log line to the outage. An
@@ -230,8 +236,19 @@ func (h *Handler) canaryTunnelRoute(
 	if err == nil {
 		h.logger.Debug(ctx, "Tunnel route canary passed",
 			logging.String("domain", spec.Hostname),
-			logging.String("backend", tunnelRouteServiceURL(spec)))
+			logging.String("backend", tunnelRouteServiceURL(spec)),
+			logging.Bool("cloudflared_vantage", h.cloudflaredVantageConfigured()))
 		return
+	}
+
+	// A check that did not complete is handled exactly like a backend that did
+	// not answer: an unchecked rule is not a checked one. Said separately so
+	// the operator reading the log looks at the probe, not at the backend.
+	if errors.Is(err, errTunnelCanaryInconclusive) {
+		h.logger.Warn(ctx, "Tunnel route canary could not run; treating the new rule as failed",
+			logging.String("domain", spec.Hostname),
+			logging.String("backend", tunnelRouteServiceURL(spec)),
+			logging.Error("error", err))
 	}
 
 	if replaced && previous != nil {

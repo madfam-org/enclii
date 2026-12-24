@@ -38,6 +38,7 @@ import type {
   InstantRollbackResponse,
 } from './types';
 import { deploymentVersionLabel } from './types';
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 interface DeploymentsTabProps {
   serviceId: string;
@@ -270,9 +271,7 @@ export function DeploymentsTab({ serviceId, serviceName }: DeploymentsTabProps) 
 
           {deployments.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
-              <svg aria-hidden="true" className="w-12 h-12 mx-auto mb-4 text-muted-foreground/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
+              <AsciiScene show="end" className="mb-6" />
               <p className="text-lg font-medium">No deployments yet</p>
               <p className="text-sm mt-1">Deploy your first release to see deployment history here.</p>
             </div>

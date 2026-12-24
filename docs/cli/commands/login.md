@@ -106,6 +106,34 @@ the everyday account a named one.
 4. Janua redirects to the local callback.
 5. The CLI exchanges the code for tokens.
 6. The tokens are saved to the active profile's credentials file.
+7. The browser tab shows the result. The CLI keeps it waiting through steps 5
+   and 6, so the page reports what happened to the whole login.
+
+## The page in the browser
+
+The local callback answers the browser with one page per outcome. Each says
+what happened and what to do next, and lists the checks the CLI made, so a
+failed login shows where it stopped.
+
+| Page | When |
+|------|------|
+| You're signed in | The session was issued and saved. Close the tab. |
+| The CLI is still finishing your sign-in | Steps 5 and 6 took longer than 15 seconds. The result appears in the terminal. |
+| The sign-in was declined | Janua answered `access_denied`. |
+| The sign-in service reported an error | Janua answered with another error, which the page quotes. |
+| This response is not for the login in your terminal | The `state` value did not match, usually because a tab from an earlier attempt finished late. |
+| The sign-in came back incomplete | The redirect carried no authorization code. |
+| The CLI could not finish the sign-in | The code could not be exchanged for tokens. The terminal shows the reason. |
+| The session could not be saved | The credentials file could not be written. |
+| This login attempt has expired | The redirect arrived after the CLI's five-minute wait. |
+
+Failure pages show the command that starts the login again, with `--profile`
+when the login used one. The pages are served by the CLI itself and are
+self-contained: no script, and nothing is loaded from the network. They never
+show the authorization code, a token or the `state` value.
+
+A login that times out usually leaves no page at all, because the CLI has
+exited and nothing is listening on the callback port any more.
 
 ## Token storage
 

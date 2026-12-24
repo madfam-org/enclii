@@ -463,6 +463,36 @@ spec:
         - protocol: TCP
           port: 443
 
+# Allow the Storage Box cluster-state writer egress (DNS + HTTPS for the R2
+# download + SFTP to the box on port 23; storage-box-cluster-state.yaml). The
+# box's address is not named in this public repo, so the SFTP rule is by port.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: storage-box-cluster-state-egress
+  namespace: data
+  labels:
+    app.kubernetes.io/managed-by: enclii
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app: storage-box-cluster-state
+  policyTypes:
+    - Egress
+  egress:
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 23
+
 # Allow GitHub repos backup egress (DNS + HTTPS for GitHub API + R2)
 ---
 apiVersion: networking.k8s.io/v1

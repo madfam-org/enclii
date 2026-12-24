@@ -1,11 +1,25 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
+import './ascii.css'
 import { StructuredData } from '@/components/structured-data'
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
+}
+
+// The link-preview card: what a chat or a social network draws for an
+// enclii.dev link. The page declared `summary_large_image` and no picture, so a
+// shared link showed none (found 2026-12-24). One of a family of cards drawn
+// from one manifest; the file name carries a version because nginx serves
+// images as immutable for a year, so a redrawn card needs a new name.
+const PREVIEW_CARD = {
+  url: '/og/enclii-card-v1.png',
+  width: 1200,
+  height: 630,
+  type: 'image/png',
+  alt: 'Enclii: open source DevOps platform. A railway signal box with its signal clear.',
 }
 
 export const metadata: Metadata = {
@@ -24,11 +38,13 @@ export const metadata: Metadata = {
     url: 'https://enclii.dev',
     siteName: 'Enclii',
     type: 'website',
+    images: [PREVIEW_CARD],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Enclii - Deploy Without the Bill Shock',
     description: 'Open source DevOps platform for containerized services.',
+    images: [PREVIEW_CARD],
   },
   icons: { icon: '/favicon.ico' },
 }

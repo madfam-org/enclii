@@ -40,7 +40,13 @@ type providerCatalogResponse struct {
 func (h *Handler) GetAdminProvidersCatalog(c *gin.Context) {
 	ctx := c.Request.Context()
 	providers := make([]providerCatalogEntry, 0, len(providerCapabilities))
+	tenantZero := h.callerIsTenantZeroOperator(c)
 	for _, cap := range providerCapabilities {
+		// The estate provider is tenant zero's alone: other callers do not
+		// learn that it exists here, and its readiness costs no Vault reads.
+		if cap.Name == "hetzner" && !tenantZero {
+			continue
+		}
 		entry := providerCatalogEntry{
 			Name:        cap.Name,
 			Status:      cap.Status,
@@ -74,6 +80,8 @@ func (h *Handler) providerReadinessSnapshot(ctx context.Context, provider string
 			return gin.H{"configured": false, "apiKeyPresent": false}
 		}
 		return gin.H{"configured": true, "tokenPresent": true, "secretValuesExposed": false}
+	case "hetzner":
+		return h.hetznerCredentialState(ctx)
 	case "porkbun":
 		// Porkbun readiness is per ACCOUNT, not per estate: the global key
 		// operates MADFAM's domains and cannot touch a tenant that keeps its

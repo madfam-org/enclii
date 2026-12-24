@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-11-22
+**Last Updated:** 2026-12-23
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -46,6 +46,15 @@ require separate live provisioning and readiness receipts.
 > lead-intake section adds a shared group id, target ids, key NAMES, Vault
 > paths and Kubernetes object names only. The value is minted inside
 > Switchyard and appears nowhere.
+
+> **Boundary checkpoint (2026-12-01, platform on-call):** The Karafiel PAC
+> test-mode key section adds a target id, a key NAME and a Vault path only. The
+> value is typed at the masked prompt and appears nowhere here.
+>
+> **Boundary checkpoint (2026-12-05, platform on-call):** The Selva provider
+> credit grants section adds a target id, a key NAME, a Vault path and
+> Kubernetes object names only. No grant, amount, date or provider account
+> detail appears here; the declaration lives only in Vault.
 
 Operators supply production credentials through Enclii without pasting values into
 agent chat or git. Switchyard merges keys into Vault once; agents poll `intake_id`
@@ -93,10 +102,22 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `dhanam/banxico` | `secret/dhanam` | `banxico_api_token` (ExternalSecret `dhanam-secrets-extended`) |
 | `dhanam/karafiel-callback-secret` | `secret/dhanam` | `karafiel_dhanam_signing_secret` (generated; see [Dhanam ↔ Karafiel webhook keys](#dhanam--karafiel-webhook-keys-2026-10-14)) |
 | `karafiel/dhanam-webhook-secret` | `secret/karafiel` | `dhanam_karafiel_signing_secret` (generated; same section) |
+| `karafiel/pac-test-key` | `secret/karafiel` | `pac_api_key_test`: the invoicing provider's **test-mode** key, operator-supplied at the masked prompt, generation disabled, projected by no ExternalSecret (see [Karafiel PAC test-mode key](#karafiel-pac-test-mode-key-2026-12-01)) |
 | `dhanam/billing-webhook-secret` | `secret/dhanam` | `billing_webhook_secret` (generated; see [Remediation wave](#remediation-wave-phynd-crm-edge-crawler-caller-keys-dhanam-metering-key-2026-11-09)) |
 | `dhanam/referral-webhook-secret` | `secret/dhanam/referral` | `referral_webhook_secret` (generated; same section) |
+| `dhanam/brand-fetcher-token` | `secret/dhanam` | `brand_fetcher_token`, supplied-only (see [Dhanam brand fetcher](#dhanam-brand-fetcher-2026-12-12)) |
+| `dhanam/brand-fetcher-token-sha256` | `secret/dhanam` | `brand_fetcher_token_sha256`, supplied-only, the sha256 of the token above (same section) |
+| `dhanam/brand-fetcher-extra-refused-cidrs` | `secret/dhanam` | `brand_fetcher_extra_refused_cidrs`, supplied-only, node identity from the private record (same section) |
 | `madfam-crawler/api-key-<caller>` | `secret/madfam-crawler` | `api_key_<caller>` for forgesight, fortuna, tulana, rondelio, avala, tezca (generated; same section) |
 | `nauta/phynd-crm-oauth` | `secret/nauta` | `phynd_crm_oauth_client_id`, `phynd_crm_oauth_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-phynd-crm`; same section) |
+| `nauta/erp-notification-producers` | `secret/nauta` | `published_plinth_producers`, supplied-only Panal binding map |
+| `karafiel/nauta-panal-pilot` | `secret/karafiel` | `nauta_panal_pilot`, supplied-only taxpayer and recipient binding |
+| `karafiel/nauta-panal-client` | `secret/karafiel` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`enclii secrets provision oidc --platform karafiel-nauta-panal`; see [Panal enrollment data](#panal-enrollment-data)) |
+| `dhanam/nauta-panal-pilot` | `secret/dhanam` | `nauta_payment_alert_pilot`, supplied-only space, organization and recipient binding |
+| `dhanam/nauta-panal-client` | `secret/dhanam` | `nauta_payment_alert_client_id`, `nauta_payment_alert_client_secret`, one Janua pair (`--platform dhanam-nauta-panal`; same section) |
+| `avala/api-runtime` | `secret/avala` | `redis_url` ([shared Redis URL](#shared-redis-url-submitted-by-a-script-2026-12-23)) |
+| `avala/nauta-panal-pilot` | `secret/avala` | `nauta_panal_pilot`, supplied-only organization, client and recipient binding |
+| `avala/nauta-panal-client` | `secret/avala` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`--platform avala-nauta-panal`; same section) |
 | `phynd-crm/lead-intake` | `secret/phynd-crm` | `lead_intake_secret` (shared group `phynd-crm/lead-intake-hmac`: one generated value for the four rows; see [phynd-crm lead-intake key](#phynd-crm-lead-intake-key-2026-11-15)) |
 | `kalya/phynd-crm-lead-intake` | `secret/kalya` | `phynd_crm_lead_intake_secret` (same group and section) |
 | `madfam-site/phynd-crm-lead-intake` | `secret/madfam-site` | `phynd_crm_lead_intake_secret` (same group and section) |
@@ -111,7 +132,9 @@ After `platform/comms-resend-api-key` intake, fan-out to all consumers:
 
 ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-crm-secrets` (and staging) read `secret/comms.resend_api_key`.
 | `enclii/internal-api-key` | `secret/enclii` | `INTERNAL_API_KEY` |
+| `enclii/waybill-internal-api-key` | `secret/enclii` | `waybill_internal_api_key` (`--generate`; see [Waybill service key](#waybill-service-key-2026-11-03)) |
 | `enclii/addon-db-backups` | `secret/enclii` | `addon_backup_access_key_id`, `addon_backup_secret_access_key`: **provisioned, never submitted.** `enclii ops addons backup-credential` ensures the bucket, mints a token scoped to it and writes both keys; no human holds the value (see [ADDON_BACKUPS.md](ADDON_BACKUPS.md#provisioning-the-credential-one-time-no-human-holds-it)). A hand submit is break-glass only. |
+| `enclii/cloudflare-analytics-read` | `secret/enclii` | `cloudflare_analytics_read_token_id`, `cloudflare_analytics_read_token`: **provisioned, never submitted.** `enclii ops secrets provision-cloudflare-analytics` mints a read-only token (only Account Analytics Read), proves it can read and writes both keys; no human holds the value (see [ops.md](../cli/commands/ops.md#ops-secrets-provision-cloudflare-analytics)). No ExternalSecret: Switchyard reads it from Vault for `enclii providers cloudflare r2`. A hand submit is break-glass only. |
 | `coupler/janua-service-token` | `secret/coupler` | `JANUA_SERVICE_TOKEN` |
 | `janua/internal-api-key` | `secret/janua` | `internal_api_key` |
 | `<client-portal>/internal-api-key` | `secret/<client-portal>` | `internal_api_key` |
@@ -125,10 +148,14 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `karafiel/dhanam-cost-events-client` | `secret/karafiel` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-cost-events`) |
 | `selva/<platform>-cogs-client` (six: `converge-dash`, `dhanam`, `enclii`, `karafiel`, `nauta`, `pravara`) | `secret/selva` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_…`): **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-<platform>-cogs`; see [COGS MCP consumer clients](#cogs-mcp-consumer-clients-2026-11-06)) |
 | `ops-agents/<platform>-cogs-client` (the same six, plus `selva`) | `secret/ops-agents` | the same keys (`selva` → `selva_cogs_client_id`, `selva_cogs_client_secret`): **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-<platform>-cogs`; same section) |
+| `ops-agents/kalya-premises-client` | `secret/ops-agents` | `kalya_premises_client_id`, `kalya_premises_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-kalya-premises`; see [Physical-census readers](#physical-census-readers-2026-12-19)) |
 | `karafiel/dhanam-bank-ledger-client` | `secret/karafiel` | `dhanam_bank_ledger_client_id`, `dhanam_bank_ledger_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-bank-ledger`; see [Karafiel bank-ledger reader and Selva cost events](#karafiel-bank-ledger-reader-and-selva-cost-events-2026-11-11)) |
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
 | `tulana/dhanam-cogs-client` | `secret/tulana` | `dhanam_cogs_client_id`, `dhanam_cogs_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform tulana-dhanam-cogs`; see [Tulana → Dhanam COGS MCP reader](#tulana--dhanam-cogs-mcp-reader-2026-11-17)) |
+| `nauta/<platform>-cogs-client` (three: `dhanam`, `karafiel`, `converge-dash`) | `secret/nauta` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_cogs_*`): **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-<platform>-cogs`; see [Nauta → COGS MCP readers for MADFAM's Lean Canvas](#nauta--cogs-mcp-readers-for-madfams-lean-canvas-2026-12-07)) |
+| `nauta/converge-dash-estate-client` | `secret/nauta` | `converge_dash_estate_client_id`, `converge_dash_estate_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-converge-dash-estate`, only after Janua reserves `converge-dash-estate:read`; see [Nauta → converge-dash estate census reader](#nauta--converge-dash-estate-census-reader-2026-12-15)) |
+| `nauta/international-bank-details` | `secret/nauta` | `international_bank_details`, supplied only, no projection. See [Nauta international receiving instructions](#nauta-international-receiving-instructions). |
 | `nauta/kalya-feed-tokens` | `secret/nauta` | `kalya_feed_tokens` |
 | `nauta/symbiosis-hcm-token` | `secret/nauta` | `symbiosis_hcm_token` |
 | `angelia/courier-producer-keys` | `secret/angelia` | `courier_producer_key_alarms`, `courier_producer_key_enclii_ops`, `courier_producer_key_tulana`, `courier_producer_key_madfam_site` |
@@ -142,7 +169,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `family-history/web-oidc` | `secret/family-history` | `auth_janua_client_id`, `auth_janua_client_secret` |
 | `family-history/web-session` | `secret/family-history` | `fh_session_secret` |
 | `telesia/oidc-janua` | `secret/telesia` | `janua_client_id`, `janua_client_secret` |
-| `telesia/web-session` | `secret/telesia` | `auth_secret` (`--generate`, 48 bytes) |
+| `telesia/web-session` | `secret/telesia` | `auth_secret` (create only with `--generate`, 48 bytes) |
 | `pravara-mes/yantra4d-step-reader` | `secret/pravara-mes` | `yantra4d_step_reader_client_id`, `yantra4d_step_reader_client_secret` |
 | `pravara-mes/asset-shells-publisher-madfam-ecosystem` | `secret/pravara-mes` | `asset_shells_publisher_madfam_ecosystem_client_id`, `asset_shells_publisher_madfam_ecosystem_client_secret` |
 | `pravara-mes/fabrication-prep-client` | `secret/pravara-mes` | `fabrication_prep_client_id`, `fabrication_prep_client_secret` |
@@ -150,6 +177,13 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `fashion-cabinet/asset-shells-publisher` | `secret/fashion-cabinet` | `asset_shells_publisher_client_id`, `asset_shells_publisher_client_secret` |
 | `forj/pravara-intake` | `secret/forj` | `pravara_intake_client_id`, `pravara_intake_client_secret` |
 | `forj/web-oidc` | `secret/forj` | `janua_client_id`, `janua_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform forj-web`; see [Forj web Janua login client](#forj-web-janua-login-client-2026-11-16)) |
+| `fortuna/github-app` | `secret/fortuna-github-app` | `github_app_id`, `github_app_installation_id`, `github_app_private_key_b64` (the PEM, base64 on one line): operator-supplied with `--stdin` or `--value-file`, generation disabled, delivered by ExternalSecret `fortuna-github-app` |
+| `telemetry-umami/runtime` | `secret/telemetry-gate` | `umami_app_secret`, `umami_postgres_password`: both with `--generate`, delivered by ExternalSecret `telemetry-umami-secrets` (the gate's own keys on that path belong to `telemetry-gate/runtime`) |
+| `telemetry-umami/access` | `secret/telemetry-gate` | `umami_app_db_password`, `umami_admin_password`: both with `--generate`, delivered by ExternalSecret `telemetry-umami-access-secrets`. Its own target on purpose: submitting to `telemetry-umami/runtime` again would regenerate Umami's Postgres password |
+| `telemetry-umami/oidc-janua` | `secret/telemetry-gate` | `umami_signin_client_id`, `umami_signin_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform telemetry-umami`), delivered by ExternalSecret `telemetry-umami-signin-secrets` |
+| `telemetry-umami/signin-session` | `secret/telemetry-gate` | `umami_signin_cookie_secret`: with `--generate`, delivered by the same ExternalSecret. A new value signs everybody out |
+| `telemetry-umami/totals` | `secret/telemetry-gate` | `umami_totals_db_password`, `gate_totals_db_password`: both with `--generate`, delivered by ExternalSecret `telemetry-visit-totals-secrets`. The two database roles of the stored totals of public visits |
+| `telemetry-gate/backup` | `secret/telemetry-gate` | `gate_backup_db_password`: with `--generate`, delivered by ExternalSecret `telemetry-backup-secrets`. The database role that reads the gate's store for its nightly copy; the bucket's credential comes from `enclii buckets create`, not from here |
 | `digifab-quoting/pravara-intake` | `secret/digifab-quoting` | `pravara_intake_client_id`, `pravara_intake_client_secret` |
 | `digifab-quoting/web-oidc` | `secret/digifab-quoting` | `janua_client_id`, `janua_client_secret` |
 | `digifab-quoting/web-session` | `secret/digifab-quoting` | `nextauth_secret` |
@@ -168,6 +202,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `monitoring/alertmanager-smtp` | `secret/monitoring` | `alertmanager_smtp_password` |
 | `selva/yantra4d-client` | `secret/selva` | `yantra4d_client_id`, `yantra4d_client_secret` |
 | `selva/pravara-mes-client` | `secret/selva` | `pravara_mes_client_id`, `pravara_mes_client_secret` |
+| `selva/provider-grants` | `secret/selva` | `provider_grants_json`: one JSON document, operator-supplied, generation disabled, delivered by ExternalSecret `selva-provider-grants` (see [Selva provider credit grants](#selva-provider-credit-grants-2026-12-05)) |
 
 **Angelia OWNS all five Courier targets** (verifier-owns): Angelia verifies every
 one of these credentials, so `secret/angelia` is their single writable home, and
@@ -623,20 +658,22 @@ client each per platform, plus an ops-agents client for Selva's own MCP
 (selva-office#362; a `selva-selva-cogs` client for Selva's fleet awaits an
 owner ruling). All thirteen are confidential, `client_credentials`
 only, org-bound to `madfam-ecosystem`
-(`1a6233ef-185f-43ee-9181-e2591fbb2643`), and hold exactly one scope on the
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`), and hold exactly one scope (the ops
+agents' Dhanam client one more, see
+[Physical-census readers](#physical-census-readers-2026-12-19)) on the
 platform's existing API audience (Janua refuses `client_credentials` for a
 protected resource, `invalid_target`).
 
 | Platform id | Audience | Scope | Target → Vault path | ExternalSecret |
 |---|---|---|---|---|
 | `selva-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `selva/dhanam-cogs-client` → `secret/selva` | `selva-dhanam-cogs-client` (planned, selva-office) |
-| `ops-agents-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `ops-agents/dhanam-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
+| `ops-agents-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read`, `dhanam:equipment-read` | `ops-agents/dhanam-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `selva/karafiel-cogs-client` → `secret/selva` | `selva-karafiel-cogs-client` (planned, selva-office) |
 | `ops-agents-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `ops-agents/karafiel-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `selva/converge-dash-cogs-client` → `secret/selva` | `selva-converge-dash-cogs-client` (planned, selva-office) |
 | `ops-agents-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `ops-agents/converge-dash-cogs-client` → `secret/ops-agents` | none (owner decision) |
 | `selva-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `selva/pravara-cogs-client` → `secret/selva` | `selva-pravara-cogs-client` (planned, selva-office) |
-| `ops-agents-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `ops-agents/pravara-cogs-client` → `secret/ops-agents` | none (owner decision) |
+| `ops-agents-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `ops-agents/pravara-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-23) |
 | `selva-nauta-cogs` | `nauta-api` | `nauta-cogs:read` | `selva/nauta-cogs-client` → `secret/selva` | `selva-nauta-cogs-client` (planned, selva-office) |
 | `ops-agents-nauta-cogs` | `nauta-api` | `nauta-cogs:read` | `ops-agents/nauta-cogs-client` → `secret/ops-agents` | none (owner decision) |
 | `selva-enclii-cogs` | `janua.dev` | `enclii-cogs:read` | `selva/enclii-cogs-client` → `secret/selva` | `selva-enclii-cogs-client` (planned, selva-office) |
@@ -698,17 +735,25 @@ printed id as `janua_client.client_id` of its platform in both registry copies
 later runs reconcile the client instead of creating a twin, and use the same
 id in the platform binding below.
 
-**`--keychain` (the ops agents' Karafiel and Dhanam pairs only).** Owner
-ruling 2026-11-22: these two pairs also go to the ops agents' macOS login
-Keychain. Run their two commands on that workstation, in its logged-in user
-session, with a CLI built from `main` that has the flag. Before Janua is
-touched, the CLI writes, reads back and deletes a throwaway item
+**`--keychain` (the ops agents' reviewed pairs only).** Owner ruling
+2026-11-22: the Karafiel and Dhanam pairs also go to the ops agents' macOS login
+Keychain; owner ruling 2026-11-23 (wave 2) adds `ops-agents-converge-dash-cogs`,
+`ops-agents-pravara-cogs`, `ops-agents-nauta-cogs` and
+`ops-agents-phynd-crm-pipeline`. The conditional Enclii extension uses
+`ops-agents-enclii-cogs` and the fixed `madfam-ops-agents-enclii-cogs` service.
+This binding covers credential delivery. Enclii MCP activation still requires
+reviewed client evidence and the separate [Waybill caller and enforcement
+sequence](#waybill-service-key-2026-11-03). Each profile declares its
+`local_delivery.macos_keychain` service. Run `enclii secrets provision oidc
+--keychain` on that workstation in its logged-in user session. For Wave 2 the
+CLI verifies the fixed company
+reader, audience, read scope and intake mapping before it reaches Janua. The
+CLI writes, reads back and deletes a throwaway item
 (`<service>-preflight`) to prove the login Keychain is unlocked and writable;
 a locked Keychain (for example from an SSH session: "User interaction is not
 allowed") refuses the run with nothing changed. After the Vault intake succeeds, the CLI files
-`client_id` and `client_secret` as generic passwords under the service
-`madfam-ops-agents-<platform>-cogs` (from the entry's
-`local_delivery.macos_keychain`), through `/usr/bin/security` on stdin, reads
+`client_id` and `client_secret` as generic passwords under the entry's fixed
+`local_delivery.macos_keychain` service through `/usr/bin/security` on stdin, reads
 each one back to compare, and adds `keychain_items` (names only) to the
 result. No value is printed or passed as an argument. The flag is refused with
 `--all`, with `--dry-run`, off macOS, and for any platform whose entry does not
@@ -719,8 +764,9 @@ field on any other platform.
 intake succeeded (Vault holds the complete new pair) and what each Keychain
 item holds now: `new value`, `different value` (for example an older one),
 `absent` or `unknown`. With `--json` the result still prints, with
-`keychain_state`. Recover without rotating, owner-run (the Vault admin token
-and the SSH bastion, as for the policy re-apply):
+`keychain_state`. For Wave 2, keep the intake receipt for owner-managed
+Keychain recovery. The earlier Karafiel and Dhanam pairs have this legacy
+owner-run recovery procedure:
 
 ```bash
 bash scripts/deliver-ops-agents-keychain.sh ops-agents-karafiel-cogs ops-agents-dhanam-cogs < ~/.config/madfam/vault-admin.token
@@ -746,8 +792,8 @@ ops-agents bindings exist, internal-devops
 | Karafiel (karafiel#356) | `SERVICE_CLIENT_RFC_BINDINGS` (JSON object) gains `"<client_id>": "<MADFAM's RFC>"`; the cost tools answer only when that RFC is `CFDI_EMISOR_RFC`. Before the bindings cutover the legacy pin applies | `KARAFIEL_MCP_ENABLED: "true"` (`infra/k8s/production/cfdi-config.yaml`) |
 | converge-dash (converge-dash#42) | none: audience and scope are the whole gate | `DASH_MCP_ENABLED=true` (`api-deployment.yaml`) |
 | Pravara MES (pravara-mes#69) | none: the tenant is the token's `tenant_id` (madfam-ecosystem), under RLS | `PRAVARA_MCP_ENABLED=true` |
-| Nauta (nauta#360) | `NAUTA_MADFAM_JANUA_ORG_ID=1a6233ef-185f-43ee-9181-e2591fbb2643` (once, for both clients). Not set in production today, and nauta's cockpit staff check (`grantsStaffAccess`, `apps/web/src/lib/env.ts`) reads the same variable, so setting it also admits people whose token carries that `org_id` | `NAUTA_MCP_ENABLED=true` |
-| Enclii (enclii#945) | `ENCLII_MCP_ORG_IDS` on switchyard-api includes `1a6233ef-185f-43ee-9181-e2591fbb2643` (once, for both clients) | `ENCLII_MCP_ENABLED=true` |
+| Nauta (nauta#360, nauta#400) | `NAUTA_MCP_READ_CLIENTS` includes each approved `<client_id>@<organization_id>` pair as a comma-separated list. The cockpit staff organization setting is independent. | `NAUTA_MCP_ENABLED=true` |
+| Enclii (enclii#945) | `ENCLII_MCP_READ_CLIENTS` on switchyard-api includes `<client_id>@1a6233ef-185f-43ee-9181-e2591fbb2643` for each approved exact client. Review MCP and Waybill service-key readiness first. | `ENCLII_MCP_ENABLED=true` |
 | Selva (selva-office#362) | none: the MCP requires `selva-cogs:read` and an `org_id` claim, and reads only the token's org (madfam-ecosystem) | `SELVA_MCP_ENABLED=true` |
 
 **Delivery.** Selva's pairs are read by one dedicated ExternalSecret per pair
@@ -802,6 +848,31 @@ enclii secrets intake submit voxa/api-runtime --reason "voxa co-editing redis (o
 enclii secrets intake submit voxa-staging/api-runtime --reason "voxa staging co-editing redis (own DB index)"
 enclii secrets intake status int_<id>
 ```
+
+### Shared Redis URL, submitted by a script (2026-12-23)
+
+`scripts/submit-shared-redis-url.sh` files `redis_url` for any
+`<app>/api-runtime` target (`avala`, `voxa`, `voxa-staging`, `zavlo`). It
+composes the URL on the cluster host and pipes it into
+`enclii secrets intake submit --stdin`: nobody types, sees or pastes it.
+
+```bash
+scripts/submit-shared-redis-url.sh avala/api-runtime --check   # read-only: which database number it would take
+scripts/submit-shared-redis-url.sh avala/api-runtime           # submits it
+```
+
+- An app that already has a database number keeps it, so the same command
+  refreshes the URL after the password changes. A new app takes the highest free
+  number, 15 down to 1. A number counts as used when Redis holds keys in it or
+  when a Secret in the cluster names it.
+- It stops before submitting when Enclii does not know the target, Redis does not
+  accept the password, or no number is free.
+- It signs in with the `admin` CLI profile (`ENCLII_PROFILE` changes it).
+
+Avala, in order: this target is deployed (switchyard-api digest bump), the script
+runs, and only then the avala repo's `avala-api-runtime` ExternalSecret merges.
+Before that merge, intake reports `external_secret_refreshed: false`, which is
+expected.
 
 ### Cotiza web NextAuth secret (2026-10-11)
 
@@ -1090,12 +1161,17 @@ Rotation is the same `intake submit` followed by the same restart.
 
 ### Synthetic buyer identity (2026-10-14)
 
-The S-Gate 1 synthetic buyer (`infra/k8s/production/synthetics/`) buys Dhanam
-Essentials on **staging** with **Stripe test mode** every 15 minutes and pages
-when the staging money path breaks (`SyntheticCheckoutFailing`). It signs in as
-a dedicated staging identity. It holds **no Stripe key**: only Dhanam holds
-Stripe keys. Between runs, Dhanam staging's synthetic-cancel endpoint cancels
-the identity's test subscription, called as that identity.
+The scheduled `dhanam.essentials.pricing-to-boundary` check verifies Dhanam's
+public pricing and registration in pre-session mode. The staging checkout
+schedule is disabled. This procedure applies only to an approved restart of
+the staging checkout journey, after its payment receipt has an approved
+staging destination.
+
+The staging S-Gate 1 buyer signs in as this dedicated identity and buys
+Dhanam Essentials with Stripe test mode. Dhanam holds the Stripe keys. Its
+synthetic-cancel endpoint cancels the identity's test subscription between
+runs. The pre-session check uses its own journey ID and supplies no
+checkout, webhook or entitlement evidence for S-Gate 1.
 
 | Property in `secret/synthetics` | Target | Written by | ExternalSecret → Secret | Env in the runner |
 |---|---|---|---|---|
@@ -1200,6 +1276,53 @@ turned off in the dhanam and karafiel repos. Do not rotate either key after
 that flip without a deploy window: both sides read the new value only when
 their pods restart.
 
+### Physical-census readers (2026-12-19)
+
+internal-devops RFC 0105 PHC-8 (owner ruling 2026-12-19): the ops agents read
+totals and dates of three physical classes, never a row. Pravara's count tool
+needs nothing new (`ops-agents-pravara-cogs`). The other two:
+
+| Platform | Audience | Scope | Target | Reader |
+|---|---|---|---|---|
+| `ops-agents-dhanam-cogs` (existing) | `dhanam-api` | adds `dhanam:equipment-read` | unchanged | the ops agents' macOS Keychain |
+| `ops-agents-kalya-premises` (new) | `kalya` | `kalya:premises_read` | `ops-agents/kalya-premises-client` → `secret/ops-agents` `kalya_premises_client_id` / `_secret` | the ops agents' macOS Keychain |
+
+Both scopes sit in namespaces Janua reserves whole (`dhanam:`, `kalya:`), so only
+a platform admin can put them on a client. Pravara's tool answers to the scope
+`pravara-cogs:read`, so `selva-pravara-cogs` reads it too.
+
+**Run on 2026-12-20, on the owner's word:** both commands below, and Pravara's pair
+delivered to the same Keychain (`--platform ops-agents-pravara-cogs --keychain
+--rotate-secret`). Each platform's count tool then answered a signed-in call. The
+Kalya client's id is pinned, so a later run accepts only that client. Keep
+`kalya:premises_read` its only scope.
+
+The scopes come from the registry the CLI reads, not from the deployed API, so
+pass the one on `origin/main` until a CLI release embeds it. A registry from
+before enclii#1117 no longer matches the Dhanam client, and the run is refused. A
+CLI built before enclii#1117 refuses the current registry, because it does not
+know Kalya's Keychain entry. Run one platform at a time: the pairs share one
+Vault object.
+
+```bash
+REG="$(mktemp)" && git -C <enclii checkout> fetch -q origin && git -C <enclii checkout> show origin/main:config/ecosystem-oidc-provision.yaml > "$REG"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-dhanam-cogs --keychain --rotate-secret --registry "$REG" --intake-profile default --json --reason "ops agents read the equipment totals (RFC 0105 PHC-8)"
+```
+
+The first run reported `allowed_scopes` as reconciled. A later run renews the
+secret and reports no reconciled field.
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premises --keychain --registry "$REG" --intake-profile default --json --reason "ops agents read the premises totals (RFC 0105 PHC-8)"
+```
+
+This was the first run; it printed the `jnc_…` id now pinned in both registry
+copies. Run again as written, it stops because the client already exists. To
+renew the pair, add `--rotate-secret`.
+
 ### PhyndCRM native MCP reader (2026-11-14)
 
 One `client_credentials` client for PhyndCRM's read-only `POST /mcp`
@@ -1253,7 +1376,7 @@ into a writer: `dhanam-cogs:read` never reaches `cogs_submit_cost_events`.
 
 | Platform id | Audience | Scope | Target → Vault path | ExternalSecret | Consumer env |
 |---|---|---|---|---|---|
-| `tulana-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `tulana/dhanam-cogs-client` → `secret/tulana` | `tulana-dhanam-cogs-client` (namespace `tulana`, parked outside tulana's kustomization until provisioned) | `DHANAM_COGS_CLIENT_ID` / `_SECRET`, ignored until `TULANA_LEDGER_COSTS_ENABLED=true` |
+| `tulana-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read`, `dhanam-brands:read`, `dhanam-brands:propose` (since 2026-12-12) | `tulana/dhanam-cogs-client` → `secret/tulana` | `tulana-dhanam-cogs-client` (namespace `tulana`, parked outside tulana's kustomization until provisioned) | `DHANAM_COGS_CLIENT_ID` / `_SECRET`, ignored until `TULANA_LEDGER_COSTS_ENABLED=true` |
 
 The pair has its own ExternalSecret, not `tulana-secrets`: ESO syncs each
 ExternalSecret all-or-nothing, so an unprovisioned pair never freezes tulana's
@@ -1286,6 +1409,122 @@ then add `--registry "$REG"`. The first run creates the client and prints its
 2. tulana adds `dhanam-cogs-external-secret.yaml` to its kustomization and
    confirms the ExternalSecret reports `SecretSynced`.
 3. tulana sets `TULANA_LEDGER_COSTS_ENABLED` to `"true"`.
+
+**Brand scopes (2026-12-12, RFC 0083 L1c).** The same client also holds
+`dhanam-brands:read` (`POST /v1/brands/resolve`, `GET /v1/brands/shared-hosts`)
+and `dhanam-brands:propose` (`POST /v1/brands/candidates`, which stores only a
+company's own domain and display name), so Tulana can resolve companies
+against Dhanam's brand directory and propose the ones it does not find. Still
+never a COGS writer. Re-run the provision command above only after the Janua
+image that reserves both brand scopes is promoted; the reconcile updates the
+existing client's scopes in place.
+
+### Nauta → COGS MCP readers for MADFAM's Lean Canvas (2026-12-07)
+
+Three `client_credentials` clients for Nauta's API (nauta-web) to read
+MADFAM's own figures from three native COGS MCPs (`POST /mcp` on each API) for
+the revenue and cost boxes of MADFAM's Lean Canvas on `erp.madfam.io`
+(RFC 0081 phase C2). Nauta shows these figures only on MADFAM's own workspace,
+and there only to the members LC-6 admits (RFC 0081 §3.7). Read only: one
+client per scope, each exactly its platform's `<platform>-cogs:read`.
+Confidential, no redirect URIs, org-bound to `madfam-ecosystem`
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`).
+
+| Platform id | Audience | Scope | Target → Vault path | ExternalSecret (namespace `nauta`, planned) | Serving-side admission |
+|---|---|---|---|---|---|
+| `nauta-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `nauta/dhanam-cogs-client` → `secret/nauta` | `nauta-dhanam-cogs` | `<client_id>@<org_id>` in `DHANAM_MCP_READ_CLIENTS` on dhanam-api |
+| `nauta-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `nauta/karafiel-cogs-client` → `secret/nauta` | `nauta-karafiel-cogs` | legacy `LEGAL_SERVICE_RFC` pin until the `SERVICE_CLIENT_RFC_BINDINGS` cutover, then this client's binding to MADFAM's RFC |
+| `nauta-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `nauta/converge-dash-cogs-client` → `secret/nauta` | `nauta-converge-dash-cogs` | audience + scope only (no client list), behind `DASH_MCP_ENABLED` |
+
+Each pair has its own ExternalSecret, never `nauta-web-secrets`: ESO syncs
+each ExternalSecret all-or-nothing, so an unprovisioned pair never takes down
+the web pod's other keys. Until nauta applies them, intake reports
+`external_secret_refreshed=false`, which is expected.
+
+**Before the first run:** this registry is deployed (merging it redeploys
+switchyard-api with the new intake targets; `secret/nauta` is already
+writable), and each serving MCP is deployed. The three scopes are already
+reserved in Janua (`COGS_READ_SCOPES` in
+`apps/api/app/core/reserved_oauth_boundaries.py`).
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-dhanam-cogs --intake-profile default --reason "nauta reads madfam dhanam cogs figures for its own lean canvas (rfc 0081 c2)"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-karafiel-cogs --intake-profile default --reason "nauta reads madfam karafiel cogs figures for its own lean canvas (rfc 0081 c2)"
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-converge-dash-cogs --intake-profile default --reason "nauta reads madfam converge-dash figures for its own lean canvas (rfc 0081 c2)"
+```
+
+Until a CLI release embeds these entries, run a CLI built from `origin/main`
+(`go build -o <dir>/enclii ./cmd/enclii` in `packages/cli`). Passing
+`--registry` to an older CLI is not enough: its validator refuses newer
+entries of the same file (on 2026-12-07 a 2026-11-24 build stopped at
+`ops-agents-converge-dash-cogs`: «local_delivery is reserved for reviewed
+ops-agents clients»), before any Janua or Vault change.
+
+**Provisioned 2026-12-07** (all three intakes `ready`) and pinned in both
+registry copies: `nauta-dhanam-cogs` = `jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i`,
+`nauta-karafiel-cogs` = `jnc_gjTMvQ6ctk8hEfJQfAOYMPtX_CyGY2xf`,
+`nauta-converge-dash-cogs` = `jnc_yZEzeyl7Ago_qGuUBYHReaAf7S4aOUt-`. Then:
+
+1. Dhanam: `DHANAM_MCP_READ_CLIENTS` on dhanam-api gains
+   `jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i@1a6233ef-185f-43ee-9181-e2591fbb2643`.
+2. Karafiel: once `SERVICE_CLIENT_RFC_BINDINGS` is set, it binds the
+   `nauta-karafiel-cogs` client id to MADFAM's RFC; until then the legacy pin
+   applies.
+3. converge-dash: nothing to list; `DASH_MCP_ENABLED` must be `true`.
+4. nauta adds the three ExternalSecrets, each as an optional `envFrom` on the
+   web Deployment, and confirms each reports `SecretSynced`.
+
+### Nauta → converge-dash estate census reader (2026-12-15)
+
+One `client_credentials` client for Nauta's web app to read converge-dash's
+estate census (`GET /api/v1/estate/census` and `/api/v1/estate/census/:repo`,
+contract `estate.census.v1`) for the «Patrimonio de código» view on
+`erp.madfam.io` (RFC 0094 phase P4). Nauta reads the census only from
+Converge (ruling PC-6). The census names every madfam-org repository, private
+and client ones included, so Nauta shows it only on MADFAM's own workspace,
+to MADFAM staff (RFC 0094 §5, PC-8). Read only: exactly
+`converge-dash-estate:read`, never `converge-dash-cogs:read`. Confidential, no
+redirect URIs, org-bound to `madfam-ecosystem`
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`).
+
+| Platform id | Audience | Scope | Target → Vault path | ExternalSecret (namespace `nauta`, planned) | Serving-side admission |
+|---|---|---|---|---|---|
+| `nauta-converge-dash-estate` | `converge-dash` | `converge-dash-estate:read` | `nauta/converge-dash-estate-client` → `secret/nauta` | `nauta-converge-dash-estate` | audience + scope only (no client list, converge-dash#55 `decideEstateAccess`), behind `CONVERGE_ESTATE_ENABLED` |
+
+Like the COGS readers above, the pair has its own ExternalSecret, never
+`nauta-web-secrets`, and intake reports `external_secret_refreshed=false`
+until nauta applies it.
+
+**Before the first run, in order:**
+
+1. Janua reserves `converge-dash-estate:read` and deploys. Today Janua
+   reserves the audience `converge-dash` but not this scope: its namespace
+   `converge-dash-estate` is not in `RESERVED_SCOPE_NAMESPACES` and the scope
+   is in no reserved set (`apps/api/app/core/reserved_oauth_boundaries.py`).
+   Janua's doctrine reserves and deploys a new machine scope before any client
+   carrying it is provisioned.
+2. This registry is deployed (merging it redeploys switchyard-api with the new
+   intake target; `secret/nauta` is already writable).
+
+```bash
+enclii --profile admin secrets provision oidc --platform nauta-converge-dash-estate --intake-profile default --reason "nauta reads the madfam estate census from converge-dash (rfc 0094 p4)"
+```
+
+Until a CLI release embeds this entry, run a CLI built from `origin/main`, as
+in the section above. The first run creates the client and prints its `jnc_…`
+id. Then:
+
+1. Pin the id in both registry copies and in
+   `registry_nauta_converge_dash_estate_test.go`.
+2. converge-dash: nothing to list; `CONVERGE_ESTATE_ENABLED` must be `true`.
+3. nauta adds the ExternalSecret `nauta-converge-dash-estate` as an optional
+   `envFrom` on the web Deployment and confirms it reports `SecretSynced`.
 
 ### Remediation wave: phynd-crm edge, crawler caller keys, Dhanam metering key (2026-11-09)
 
@@ -1335,6 +1574,30 @@ still signing with the metering key is rejected, so the sender must switch
 first. The caller-side moves (wire
 each ExternalSecret, restart, retire the legacy `API_KEYS` entry) are in
 madfam-crawler `docs/CALLER_KEYS.md`.
+
+### Dhanam brand fetcher (2026-12-12)
+
+RFC 0083 L1b (provider logos). Dhanam's `dhanam-brand-fetcher` job presents a
+bearer token to Dhanam's internal brand-fetcher routes; the API keeps only the
+token's sha256. Intake cannot store a value together with its hash, so both
+are supplied from one local step and filed to two targets. A third target
+holds the cluster's own public ranges, which the job refuses on top of its
+built-in list. All three are supplied-only (`--generate` is refused).
+
+| Target | Property | ExternalSecret (force-synced) | Reader |
+|---|---|---|---|
+| `dhanam/brand-fetcher-token` | `secret/dhanam` `brand_fetcher_token` | `dhanam-brand-fetcher-secrets` | the fetcher job, `BRAND_FETCHER_TOKEN` |
+| `dhanam/brand-fetcher-token-sha256` | `secret/dhanam` `brand_fetcher_token_sha256` | `dhanam-secrets-brand-fetcher` (merges into `dhanam-secrets`) | dhanam api, `BRAND_FETCHER_TOKEN_SHA256` |
+| `dhanam/brand-fetcher-extra-refused-cidrs` | `secret/dhanam` `brand_fetcher_extra_refused_cidrs` | `dhanam-brand-fetcher-secrets` | the fetcher job, `BRAND_FETCHER_EXTRA_REFUSED_CIDRS` |
+
+Both ExternalSecrets are spec only in the dhanam repo until these properties
+exist, so the first submits report `external_secret_refreshed: false`, which
+is expected. The exact commands (token and hash made in one `umask 077` temp
+directory and never printed; the ranges file built from the private node
+record) are in the dhanam repo, `infra/k8s/brands/README.md` steps 2 and 3.
+`secret/dhanam` is already writable. A new token means submitting BOTH token
+targets again from one new local step; the API and the job read the new
+values only when their pods restart.
 
 ### phynd-crm lead-intake key (2026-11-15)
 
@@ -1417,6 +1680,70 @@ writing the client portal's Vault path and `secret/nauta`. The parity check scan
 switchyard-api Go sources too, so a provisioner's Vault literal cannot drift out
 of the policy either.
 
+### Waybill service key (2026-11-03)
+
+Every caller presents this key to Waybill on `/internal` and `/api/v1`. Waybill
+verifies it, so `secret/enclii:waybill_internal_api_key` is the only copy and
+each consumer reads it through its own ExternalSecret:
+
+| Reader | ExternalSecret → Secret (key) | Env var |
+|---|---|---|
+| waybill | `enclii/waybill-internal-api-key` → `enclii-secrets` (`waybill-internal-api-key`, Merge) | `INTERNAL_API_KEY` |
+| switchyard-api | same | `ENCLII_WAYBILL_INTERNAL_API_KEY` |
+| Roundhouse worker | same | `WAYBILL_API_KEY` |
+| Weighbridge | `monitoring/weighbridge-waybill-key` (`WAYBILL_INTERNAL_API_KEY`) | `WEIGHBRIDGE_WAYBILL_API_KEY` |
+
+Release the intake registry first. The candidate ExternalSecret YAML stays
+outside the production Kustomization. Read the live registry to confirm that
+it lists the target, and confirm that the projection is still absent. Do not
+submit while the projection is held.
+
+After the owner approves custody, review the projection's inclusion as a
+separate GitOps change. If the Vault property already exists, its first
+successful reconcile can update the shared target Secret. Verify whether the
+projection now exists and review its redacted status before authorizing any
+generation. An authorized Enclii platform administrator with platform
+operator authority submits the first key once the owner approves that step.
+Confirm that every Switchyard replica is running the initialization-only
+release and that intake target discovery returns `initialization_only: true`
+for this target. Use the matching CLI. Keep the redacted intake receipt and
+poll its status on uncertainty. An expired receipt does not authorize a retry.
+
+The CLI sends only the target, reason and `waybill_initialize: true` to the
+existing intake endpoint. An older replica rejects this request because both
+generic inputs are absent. An upgraded replica rejects supplied values and
+generic generation for this target. The decision to authorize first use
+remains with the owner. The server checks the dedicated ExternalSecret binding
+before attempting one conditional Vault initialization. A missing or changed
+projection blocks the preflight. An existing property or concurrent change
+returns a conflict. An uncertain outcome requires a custody review. Rotation
+is outside this operation.
+
+The receipt reports `initialized` for a successful Vault write. A true
+`external_secret_refreshed` indicates that the version-checked refresh request
+was accepted. A false result requires an independent status check. Neither
+result proves delivery. Never resubmit to request a refresh.
+
+```bash
+enclii secrets intake submit enclii/waybill-internal-api-key \
+  --generate waybill_internal_api_key \
+  --reason "waybill service key"
+```
+
+Intake requests reconciliation of the dedicated `enclii` ExternalSecret.
+Wait for its redacted status to show `Ready=True` and `SecretSynced` before
+releasing the caller changes. Updating the shared `enclii-secrets` Secret can
+trigger Reloader for existing consumers.
+
+Let the regular caller releases start Switchyard and the Roundhouse worker
+with the key present. After Weighbridge switches to the same Vault property,
+wait for its ExternalSecret to reconcile and its pod to start with the
+projection. Confirm both through Enclii. This sequence needs no manual restart
+or namespace-wide refresh.
+
+Enable Waybill enforcement only after all three callers have loaded the key
+and their usage and metering checks pass.
+
 ## Server-side generation
 
 For a shared internal key that **no human needs to read** — a smoke-gate key, a
@@ -1464,6 +1791,62 @@ declare. Entropy defaults to 32 bytes and can be raised per target with a
 Targets with `generate: {disabled: true}` accept supplied values only; they
 refuse `--generate`. A fixed `generate.profile` selects typed initialization
 instead of generic unpadded base64url and cannot override the entropy policy.
+
+### Panal enrollment data
+
+The Panal targets accept only reviewed supplied values. Nauta's binding
+is an array of `{clientId,moduleSlug,januaOrganizationId}` records. Client IDs
+and organization/module pairs must be unique. The supported modules are
+Karafiel, Dhanam, and Avala. An empty array removes all publisher bindings.
+
+Each app has two targets, a pilot and a client pair, written separately:
+
+| App | Pilot target (one key) | Client target (one complete pair) |
+|-----|------------------------|-----------------------------------|
+| Karafiel | `karafiel/nauta-panal-pilot` | `karafiel/nauta-panal-client` |
+| Avala | `avala/nauta-panal-pilot` | `avala/nauta-panal-client` |
+| Dhanam | `dhanam/nauta-panal-pilot` | `dhanam/nauta-panal-client` |
+
+The Karafiel pilot records `{rfc,janua_organization_id,client_id,recipients}`
+for one reviewed taxpayer and up to ten distinct subjects. Dhanam records an
+exact space, organization and reviewed user/subject pairs. Avala records an
+exact organization, client ID and reviewed subjects. A pilot target refuses the
+pair and any extra key; a client target refuses a pilot, a half pair, a
+malformed id or secret and any extra key. Intake checks structure. The app
+owners verify that tenant, client and recipients correspond to current grants.
+
+Avala and Dhanam keep one ExternalSecret for both halves (`avala-nauta-panal`,
+`dhanam-nauta-panal`): the two writes land in the same Vault path, because
+intake MERGES properties into the path (`MergeSecretData`), and the consumer
+reads all three properties from it. Because the halves are separate writes,
+intake cannot compare Avala's pilot `client_id` with the filed pair; Avala's
+publisher refuses to run when they differ. Wire or sync a consumer's
+ExternalSecret only after both halves are present: an ExternalSecret whose
+Vault property is missing syncs zero keys and goes Degraded.
+
+The publisher requires a confidential Janua `client_credentials` client with
+audience `nauta-api`, the exact `nauta-plinth-alerts:publish` grant, and the
+approved organization in its authorization record. The existing OIDC schema
+supports a reviewed fixed `organization_id`. The `--organization-id` override
+is for ordinary authorization-code profiles. The intake targets do not create
+OAuth clients or establish their organization, audience, or grant.
+
+The client pairs are minted by the provisioner, never typed: the OIDC registry
+declares `karafiel-nauta-panal`, `avala-nauta-panal` and `dhanam-nauta-panal`
+(org-bound to madfam-ecosystem, scope `nauta-plinth-alerts:publish` only). The
+scope is reserved in Janua, so the admin session must be a Janua platform
+admin. Order of operations (full commands in
+[`enclii secrets provision oidc`](../cli/commands/secrets.md#panal-publisher-clients)):
+
+1. `enclii --profile admin secrets provision oidc scope-holders --scope nauta-plinth-alerts:publish --json`
+   must exit `0` (no undeclared holder) before anything is registered.
+2. Per platform, one at a time: `--dry-run`, then the run with
+   `--intake-profile default`, then the audit again (the new client must be
+   counted as `declared`).
+3. Pin each printed `jnc_…` id in both registry copies in a follow-up PR.
+4. Submit the owner-attested pilot bindings and Nauta's
+   `nauta/erp-notification-producers` through the intake separately; wire each
+   consumer ExternalSecret only after both halves are in Vault.
 
 ### After intake: ESO → reloader
 
@@ -1538,3 +1921,80 @@ listed both in `values` and `generate`).
 - [Vault Operations](./VAULT_OPERATIONS.md)
 - [CLI: secrets intake](../cli/commands/secrets.md#enclii-secrets-intake)
 - Private bridge gaps: `internal-devops/runbooks/2026-06-15-vault-bridge-gaps.md`
+
+## Nauta international receiving instructions
+
+For Nauta P-2, the owner supplies the approved instructions at an interactive
+masked prompt, after verifying this target is available. Use a generic reason.
+
+```bash
+enclii secrets intake submit nauta/international-bank-details --reason "Nauta P-2 custody"
+```
+
+Enter one line of JSON following Nauta’s `packages/services/src/bank-details.ts`
+international schema. Intake also rejects duplicate fields and inputs above
+32 KiB. Do not put details into command arguments, reasons, logs, tickets or
+source control. The checks validate structure only. The owner verifies the
+receiving account and routing independently.
+
+An accepted receipt means custody only. Retain its ID privately. Generation is
+disabled. This target requests no ExternalSecret refresh. Showing instructions
+in the portal or worker needs a separate approved Nauta projection. Do not
+enable notices or switch a client on the strength of this receipt.
+
+## Karafiel PAC test-mode key (2026-12-01)
+
+Target `karafiel/pac-test-key` writes one property, `pac_api_key_test`, into
+`secret/karafiel`. It is the invoicing provider's **test-mode** key: the
+provider uses one address for live and test, and the key alone decides, so a
+test-mode key cannot issue a real invoice.
+
+- **Supplied, never generated.** The provider issues the key; `--generate` is
+  refused for this target.
+- **Not projected.** No ExternalSecret reads this property, so no pod holds it.
+  The only reader is Karafiel's out-of-cluster test-stamp probe (karafiel
+  `docs/runbooks/pac-test-stamp.md`), which takes the key on standard input and
+  refuses to run with anything but a test-mode key.
+- **The live key is not an intake target** and this entry must not be copied to
+  make it one (pinned by `TestKarafielPacTestKeyTarget`).
+
+```bash
+enclii secrets intake submit karafiel/pac-test-key --reason "PAC test-mode key for the test-stamp probe"
+```
+
+The command asks for the value at a masked prompt. The intake write is a merge:
+the other `secret/karafiel` properties are untouched.
+
+## Selva provider credit grants (2026-12-05)
+
+Target `selva/provider-grants` writes one property, `provider_grants_json`, into
+`secret/selva`. It holds the grant declarations for Selva's metered inference
+providers as one JSON document: amounts and dates, no key material. The
+document's format is Selva's contract (selva-office
+`docs/PROVIDER_CREDIT_GRANTS.md`); Enclii carries it without reading it.
+
+- **Supplied, never generated.** The operator declares the grants; `--generate`
+  is refused for this target (pinned by `TestSelvaProviderGrantsTarget`).
+- **Its own ExternalSecret.** `selva-provider-grants` (namespace `selva`,
+  selva-office `infra/k8s/production/provider-grants-external-secret.yaml`)
+  reads this property and nothing else. Intake asks it to refresh right after
+  the write; `external_secret_refreshed` in the intake status says whether
+  that request landed. If it did not, the document arrives at the
+  ExternalSecret's next scheduled sync.
+- **The document is replaced whole.** The intake write is a merge on the path,
+  so the other `secret/selva` properties are untouched, but the property takes
+  exactly what was submitted. Submit every grant that should stay declared,
+  not only the new one.
+- **Intake sets the property; it does not remove it.** An empty value is
+  refused. Removing the property (Selva's fail-closed switch) is not an intake
+  operation.
+
+```bash
+enclii secrets intake submit selva/provider-grants --value-file <FILE> --reason "<why>"
+```
+
+`<FILE>` holds a single line, `provider_grants_json=` followed by the whole
+document on that same line: the file is read as `KEY=VALUE` lines, so a
+document spread over several lines is refused. Keep the file outside any
+repository. The reason is recorded on the intake and as an annotation on the
+ExternalSecret; write it without amounts.

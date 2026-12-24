@@ -14,6 +14,7 @@ func newOpsAddonsCommand(cfg *config.Config) *cobra.Command {
 	cmd := &cobra.Command{Use: "addons", Short: "Managed database addon operations (platform rank)"}
 	cmd.AddCommand(newOpsAddonsBackupCredentialCommand(cfg))
 	cmd.AddCommand(newOpsAddonsCPURequestCommand(cfg))
+	cmd.AddCommand(newOpsAddonsMemoryCommand(cfg))
 	return cmd
 }
 
@@ -67,6 +68,69 @@ An addon already at the default reports succeeded and an apply writes nothing.`,
 		},
 	}
 	addOperationFlags(cmd, &flags)
+	cmd.Flags().StringVar(&expected, "expect-plan", "", "plan_hash returned by the reviewed dry run (required with --apply)")
+	return cmd
+}
+
+// newOpsAddonsMemoryCommand raises one existing managed-Postgres addon's
+// memory (request == limit). The base backup runs inside the postgres
+// container, so an addon sized too close to its database is OOMKilled at every
+// backup. CNPG restarts the instance, so it is one addon per apply.
+func newOpsAddonsMemoryCommand(cfg *config.Config) *cobra.Command {
+	var flags operationFlags
+	var expected, memory string
+	cmd := &cobra.Command{
+		Use:   "memory <addon-uuid>",
+		Short: "Raise one managed-Postgres addon's memory (request and limit) on its Cluster",
+		Long: `Raise one existing managed-Postgres addon's memory on its CloudNativePG
+Cluster: request and limit are both set to --memory, as at provisioning.
+
+The base backup (barman-cloud-backup) runs inside the postgres container, so it
+shares the database's memory limit. An addon whose memory barely holds the
+database is OOMKilled at every scheduled backup: its Backups fail with
+"instance manager was restarted during backup" and it never gets one. This is
+the fix until Enclii has a plan change.
+
+It only raises, up to 2Gi (the largest plan's memory). CNPG restarts the
+instance when its resources change; a single-instance addon is unavailable
+until the new pod is Ready, so run it per addon, at a quiet time. The addon
+row keeps its plan and declared memory (shown as declared_memory).
+
+Without --apply this is a dry run: it prints the current and desired memory,
+the restart, and a plan_hash, and writes nothing. Apply with the same --memory
+and the reviewed plan:
+
+  enclii ops addons memory <addon-uuid> --project <slug> --memory 512Mi --apply \
+    --expect-plan <plan_hash> --idempotency-key <key> --reason "..."
+
+An addon already at that memory reports succeeded and an apply writes nothing.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			expected, memory = strings.TrimSpace(expected), strings.TrimSpace(memory)
+			if strings.TrimSpace(flags.project) == "" {
+				return &exitcodes.ValidationError{Err: fmt.Errorf("--project (the addon's project slug) is required")}
+			}
+			if memory == "" {
+				return &exitcodes.ValidationError{Err: fmt.Errorf("--memory (the request and limit to set, e.g. 512Mi) is required")}
+			}
+			if flags.apply && expected == "" {
+				return &exitcodes.ValidationError{Err: fmt.Errorf("--apply requires --expect-plan with the plan_hash of the reviewed dry run")}
+			}
+			if !flags.apply && expected != "" {
+				return &exitcodes.ValidationError{Err: fmt.Errorf("--expect-plan requires --apply")}
+			}
+			if flags.apply && strings.TrimSpace(flags.idempotencyKey) == "" {
+				return &exitcodes.ValidationError{Err: fmt.Errorf("--apply requires --idempotency-key")}
+			}
+			extra := map[string]string{"target": strings.TrimSpace(args[0]), "memory": memory}
+			if expected != "" {
+				extra["expected_plan"] = expected
+			}
+			return runOperation(cmd, cfg, opsPath("addons", "memory"), "ops.addons.memory", flags, extra)
+		},
+	}
+	addOperationFlags(cmd, &flags)
+	cmd.Flags().StringVar(&memory, "memory", "", "Memory request and limit to set, e.g. 512Mi (required; only raises, at most 2Gi)")
 	cmd.Flags().StringVar(&expected, "expect-plan", "", "plan_hash returned by the reviewed dry run (required with --apply)")
 	return cmd
 }

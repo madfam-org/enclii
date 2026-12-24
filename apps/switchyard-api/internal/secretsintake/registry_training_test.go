@@ -105,3 +105,120 @@ func TestKernelTelemetryStaysInTrainingCustody(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"crea_map_token", "postgres_password"}, gate.Keys)
 }
+
+// RFC 0057 T1 (2026-11-26): Umami's staging check shares the gate's Vault path
+// and namespace but not its keys or its ExternalSecret, so neither pod maps the
+// other's values. Generic generation: APP_SECRET and the Postgres password each
+// take a hex string of at least 32 characters (the password sits inside a URL).
+func TestTelemetryUmamiTargetKeepsItsOwnKeys(t *testing.T) {
+	umami, err := GetTarget("telemetry-umami/runtime")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", umami.VaultPath)
+	require.Equal(t, "telemetry", umami.Namespace)
+	require.Equal(t, "telemetry-umami-secrets", umami.ExternalSecret)
+	require.Equal(t, []string{"umami_app_secret", "umami_postgres_password"}, umami.Keys)
+	require.Nil(t, umami.Generate)
+	gate, err := GetTarget("telemetry-gate/runtime")
+	require.NoError(t, err)
+	require.NotEqual(t, gate.ExternalSecret, umami.ExternalSecret)
+	for _, k := range umami.Keys {
+		require.NotContains(t, gate.Keys, k)
+	}
+}
+
+// RFC 0057 (2026-12-24): the passwords of Umami's database role and of its
+// first account have their own target. It must not share keys with the runtime
+// target: a submit prompts for every key of a target that is not in --generate,
+// and a regenerated Postgres password would cut Umami off from its database.
+func TestTelemetryUmamiAccessIsItsOwnTarget(t *testing.T) {
+	access, err := GetTarget("telemetry-umami/access")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", access.VaultPath)
+	require.Equal(t, "telemetry", access.Namespace)
+	require.Equal(t, "telemetry-umami-access-secrets", access.ExternalSecret)
+	require.Equal(t, []string{"umami_app_db_password", "umami_admin_password"}, access.Keys)
+	require.Nil(t, access.Generate)
+	for _, id := range []string{"telemetry-umami/runtime", "telemetry-gate/runtime"} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, access.ExternalSecret)
+		for _, k := range access.Keys {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}
+
+// RFC 0104 INV-53 (2026-12-24): the two database roles of the stored totals
+// have their own target, so that generating their passwords never asks for,
+// or regenerates, a key of another telemetry target.
+func TestTelemetryUmamiTotalsIsItsOwnTarget(t *testing.T) {
+	totals, err := GetTarget("telemetry-umami/totals")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", totals.VaultPath)
+	require.Equal(t, "telemetry", totals.Namespace)
+	require.Equal(t, "telemetry-visit-totals-secrets", totals.ExternalSecret)
+	require.Equal(t, []string{"umami_totals_db_password", "gate_totals_db_password"}, totals.Keys)
+	require.Nil(t, totals.Generate)
+	for _, id := range []string{
+		"telemetry-umami/runtime", "telemetry-umami/access", "telemetry-umami/oidc-janua",
+		"telemetry-umami/signin-session", "telemetry-gate/runtime",
+	} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, totals.ExternalSecret)
+		for _, k := range totals.Keys {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}
+
+// The gate's nightly copy reads the store as a role of its own. Its password
+// has its own target and its own ExternalSecret, so generating it never asks
+// for, or regenerates, a key of another telemetry target.
+func TestTelemetryGateBackupIsItsOwnTarget(t *testing.T) {
+	backup, err := GetTarget("telemetry-gate/backup")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", backup.VaultPath)
+	require.Equal(t, "telemetry", backup.Namespace)
+	require.Equal(t, "telemetry-backup-secrets", backup.ExternalSecret)
+	require.Equal(t, []string{"gate_backup_db_password"}, backup.Keys)
+	require.Nil(t, backup.Generate)
+	for _, id := range []string{
+		"telemetry-umami/runtime", "telemetry-umami/access", "telemetry-umami/oidc-janua",
+		"telemetry-umami/signin-session", "telemetry-umami/totals", "telemetry-gate/runtime",
+	} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, backup.ExternalSecret)
+		for _, k := range backup.Keys {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}
+
+// RFC 0104 INV-46 (2026-12-24): the staff sign-in's client pair is filed by the
+// OIDC provisioner and its cookie key by --generate, so each has its own target
+// and neither run asks for the other's values. One ExternalSecret reads both.
+func TestTelemetryUmamiSigninTargets(t *testing.T) {
+	client, err := GetTarget("telemetry-umami/oidc-janua")
+	require.NoError(t, err)
+	require.Equal(t, []string{"umami_signin_client_id", "umami_signin_client_secret"}, client.Keys)
+	session, err := GetTarget("telemetry-umami/signin-session")
+	require.NoError(t, err)
+	require.Equal(t, []string{"umami_signin_cookie_secret"}, session.Keys)
+	signin := append(append([]string{}, client.Keys...), session.Keys...)
+	for _, target := range []Target{client, session} {
+		require.Equal(t, "secret/telemetry-gate", target.VaultPath)
+		require.Equal(t, "telemetry", target.Namespace)
+		require.Equal(t, "telemetry-umami-signin-secrets", target.ExternalSecret)
+		require.Nil(t, target.Generate)
+	}
+	for _, id := range []string{"telemetry-umami/runtime", "telemetry-umami/access", "telemetry-gate/runtime"} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, client.ExternalSecret)
+		for _, k := range signin {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}

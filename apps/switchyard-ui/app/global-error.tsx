@@ -1,6 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
+import { GeistMono } from 'geist/font/mono';
+import './globals.css';
+import './ascii.css';
+import { AsciiScene } from '@/components/ascii-art/ascii-scene';
 
 interface GlobalErrorProps {
   error: Error & { digest?: string };
@@ -10,7 +14,9 @@ interface GlobalErrorProps {
 /**
  * Global Error Boundary - catches errors in root layout
  * This is the last line of defense for uncaught errors.
- * Must include its own html/body tags as it replaces the root layout.
+ * It replaces the root layout, so it brings its own html and body tags, font
+ * and stylesheets. The theme provider is gone too, so it is always the night
+ * scheme.
  */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
@@ -23,119 +29,26 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
   }, [error]);
 
   return (
-    <html lang="en">
-      <body>
-        <div style={{
-          minHeight: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#f9fafb',
-          padding: '1rem',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-        }}>
-          <div style={{
-            maxWidth: '28rem',
-            width: '100%',
-            textAlign: 'center',
-          }}>
-            <div style={{
-              width: '4rem',
-              height: '4rem',
-              margin: '0 auto 1.5rem',
-              borderRadius: '9999px',
-              backgroundColor: '#fee2e2',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-              <svg
-                aria-hidden="true"
-                xmlns="http://www.w3.org/2000/svg"
-                width="32"
-                height="32"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#dc2626"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="8" x2="12" y2="12"/>
-                <line x1="12" y1="16" x2="12.01" y2="16"/>
-              </svg>
-            </div>
-
-            <h1 style={{
-              fontSize: '1.5rem',
-              fontWeight: 'bold',
-              color: '#111827',
-              marginBottom: '0.5rem',
-            }}>
-              Application Error
-            </h1>
-
-            <p style={{
-              color: '#6b7280',
-              marginBottom: '1.5rem',
-            }}>
+    <html lang="en" className={`${GeistMono.variable} dark`}>
+      <body className="bg-background font-mono text-foreground antialiased">
+        <div className="flex min-h-screen items-center justify-center px-4">
+          <div className="w-full max-w-xl">
+            <AsciiScene show="red" train className="mb-8" />
+            <h1 className="mb-2 text-2xl font-bold">Application Error</h1>
+            <p className="mb-6 text-muted-foreground">
               A critical error occurred. Please refresh the page or try again later.
             </p>
-
-            {error.digest && (
-              <p style={{
-                fontSize: '0.75rem',
-                color: '#9ca3af',
-                marginBottom: '1.5rem',
-                fontFamily: 'monospace',
-              }}>
-                Error ID: {error.digest}
-              </p>
-            )}
-
-            <div style={{
-              display: 'flex',
-              gap: '0.75rem',
-              justifyContent: 'center',
-              flexWrap: 'wrap',
-            }}>
+            {error.digest && <p className="mb-6 text-xs text-muted-foreground">Error ID: {error.digest}</p>}
+            <div className="flex flex-col gap-3 sm:flex-row">
               <button
                 onClick={reset}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.5rem',
-                  padding: '0.625rem 1rem',
-                  fontSize: '0.875rem',
-                  fontWeight: '500',
-                  color: 'white',
-                  backgroundColor: '#2563eb',
-                  borderRadius: '0.5rem',
-                  border: 'none',
-                  cursor: 'pointer',
-                }}
+                className="min-h-[44px] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 Try again
               </button>
-
               <button
-                onClick={() => window.location.href = '/'}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.5rem',
-                  padding: '0.625rem 1rem',
-                  fontSize: '0.875rem',
-                  fontWeight: '500',
-                  color: '#374151',
-                  backgroundColor: '#f3f4f6',
-                  borderRadius: '0.5rem',
-                  border: 'none',
-                  cursor: 'pointer',
-                }}
+                onClick={() => (window.location.href = '/')}
+                className="min-h-[44px] border border-input px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 Go home
               </button>

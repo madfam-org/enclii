@@ -2,7 +2,9 @@ package notifications
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -106,45 +108,58 @@ type TeamInvitationData struct {
 	ExpiresAt       time.Time
 }
 
+// wordmarkHTML is the Enclii wordmark as coloured characters, generated from
+// the CLI's art (run `go generate ./internal/asciiart` in packages/cli).
+//
+//go:embed wordmark.generated.html
+var wordmarkHTML string
+
+// invitationHTML is the team invitation in Enclii's visual language
+// (DESIGN.md): the day scheme, one monospace family, square and flat. Styles
+// are written on each element because mail clients drop stylesheets.
+const invitationHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+</head>
+<body style="margin:0;padding:0;background:#f2f7f4;">
+<div style="max-width:544px;margin:0 auto;padding:24px 20px;background:#f2f7f4;color:#0b1a14;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:16px;line-height:1.6;">
+%s
+<h1 style="margin:24px 0 12px;font-size:24px;line-height:1.2;font-weight:700;">You're invited to join %s</h1>
+<p style="margin:0 0 16px;">Hi,</p>
+<p style="margin:0 0 16px;"><strong>%s</strong> (%s) has invited you to join the <strong>%s</strong> team on Enclii as a <strong>%s</strong>.</p>
+<p style="margin:0 0 16px;">Click the button below to accept this invitation:</p>
+<p style="margin:0 0 24px;"><a href="%s" style="display:inline-block;padding:12px 24px;background:#00794f;color:#f2f7f4;font-weight:700;text-decoration:none;">Accept Invitation</a></p>
+<p style="margin:0 0 8px;">Or copy and paste this link into your browser:</p>
+<p style="margin:0 0 16px;padding:12px 16px;border:1px solid #c3d3ca;background:#e5efe9;word-break:break-all;"><a href="%s" style="color:#0b1a14;text-decoration:none;">%s</a></p>
+<p style="margin:0 0 16px;">This invitation expires on %s.</p>
+<div style="margin-top:32px;padding-top:16px;border-top:1px dashed #c3d3ca;color:#41534a;font-size:13px;">
+<p style="margin:0 0 8px;">If you weren't expecting this invitation, you can safely ignore this email.</p>
+<p style="margin:0 0 8px;">%s</p>
+<p style="margin:0;">&copy; Enclii - Self-hosted DevOps Platform</p>
+</div>
+</div>
+</body>
+</html>
+`
+
 // SendTeamInvitation sends a team invitation email.
 func (s *EmailService) SendTeamInvitation(ctx context.Context, data TeamInvitationData) error {
 	inviteURL := fmt.Sprintf("%s/invitations/accept?token=%s", s.baseURL, data.InvitationToken)
 
 	subject := fmt.Sprintf("You've been invited to join %s on Enclii", data.TeamName)
 
-	htmlBody := fmt.Sprintf(`
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .button { display: inline-block; background: #0066cc; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; margin: 20px 0; }
-        .footer { margin-top: 40px; font-size: 12px; color: #666; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>You're invited to join %s</h1>
-        <p>Hi,</p>
-        <p><strong>%s</strong> (%s) has invited you to join the <strong>%s</strong> team on Enclii as a <strong>%s</strong>.</p>
-        <p>Click the button below to accept this invitation:</p>
-        <a href="%s" class="button">Accept Invitation</a>
-        <p>Or copy and paste this link into your browser:</p>
-        <p style="word-break: break-all;">%s</p>
-        <p>This invitation expires on %s.</p>
-        <div class="footer">
-            <p>If you weren't expecting this invitation, you can safely ignore this email.</p>
-            <p>%s</p>
-            <p>&copy; Enclii - Self-hosted DevOps Platform</p>
-        </div>
-    </div>
-</body>
-</html>`,
-		data.TeamName,
-		data.InviterName, data.InviterEmail, data.TeamName, data.Role,
-		inviteURL, inviteURL,
+	// The names are people's own text, so they are escaped for HTML.
+	team, inviter := html.EscapeString(data.TeamName), html.EscapeString(data.InviterName)
+	inviterEmail, role := html.EscapeString(data.InviterEmail), html.EscapeString(data.Role)
+	link := html.EscapeString(inviteURL)
+	htmlBody := fmt.Sprintf(invitationHTML,
+		wordmarkHTML,
+		team,
+		inviter, inviterEmail, team, role,
+		link, link, link,
 		data.ExpiresAt.Format("January 2, 2006 at 3:04 PM UTC"),
 		AutomatedNotice,
 	)
