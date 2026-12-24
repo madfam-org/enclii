@@ -125,3 +125,25 @@ func TestTelemetryUmamiTargetKeepsItsOwnKeys(t *testing.T) {
 		require.NotContains(t, gate.Keys, k)
 	}
 }
+
+// RFC 0057 (2026-12-24): the passwords of Umami's database role and of its
+// first account have their own target. It must not share keys with the runtime
+// target: a submit prompts for every key of a target that is not in --generate,
+// and a regenerated Postgres password would cut Umami off from its database.
+func TestTelemetryUmamiAccessIsItsOwnTarget(t *testing.T) {
+	access, err := GetTarget("telemetry-umami/access")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", access.VaultPath)
+	require.Equal(t, "telemetry", access.Namespace)
+	require.Equal(t, "telemetry-umami-access-secrets", access.ExternalSecret)
+	require.Equal(t, []string{"umami_app_db_password", "umami_admin_password"}, access.Keys)
+	require.Nil(t, access.Generate)
+	for _, id := range []string{"telemetry-umami/runtime", "telemetry-gate/runtime"} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, access.ExternalSecret)
+		for _, k := range access.Keys {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}

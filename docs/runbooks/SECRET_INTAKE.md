@@ -179,6 +179,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `forj/web-oidc` | `secret/forj` | `janua_client_id`, `janua_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform forj-web`; see [Forj web Janua login client](#forj-web-janua-login-client-2026-11-16)) |
 | `fortuna/github-app` | `secret/fortuna-github-app` | `github_app_id`, `github_app_installation_id`, `github_app_private_key_b64` (the PEM, base64 on one line): operator-supplied with `--stdin` or `--value-file`, generation disabled, delivered by ExternalSecret `fortuna-github-app` |
 | `telemetry-umami/runtime` | `secret/telemetry-gate` | `umami_app_secret`, `umami_postgres_password`: both with `--generate`, delivered by ExternalSecret `telemetry-umami-secrets` (the gate's own keys on that path belong to `telemetry-gate/runtime`) |
+| `telemetry-umami/access` | `secret/telemetry-gate` | `umami_app_db_password`, `umami_admin_password`: both with `--generate`, delivered by ExternalSecret `telemetry-umami-access-secrets`. Its own target on purpose: submitting to `telemetry-umami/runtime` again would regenerate Umami's Postgres password |
 | `digifab-quoting/pravara-intake` | `secret/digifab-quoting` | `pravara_intake_client_id`, `pravara_intake_client_secret` |
 | `digifab-quoting/web-oidc` | `secret/digifab-quoting` | `janua_client_id`, `janua_client_secret` |
 | `digifab-quoting/web-session` | `secret/digifab-quoting` | `nextauth_secret` |

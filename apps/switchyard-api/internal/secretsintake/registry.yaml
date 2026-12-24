@@ -2919,6 +2919,22 @@ targets:
       - umami_app_secret
       - umami_postgres_password
 
+  # telemetry (2026-12-24) — RFC 0057: the public-site engine's database role
+  # and its first account each take a generated password. A separate target,
+  # not two more keys on `telemetry-umami/runtime`: a submit prompts for every
+  # key of a target that is not in --generate, and regenerating that target's
+  # Postgres password would cut the engine off from its own database. Same
+  # Vault path, its own ExternalSecret. Both with --generate.
+  telemetry-umami/access:
+    label: Telemetry engine (Umami) access, its database role and first account
+    description: The password of the database role Umami connects as, and the password of Umami's first account, in namespace telemetry. Generate both with --generate; nobody sees them.
+    vault_path: secret/telemetry-gate
+    namespace: telemetry
+    external_secret: telemetry-umami-access-secrets # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - umami_app_db_password
+      - umami_admin_password
+
   # Nauta F4 / P-2. Owner-supplied receiving instructions only. Projection
   # requires separate approval and a later Nauta change.
   nauta/international-bank-details:
