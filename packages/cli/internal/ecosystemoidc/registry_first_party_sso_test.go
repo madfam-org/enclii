@@ -31,6 +31,7 @@ var firstPartyBrowserClients = []string{
 	"crea-portal",
 	"crea-sim",
 	"creator-census-web",
+	"curata",
 	"cv-app",
 	"family-history-web",
 	"forj-web",
@@ -272,6 +273,24 @@ func TestTelemetryUmamiSigninClientIsMinimal(t *testing.T) {
 	assert.Equal(t, "telemetry-umami/oidc-janua", p.IntakeTarget)
 	assert.Empty(t, p.SessionIntakeTarget, "a provision re-run must never re-mint the cookie key")
 	assert.Equal(t, map[string]string{"umami_signin_client_id": "client_id", "umami_signin_client_secret": "client_secret"}, p.IntakeKeyMap)
+}
+
+// Curata's client is bound to no organization, asks Janua for `openid` alone and
+// never refreshes; anything wider here is authority it has no use for.
+func TestCurataClientIsUnboundAndMinimal(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["curata"]
+	require.True(t, ok)
+	jc := p.JanuaClient
+	assert.Empty(t, jc.OrganizationID)
+	assert.True(t, jc.confidential())
+	assert.Equal(t, "curata", jc.Audience, "JANUA_AUDIENCE in curata's manifests")
+	assert.Equal(t, []string{"https://curata-app.madfam.io/callback"}, jc.RedirectURIs, "Janua matches callbacks byte for byte")
+	assert.Equal(t, []string{"openid", simSilentScope}, jc.AllowedScopes)
+	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
+	assert.Equal(t, "curata/oidc-janua", p.IntakeTarget)
+	assert.Equal(t, map[string]string{"janua_client_id": "client_id", "janua_client_secret": "client_secret"}, p.IntakeKeyMap)
 }
 
 func contains(values []string, want string) bool {

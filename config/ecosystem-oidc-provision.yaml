@@ -2886,6 +2886,37 @@ platforms:
         - authorization_code
 
   # ---------------------------------------------------------------------------
+  # Curata (staff at curata-app.madfam.io), a chat between a hotel and its guests.
+  # CONFIDENTIAL: authorization_code + PKCE (S256), exchanged by its server. It
+  # asks for `openid` and never refreshes, so neither profile, email nor
+  # refresh_token is declared.
+  # NOT bound to one organization: never run this entry with --organization-id.
+  # madfam:silent_auth only skips the consent screen, as for every first-party
+  # client. The pair lands in secret/curata, read by the `curata-janua`
+  # ExternalSecret.
+  # NOT pinned with a client_id: the first run creates the client; pin the
+  # printed jnc_… id here (both copies) after it.
+  curata:
+    intake_target: curata/oidc-janua
+    intake_key_map:
+      janua_client_id: client_id
+      janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Curata
+      client_key: curata  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: curata
+      description: Curata (curata-app.madfam.io) — confidential OIDC authorization-code client for a hotel's staff
+      is_confidential: true
+      website_url: https://curata-app.madfam.io
+      redirect_uris:
+        - https://curata-app.madfam.io/callback
+      allowed_scopes:
+        - openid
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
   # Symbiosis-HCM browser consoles (hcm-admin.madfam.io, hcm-app.madfam.io).
   # PUBLIC browser PKCE login, copied byte for byte from symbiosis-hcm's
   # janua.client.yaml, which pins this id. No intake target, no silent SSO.
