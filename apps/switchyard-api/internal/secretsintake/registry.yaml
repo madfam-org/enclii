@@ -2177,6 +2177,19 @@ targets:
       - janua_client_id
       - janua_client_secret
 
+  # polygloss (2026-12-24): both keys land in secret/polygloss, read by the
+  # `polygloss-janua` ExternalSecret (namespace polygloss):
+  #   `enclii --profile admin secrets provision oidc --platform polygloss --intake-profile default`
+  polygloss/oidc-janua:
+    label: Polygloss Janua OAuth client
+    description: Confidential login client of pg.madfam.io, filed by `enclii secrets provision oidc --platform polygloss`. Values never stored in source.
+    vault_path: secret/polygloss
+    namespace: polygloss
+    external_secret: polygloss-janua  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - janua_client_id
+      - janua_client_secret
+
   # Isolated training/staging custody: values never stored in source.
   crea-sim/ui-oidc:
     label: Training UI human OAuth client
