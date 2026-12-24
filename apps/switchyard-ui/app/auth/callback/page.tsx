@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Spinner } from "@/components/ui/spinner";
 import { identifyUser } from "@/lib/analytics/posthog";
 import { clearOAuthState, consumeOAuthState, safeReturnPath } from "@/lib/oauth-state";
+import { Brand } from "@/components/ascii-art/brand";
 
 /**
  * OAuth Callback — Direct PKCE code exchange
@@ -161,7 +162,7 @@ function AuthCallbackContent() {
 
   return (
     <div className="text-center">
-      <h1 className="text-3xl font-bold text-enclii-blue mb-2">Enclii</h1>
+      <Brand className="mb-3" />
       <p className="text-muted-foreground text-sm mb-8">Switchyard Platform</p>
 
       {status === "processing" && (
@@ -243,7 +244,7 @@ function AuthCallbackContent() {
 function AuthCallbackLoading() {
   return (
     <div className="text-center">
-      <h1 className="text-3xl font-bold text-enclii-blue mb-2">Enclii</h1>
+      <Brand className="mb-3" />
       <p className="text-muted-foreground text-sm mb-8">Switchyard Platform</p>
       <div className="space-y-4">
         <Spinner size="lg" className="mx-auto" />

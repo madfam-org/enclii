@@ -310,4 +310,4 @@ CI threshold: 50% minimum. No `t.Skip("TODO...")` stubs remaining. CI load-test 
 | Longhorn Helm values | `infra/helm/longhorn/values.yaml` |
 | Vault Helm values | `infra/helm/vault/values.yaml` |
 | PostHog archived values | `infra/archive/posthog/` |
-| Cloudflare PostHog proxy | `infra/cloudflare/posthog-proxy/` (still active) |
+| Cloudflare PostHog proxy | Retired; the Worker's source was removed 2026-12-24 |

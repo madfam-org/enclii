@@ -88,6 +88,7 @@ func TestBankLedgerAndSelvaCostEventsClientTargets(t *testing.T) {
 		"selva/nauta-cogs-client",
 		"selva/pravara-cogs-client",
 		"selva/pravara-mes-client",
+		"selva/provider-grants",
 		"selva/yantra4d-client",
 	}, onSelva)
 }

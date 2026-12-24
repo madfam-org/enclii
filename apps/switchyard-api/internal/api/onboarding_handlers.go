@@ -24,7 +24,7 @@ type stepResult struct {
 	Name     string `json:"name"`
 	Critical bool   `json:"-"`
 	Err      error  `json:"-"`
-	Status   string `json:"status"` // "ok", "failed", "skipped"
+	Status   string `json:"status"` // "ok", "failed", "skipped", "warning"
 	Detail   string `json:"detail,omitempty"`
 }
 
@@ -311,6 +311,9 @@ func (h *Handler) OnboardRepo(c *gin.Context) {
 		h.recordStep(ctx, &steps, "r2", false, r2Err)
 	}
 
+	// Step: does GitHub deliver this repository's pushes here? (warning only)
+	pushDeliveryNextStep := h.checkGitHubPushDelivery(ctx, &steps, req.RepoFullName)
+
 	// Compute overall status
 	onboardStatus := computeOnboardStatus(steps)
 
@@ -364,7 +367,7 @@ func (h *Handler) OnboardRepo(c *gin.Context) {
 		nextSteps = append(nextSteps, fmt.Sprintf("1. ArgoCD registration requires remediation for %s", req.ProjectName))
 	}
 	nextSteps = append(nextSteps,
-		"2. Ensure GitHub webhook is configured to POST to https://api.enclii.dev/v1/webhooks/github",
+		"2. "+pushDeliveryNextStep,
 		"3. Push to main branch to trigger first auto-deploy",
 		"4. Check lifecycle events: GET /v1/lifecycle/timeline/"+req.RepoFullName,
 	)
@@ -554,42 +557,9 @@ func convertNetworkSpec(n *manifest.EncliiYAMLNetwork) netpolicy.NetworkSpec {
 // onboarding snapshot. It intentionally does not edit Enclii-owned ConfigMaps;
 // status config is projected later from onboarding DB state.
 func (h *Handler) registerStatusEntries(ctx context.Context, projectName string, config *manifest.EncliiYAML) ([]statusServiceEntry, error) {
-	if config.Spec.Status == nil {
+	entries := statusBlockEntries(config, projectName)
+	if len(entries) == 0 {
 		return nil, nil
-	}
-
-	status := config.Spec.Status
-	// Default enabled to true
-	if !status.Enabled && len(status.Entries) == 0 {
-		return nil, nil
-	}
-
-	// If no explicit entries but domains exist, auto-derive entries
-	manifestEntries := status.Entries
-	if len(manifestEntries) == 0 && len(config.Spec.Domains) > 0 {
-		for _, d := range config.Spec.Domains {
-			manifestEntries = append(manifestEntries, manifest.EncliiYAMLStatusEntry{
-				Name:  d.Name,
-				URL:   "https://" + d.Name,
-				Group: projectName,
-			})
-		}
-	}
-
-	if len(manifestEntries) == 0 {
-		return nil, nil
-	}
-
-	entries := make([]statusServiceEntry, 0, len(manifestEntries))
-	for _, entry := range manifestEntries {
-		entries = append(entries, statusServiceEntry{
-			Name:        entry.Name,
-			URL:         entry.URL,
-			Href:        entry.Href,
-			Group:       entry.Group,
-			Family:      entry.Family,
-			Description: entry.Description,
-		})
 	}
 	if h.logger != nil {
 		h.logger.Info(ctx, "Recorded status page entries in onboarding snapshot",

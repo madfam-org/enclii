@@ -134,7 +134,7 @@ func coreEncliiServicesForSite(site statusSiteTarget) []statusServiceEntry {
 func (h *Handler) ListStatusServices(c *gin.Context) {
 	ctx := c.Request.Context()
 
-	services := h.buildServiceListForSite(ctx, statusSiteMadfam)
+	services, _ := h.buildServiceListForSite(ctx, statusSiteMadfam)
 
 	c.JSON(http.StatusOK, gin.H{
 		"count":    len(services),
@@ -146,47 +146,75 @@ func (h *Handler) ListStatusServices(c *gin.Context) {
 // status site: core (always-present) entries plus any status.entries[] from
 // onboarded projects' enclii.yaml. Onboarded entries only contribute to the
 // madfam site — the enclii site is intentionally platform-only.
-func (h *Handler) buildServiceListForSite(ctx context.Context, site statusSiteTarget) []statusServiceEntry {
+//
+// The second result is what turned-off projects must not keep on the page.
+func (h *Handler) buildServiceListForSite(ctx context.Context, site statusSiteTarget) ([]statusServiceEntry, *statusWithdrawals) {
 	services := coreEncliiServicesForSite(site)
+	withdrawals := newStatusWithdrawals()
 
 	// Only the madfam-wide page aggregates ecosystem services. The
 	// enclii-only page is platform-bounded by design.
 	if site != statusSiteMadfam {
-		return services
+		return services, withdrawals
 	}
 
 	regs, err := h.repos.Onboardings.List(ctx)
 	if err != nil {
 		h.logger.Warn(ctx, "Failed to list onboardings for status services",
 			logging.Error("error", err))
-		return services
+		return services, withdrawals
 	}
 
 	for _, reg := range regs {
+		saved := savedStatusEntries(reg.ConfigSnapshot)
+
 		// Live enclii.yaml wins: onboarding ConfigSnapshots are written at
 		// onboard/ensure time and go stale the moment a project merges new
 		// status entries (2026-07-09: blueprint-harvester's freshly merged
-		// API probe was invisible to regenerate). Fall back to the snapshot
-		// when the live fetch yields nothing (no token, GitHub outage).
+		// API probe was invisible to regenerate). That holds when the manifest
+		// publishes nothing: "read, and off" is an answer, and falling back to
+		// the snapshot there published what the project had turned off.
 		if reg.RepoFullName != "" {
-			if entries := h.fetchStatusEntriesForProject(ctx, reg.RepoFullName); len(entries) > 0 {
-				services = append(services, entries...)
+			if documents := h.fetchStatusDocuments(ctx, reg.RepoFullName); len(documents) > 0 {
+				services = append(services, statusEntriesForDocuments(documents, reg.RepoFullName)...)
+
+				_, disabled := manifest.SplitStatusDocuments(documents)
+				for _, document := range disabled {
+					withdrawals.addDocument(document)
+				}
+				if len(disabled) > 0 {
+					// Saved entries the manifest no longer writes out.
+					for _, entry := range saved {
+						withdrawals.addEntry(entry)
+					}
+				}
 				continue
 			}
 		}
-		if reg.ConfigSnapshot == nil {
-			continue
-		}
-		if statusRaw, ok := reg.ConfigSnapshot["status_entries"]; ok {
-			entriesJSON, _ := json.Marshal(statusRaw)
-			var entries []statusServiceEntry
-			if err := json.Unmarshal(entriesJSON, &entries); err == nil {
-				services = append(services, entries...)
-			}
-		}
+
+		// The manifest could not be read (no token, no access, a GitHub outage,
+		// a parse error), so the last known answer stands.
+		services = append(services, saved...)
 	}
 
-	return services
+	return services, withdrawals
+}
+
+// savedStatusEntries reads the entries an onboarding saved in its snapshot.
+func savedStatusEntries(snapshot map[string]interface{}) []statusServiceEntry {
+	raw, ok := snapshot["status_entries"]
+	if !ok {
+		return nil
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var entries []statusServiceEntry
+	if err := json.Unmarshal(encoded, &entries); err != nil {
+		return nil
+	}
+	return entries
 }
 
 // regenerateStatusConfigResponse is the JSON body returned by RegenerateStatusConfig.
@@ -202,17 +230,21 @@ type regenerateSiteResult struct {
 	ServiceCount int `json:"service_count"`
 	// PreservedLegacy counts existing entries kept because no project's
 	// enclii.yaml (or core set) declares their Name+Group yet.
-	PreservedLegacy int    `json:"preserved_legacy,omitempty"`
-	Changed         bool   `json:"changed"`
-	CommitSHA       string `json:"commit_sha,omitempty"`
-	Action          string `json:"action,omitempty"`
-	ConfigMap       string `json:"configmap,omitempty"`
+	PreservedLegacy int `json:"preserved_legacy,omitempty"`
+	// Withdrawn counts existing entries removed because the project behind them
+	// says `status.enabled: false`.
+	Withdrawn int    `json:"withdrawn,omitempty"`
+	Changed   bool   `json:"changed"`
+	CommitSHA string `json:"commit_sha,omitempty"`
+	Action    string `json:"action,omitempty"`
+	ConfigMap string `json:"configmap,omitempty"`
 }
 
 type regenerateSitePlan struct {
 	Site                 statusSiteTarget
 	Services             []statusServiceEntry
 	PreservedLegacy      int
+	Withdrawn            int
 	Generated            []byte
 	Existing             []byte
 	ExistingServiceCount int
@@ -254,7 +286,7 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 	anyChanged := false
 
 	for _, site := range []statusSiteTarget{statusSiteEnclii, statusSiteMadfam} {
-		services := h.buildServiceListForSite(ctx, site)
+		services, withdrawals := h.buildServiceListForSite(ctx, site)
 
 		// Read the existing projected configmap so we can preserve every
 		// non-services-config key (site-name, prometheus-url, thresholds,
@@ -272,20 +304,25 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 			return
 		}
 
-		// Reconcile, don't replace: keep existing entries no project owns yet.
-		services, preservedLegacy, err := mergePreserveExistingStatusEntries(services, existingBytes)
+		// Reconcile, don't replace: keep existing entries no project owns yet,
+		// except the ones whose project turned them off.
+		services, preservedLegacy, withdrawn, err := mergePreserveExistingStatusEntries(services, existingBytes, withdrawals)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to merge existing %s services: %v", site, err)})
 			return
 		}
 		resp.TotalCount += len(services)
 
-		if err := validateStatusRegenerateServiceCount(site, len(services), existingServiceCount); err != nil {
+		// The shrink guard catches entries that go missing. A withdrawn entry
+		// was turned off by its own project, so it leaves the count to defend;
+		// the safety floor still applies to what is left.
+		if err := validateStatusRegenerateServiceCount(site, len(services), existingServiceCount-withdrawn); err != nil {
 			c.JSON(http.StatusConflict, gin.H{
 				"error":                   err.Error(),
 				"site":                    site,
 				"generated_service_count": len(services),
 				"existing_service_count":  existingServiceCount,
+				"withdrawn":               withdrawn,
 			})
 			return
 		}
@@ -299,6 +336,7 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 			Site:                 site,
 			Services:             services,
 			PreservedLegacy:      preservedLegacy,
+			Withdrawn:            withdrawn,
 			Generated:            generated,
 			Existing:             existingBytes,
 			ExistingServiceCount: existingServiceCount,
@@ -311,6 +349,7 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 			resp.Targets[string(plan.Site)] = regenerateSiteResult{
 				ServiceCount:    len(plan.Services),
 				PreservedLegacy: plan.PreservedLegacy,
+				Withdrawn:       plan.Withdrawn,
 				Changed:         false,
 				Action:          "unchanged",
 				ConfigMap:       statusConfigMapRef(namespace, plan.Site),
@@ -321,6 +360,7 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 		result := regenerateSiteResult{
 			ServiceCount:    len(plan.Services),
 			PreservedLegacy: plan.PreservedLegacy,
+			Withdrawn:       plan.Withdrawn,
 			Changed:         true,
 			ConfigMap:       statusConfigMapRef(namespace, plan.Site),
 		}
@@ -338,6 +378,7 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 			h.logger.Info(ctx, "Regenerated status configmap",
 				logging.String("site", string(plan.Site)),
 				logging.Int("service_count", len(plan.Services)),
+				logging.Int("withdrawn", plan.Withdrawn),
 				logging.String("projection_mode", mode),
 				logging.String("commit", commitSHA))
 		case statusProjectionModeRuntime:
@@ -350,6 +391,7 @@ func (h *Handler) RegenerateStatusConfig(c *gin.Context) {
 			h.logger.Info(ctx, "Regenerated status configmap",
 				logging.String("site", string(plan.Site)),
 				logging.Int("service_count", len(plan.Services)),
+				logging.Int("withdrawn", plan.Withdrawn),
 				logging.String("projection_mode", mode),
 				logging.String("configmap", result.ConfigMap),
 				logging.String("action", action))
@@ -403,37 +445,45 @@ func statusEntryIdentity(e statusServiceEntry) string {
 // never mass-deletes its status page. Before this merge, regenerate was
 // permanently refused for madfam (generated 16 vs existing 68 vs floor 60)
 // because most of the page is hand-maintained history that no project's
-// enclii.yaml declares yet. Returns the merged slice and the preserved count.
-func mergePreserveExistingStatusEntries(generated []statusServiceEntry, existing []byte) ([]statusServiceEntry, int, error) {
+// enclii.yaml declares yet.
+//
+// `withdrawals` names the existing entries that must not survive: the ones a
+// project turned off. Returns the merged slice, the preserved count and the
+// withdrawn count.
+func mergePreserveExistingStatusEntries(generated []statusServiceEntry, existing []byte, withdrawals *statusWithdrawals) ([]statusServiceEntry, int, int, error) {
 	if len(existing) == 0 {
-		return generated, 0, nil
+		return generated, 0, 0, nil
 	}
 	var cm configMap
 	if err := yaml.Unmarshal(existing, &cm); err != nil {
-		return nil, 0, fmt.Errorf("parse existing configmap: %w", err)
+		return nil, 0, 0, fmt.Errorf("parse existing configmap: %w", err)
 	}
 	raw := strings.TrimSpace(cm.Data["services-config"])
 	if raw == "" {
-		return generated, 0, nil
+		return generated, 0, 0, nil
 	}
 	var existingEntries []statusServiceEntry
 	if err := json.Unmarshal([]byte(raw), &existingEntries); err != nil {
-		return nil, 0, fmt.Errorf("parse existing services-config: %w", err)
+		return nil, 0, 0, fmt.Errorf("parse existing services-config: %w", err)
 	}
 	owned := make(map[string]struct{}, len(generated))
 	for _, e := range generated {
 		owned[statusEntryIdentity(e)] = struct{}{}
 	}
 	merged := append([]statusServiceEntry{}, generated...)
-	preserved := 0
+	preserved, withdrawn := 0, 0
 	for _, e := range existingEntries {
 		if _, ok := owned[statusEntryIdentity(e)]; ok {
+			continue
+		}
+		if withdrawals.covers(e) {
+			withdrawn++
 			continue
 		}
 		merged = append(merged, e)
 		preserved++
 	}
-	return merged, preserved, nil
+	return merged, preserved, withdrawn, nil
 }
 
 func countStatusConfigmapServices(existing []byte) (int, error) {
@@ -457,23 +507,27 @@ func countStatusConfigmapServices(existing []byte) (int, error) {
 	return len(services), nil
 }
 
-// fetchStatusEntriesForProject reads a project's enclii.yaml and extracts status
-// entries from EVERY document it declares.
+// fetchStatusDocuments reads a project's enclii.yaml. An empty result means the
+// manifest could NOT be read, never that it publishes nothing: GitHub answers
+// 404 both for a missing file and for a private repo the token cannot see, so
+// neither may be taken as "this project is off".
+func (h *Handler) fetchStatusDocuments(ctx context.Context, repoFullName string) []*manifest.EncliiYAML {
+	return manifest.FetchAndParseDocuments(ctx, h.logger, h.config.GitHubToken, repoFullName, "HEAD")
+}
+
+// statusEntriesForDocuments extracts the status entries of EVERY document a
+// manifest declares, leaving out the ones that are turned off.
 //
 // One document was read before, so a repo declaring a web surface and an API
 // surface published only the first one's entries — and a repo whose Project
 // document came first published none at all (enclii#546). Entries are
 // de-duplicated on name+url, so a hostname declared by two documents during a
 // migration is published once.
-func (h *Handler) fetchStatusEntriesForProject(ctx context.Context, repoFullName string) []statusServiceEntry {
-	documents := manifest.FetchAndParseDocuments(ctx, h.logger, h.config.GitHubToken, repoFullName, "HEAD")
-	if len(documents) == 0 {
-		return nil
-	}
-
+func statusEntriesForDocuments(documents []*manifest.EncliiYAML, repoFullName string) []statusServiceEntry {
 	var entries []statusServiceEntry
 	seen := make(map[string]bool)
-	for _, document := range documents {
+	publishing, _ := manifest.SplitStatusDocuments(documents)
+	for _, document := range publishing {
 		for _, entry := range statusEntriesForDocument(document, repoFullName) {
 			key := strings.ToLower(entry.Name) + "\x00" + strings.ToLower(entry.URL)
 			if seen[key] {
@@ -490,41 +544,69 @@ func (h *Handler) fetchStatusEntriesForProject(ctx context.Context, repoFullName
 // falling back to its declared domains when it has no `status:` block — the
 // rule this function has always applied, now applied per document.
 func statusEntriesForDocument(config *manifest.EncliiYAML, repoFullName string) []statusServiceEntry {
-	if config == nil || config.Spec.Status == nil {
-		// Auto-derive from domains if no explicit status section
-		if config != nil && len(config.Spec.Domains) > 0 {
-			var entries []statusServiceEntry
-			project := config.Metadata.Project
-			if project == "" {
-				parts := strings.SplitN(repoFullName, "/", 2)
-				if len(parts) == 2 {
-					project = parts[1]
-				}
-			}
-			for _, d := range config.Spec.Domains {
-				entries = append(entries, statusServiceEntry{
-					Name:  d.Name,
-					URL:   "https://" + d.Name,
-					Group: cases.Title(language.English).String(project),
-				})
-			}
-			return entries
-		}
+	if config == nil {
 		return nil
 	}
+	project := config.Metadata.Project
+	if project == "" {
+		if _, repo, ok := strings.Cut(repoFullName, "/"); ok {
+			project = repo
+		}
+	}
+	if config.Spec.Status == nil {
+		// Auto-derive from domains if no explicit status section
+		return statusEntriesFromDomains(config.Spec.Domains, cases.Title(language.English).String(project))
+	}
+	return statusBlockEntries(config, project)
+}
 
+// statusBlockEntries projects a document's `status:` block. Both readers use it
+// (the live one above and the onboarding snapshot), so they cannot disagree on
+// what a block publishes:
+//
+//   - `enabled: false` publishes nothing, whatever else is written;
+//   - written entries are published as they are, `enabled` present or not;
+//   - `enabled: true` with no entries derives them from the domains;
+//   - no `enabled` and no entries publishes nothing.
+func statusBlockEntries(config *manifest.EncliiYAML, group string) []statusServiceEntry {
+	if config == nil || config.Spec.Status == nil || config.Spec.Status.IsDisabled() {
+		return nil
+	}
+	status := config.Spec.Status
+	if len(status.Entries) == 0 {
+		if !status.IsExplicitlyEnabled() {
+			return nil
+		}
+		return statusEntriesFromDomains(config.Spec.Domains, group)
+	}
+	entries := make([]statusServiceEntry, 0, len(status.Entries))
+	for _, entry := range status.Entries {
+		entries = append(entries, statusEntryFromManifest(entry))
+	}
+	return entries
+}
+
+func statusEntriesFromDomains(domains []manifest.EncliiYAMLDomain, group string) []statusServiceEntry {
 	var entries []statusServiceEntry
-	for _, e := range config.Spec.Status.Entries {
+	for _, domain := range domains {
 		entries = append(entries, statusServiceEntry{
-			Name:        e.Name,
-			URL:         e.URL,
-			Href:        e.Href,
-			Group:       e.Group,
-			Family:      e.Family,
-			Description: e.Description,
+			Name:  domain.Name,
+			URL:   "https://" + domain.Name,
+			Group: group,
 		})
 	}
 	return entries
+}
+
+func statusEntryFromManifest(entry manifest.EncliiYAMLStatusEntry) statusServiceEntry {
+	return statusServiceEntry{
+		Name:        entry.Name,
+		URL:         entry.URL,
+		Href:        entry.Href,
+		Group:       entry.Group,
+		Family:      entry.Family,
+		Description: entry.Description,
+	}
 }
 
 // generateStatusConfigmap produces the structurally-correct configmap YAML

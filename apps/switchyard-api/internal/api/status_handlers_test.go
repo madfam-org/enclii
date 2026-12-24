@@ -451,7 +451,7 @@ func TestStatusHandler_MergePreservesUnownedLegacyEntries(t *testing.T) {
 		{Name: "Blueprint Harvester API", URL: "https://api.blueprint.tube/ready", Group: "Blueprint Harvester"},
 	}
 
-	merged, preserved, err := mergePreserveExistingStatusEntries(generated, existingBytes)
+	merged, preserved, _, err := mergePreserveExistingStatusEntries(generated, existingBytes, nil)
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
@@ -502,7 +502,7 @@ func TestStatusHandler_MergeUnblocksFloorScenario(t *testing.T) {
 		t.Fatal("expected raw generated=16 vs existing=68 to be refused")
 	}
 
-	merged, preserved, err := mergePreserveExistingStatusEntries(generated, existingBytes)
+	merged, preserved, _, err := mergePreserveExistingStatusEntries(generated, existingBytes, nil)
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
@@ -518,7 +518,7 @@ func TestStatusHandler_MergeUnblocksFloorScenario(t *testing.T) {
 // (no configmap yet): nothing to preserve, generated passes through.
 func TestStatusHandler_MergeEmptyExisting(t *testing.T) {
 	generated := []statusServiceEntry{{Name: "X", URL: "https://x/health", Group: "G"}}
-	merged, preserved, err := mergePreserveExistingStatusEntries(generated, nil)
+	merged, preserved, _, err := mergePreserveExistingStatusEntries(generated, nil, nil)
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}

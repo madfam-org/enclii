@@ -9,11 +9,9 @@ import {
   Unlock,
   Mail,
   ExternalLink,
-  CheckCircle2,
-  CircleDot,
-  Hourglass,
 } from 'lucide-react'
 import { getSiteConfig } from '@/lib/config'
+import { AsciiLamp } from '@/components/ascii-art/ascii-lamp'
 import { cn } from '@/lib/utils'
 import {
   TRUST_LAST_REVIEWED,
@@ -39,48 +37,17 @@ export const metadata: Metadata = {
     'commitments for the Enclii platform. Numbers trace to runbooks; targets are dated.',
 }
 
-function ToneIcon({ tone }: { tone: CommitmentTone }) {
-  if (tone === 'current') {
-    return (
-      <CheckCircle2
-        className="size-4 text-status-operational shrink-0"
-        aria-hidden="true"
-      />
-    )
-  }
-  if (tone === 'target') {
-    return (
-      <CircleDot
-        className="size-4 text-status-maintenance shrink-0"
-        aria-hidden="true"
-      />
-    )
-  }
-  return (
-    <Hourglass
-      className="size-4 text-status-degraded shrink-0"
-      aria-hidden="true"
-    />
-  )
-}
+const TONES = {
+  current: { label: 'Current', show: 'lit', className: 'text-status-operational' },
+  target: { label: 'Target', show: 'dark', className: 'text-status-maintenance' },
+  pending: { label: 'Pending drill', show: 'lit', className: 'text-status-degraded' },
+} as const satisfies Record<CommitmentTone, unknown>
 
 function ToneLabel({ tone }: { tone: CommitmentTone }) {
-  const label =
-    tone === 'current' ? 'Current' : tone === 'target' ? 'Target' : 'Pending drill'
-  const classes =
-    tone === 'current'
-      ? 'bg-status-operational-muted text-status-operational'
-      : tone === 'target'
-        ? 'bg-status-maintenance-muted text-status-maintenance'
-        : 'bg-status-degraded-muted text-status-degraded'
+  const { label, show, className } = TONES[tone]
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium',
-        classes
-      )}
-    >
-      <ToneIcon tone={tone} />
+    <span className={cn('inline-flex items-center gap-[0.5ch] whitespace-nowrap text-xs font-medium', className)}>
+      <AsciiLamp show={show} />
       {label}
     </span>
   )
@@ -124,10 +91,7 @@ export default function TrustCenterPage() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-12">
       {/* Hero */}
       <header className="space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-sm font-medium">
-          <Shield className="size-4" aria-hidden="true" />
-          Trust Center
-        </div>
+        <p className="text-sm font-bold text-primary">Trust Center</p>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
           Reliability and SLA commitments
         </h1>
@@ -170,7 +134,7 @@ export default function TrustCenterPage() {
           title="Reliability commitments"
           subtitle="Monthly uptime target, Recovery Point Objective (RPO), and Recovery Time Objective (RTO)."
         />
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="overflow-x-auto border border-border">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left">
               <tr>
@@ -319,7 +283,7 @@ export default function TrustCenterPage() {
           title="Disaster-recovery rehearsals"
           subtitle="We rehearse recovery so the RTO numbers above stay honest."
         />
-        <div className="rounded-lg border border-border p-5 space-y-3">
+        <div className="ascii-frame bg-card p-5 space-y-3">
           <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
             <div>
               <dt className="text-muted-foreground">Cadence</dt>
@@ -354,7 +318,7 @@ export default function TrustCenterPage() {
           title="Data protection"
           subtitle="Backup method, retention, and current posture for each data store."
         />
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="overflow-x-auto border border-border">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left">
               <tr>
@@ -398,7 +362,7 @@ export default function TrustCenterPage() {
           title="Customer data export"
           subtitle="You own your data. If you ask, we hand it back."
         />
-        <div className="rounded-lg border border-border p-5 space-y-3 text-sm">
+        <div className="ascii-frame bg-card p-5 space-y-3 text-sm">
           <p>{dataExport.policy}</p>
           <p className="text-muted-foreground">{dataExport.mechanism}</p>
           <p>
@@ -425,19 +389,19 @@ export default function TrustCenterPage() {
           subtitle="What it takes to move off Enclii if you ever need to."
         />
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div className="rounded-lg border border-border p-4">
+          <div className="border border-border p-4">
             <dt className="text-muted-foreground mb-1">License</dt>
             <dd className="font-medium">{lockInPosture.license}</dd>
           </div>
-          <div className="rounded-lg border border-border p-4">
+          <div className="border border-border p-4">
             <dt className="text-muted-foreground mb-1">Build system</dt>
             <dd className="font-medium">{lockInPosture.buildSystem}</dd>
           </div>
-          <div className="rounded-lg border border-border p-4 sm:col-span-2">
+          <div className="border border-border p-4 sm:col-span-2">
             <dt className="text-muted-foreground mb-1">Portability</dt>
             <dd className="font-medium">{lockInPosture.portability}</dd>
           </div>
-          <div className="rounded-lg border border-border p-4 sm:col-span-2">
+          <div className="border border-border p-4 sm:col-span-2">
             <dt className="text-muted-foreground mb-1">Source</dt>
             <dd className="font-medium">{lockInPosture.source}</dd>
           </div>
@@ -456,9 +420,9 @@ export default function TrustCenterPage() {
           {security.map((item) => (
             <li
               key={item.label}
-              className="flex items-start gap-3 rounded-lg border border-border p-4"
+              className="flex items-start gap-3 border border-border p-4"
             >
-              <ToneIcon tone={item.tone} />
+              <AsciiLamp show={TONES[item.tone].show} className={cn('text-sm', TONES[item.tone].className)} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-medium text-sm">{item.label}</span>
@@ -480,7 +444,7 @@ export default function TrustCenterPage() {
           icon={Mail}
           title="Think we missed a commitment?"
         />
-        <div className="rounded-lg border border-border p-5 space-y-3 text-sm">
+        <div className="ascii-frame bg-card p-5 space-y-3 text-sm">
           <p>{slaBreach.note}</p>
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

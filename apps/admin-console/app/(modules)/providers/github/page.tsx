@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { providerApi } from '@/lib/provider-api'
 import { Button } from '@enclii/ui-components/button'
-import { RefreshCw, Github } from 'lucide-react'
+import { Github } from 'lucide-react'
 import type { OperatorResponse } from '@/types/providers'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 const DEFAULT_REPO = 'madfam-org/enclii'
 
@@ -38,7 +39,7 @@ export default function ProvidersGithubPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
+          <div className="p-2">
             <Github className="size-5 text-primary" />
           </div>
           <div>
@@ -47,7 +48,7 @@ export default function ProvidersGithubPage() {
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
-          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshIcon spinning={loading} />
           Refresh
         </Button>
       </div>

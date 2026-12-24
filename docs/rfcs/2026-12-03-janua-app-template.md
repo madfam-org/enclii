@@ -120,6 +120,10 @@ Taking the reference portal live by hand hit four gaps the deploy path in §5 mu
    case it also skipped creating the project's `production` environment. `ops domains reconcile --apply` then logged
    «Environment not found … will provision on next deploy» and registered nothing; `onboard ensure` created the
    environment. §5 must create the environment before any domain step and order domains after the first rollout.
+   The environment half is closed in the platform since 2026-12-22: registering a declared hostname creates the
+   project's `production` environment when it is missing, and a hostname left without a record is reported with its
+   reason by `ops domains reconcile --apply` and by the onboarding step. The ordering half still stands: the domain
+   step refuses until a workload serves the declared name.
 2. Argo exhausted its five sync retries while the ExternalSecret was still empty (secrets were filed minutes later).
    §5 must file secrets before registering the Argo app, or re-trigger a sync once the ExternalSecret is ready.
 3. A service registered under one name while its `enclii.yaml` Service document carries another (`<app>` vs

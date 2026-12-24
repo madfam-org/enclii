@@ -53,6 +53,8 @@ func registerJanuaInertMaterializationRoutes(platform *gin.RouterGroup, h *Handl
 	base := "/projects/:slug/environments/staging/inert-materialization"
 	platform.POST(base, h.RequirePlatformOperator(), h.JanuaInertMaterialization)
 	platform.GET(base+"/:operation_id", h.RequirePlatformOperator(), h.JanuaInertMaterializationStatus)
+	platform.GET(base+"/:operation_id/diagnostic", h.RequirePlatformOperator(), h.JanuaInertMaterializationDiagnostic)
+	platform.GET(base+"/:operation_id/retirement-preflight", h.RequirePlatformOperator(), h.JanuaInertRetirementPreflight)
 }
 
 func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
@@ -96,12 +98,14 @@ func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "inert_native_exclusivity_required"})
 		return
 	}
+	appProjectAbsent := false
 	for _, object := range plan.Objects {
 		live, readErr := native.Get(ctx, object)
 		if apierrors.IsNotFound(readErr) {
+			appProjectAbsent = appProjectAbsent || object.Kind == "AppProject"
 			continue
 		}
-		if readErr != nil || !januastage.ProjectionMatches(object, live) {
+		if !*r.DryRun || readErr != nil || !januastage.ProjectionMatches(object, live) {
 			c.JSON(http.StatusConflict, gin.H{"error": "foreign_or_drifted_native_object_refused"})
 			return
 		}
@@ -113,7 +117,11 @@ func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	if *r.DryRun {
-		c.JSON(http.StatusOK, gin.H{"schema": "enclii-janua-inert-materialization-plan-v1", "dry_run": true, "plan": plan})
+		c.JSON(http.StatusOK, native.dryRunReceipt(ctx, plan))
+		return
+	}
+	if appProjectAbsent && native.observeHeldAppProjectAdmission(ctx) != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "held_appproject_admission_required", "activation_held": true})
 		return
 	}
 	store := januastage.Store{DB: h.repos.DB()}
@@ -133,6 +141,17 @@ func (h *Handler) JanuaInertMaterialization(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"schema": "enclii-janua-inert-native-receipt-v1", "phase": "INERT_OBJECTS_PRESENT", "dry_run": false, "authority": authority, "unresolved_gates": plan.Deferred})
+}
+
+func (n januaInertNative) dryRunReceipt(ctx context.Context, plan januastage.Plan) gin.H {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return gin.H{
+		"schema":                          "enclii-janua-inert-materialization-plan-v1",
+		"dry_run":                         true,
+		"plan":                            plan,
+		"held_appproject_admission_ready": n.observeHeldAppProjectAdmission(ctx) == nil,
+	}
 }
 
 func (h *Handler) JanuaInertMaterializationStatus(c *gin.Context) {
@@ -219,7 +238,11 @@ func (n januaInertNative) Create(ctx context.Context, object januastage.Object) 
 	if !ok {
 		return nil, januastage.ErrRefused
 	}
-	return n.h.k8sClient.DynamicClient.Resource(gvr).Namespace(object.Namespace).Create(ctx, object.Body.DeepCopy(), metav1.CreateOptions{FieldManager: januastage.Manager, FieldValidation: metav1.FieldValidationStrict})
+	target := n.h.k8sClient.DynamicClient.Resource(gvr).Namespace(object.Namespace)
+	if object.Kind == "AppProject" && n.proveHeldAppProjectAdmission(ctx, target, object) != nil {
+		return nil, januastage.ErrRefused
+	}
+	return target.Create(ctx, object.Body.DeepCopy(), metav1.CreateOptions{FieldManager: januastage.Manager, FieldValidation: metav1.FieldValidationStrict})
 }
 
 func (n januaInertNative) Guard(ctx context.Context, plan januastage.Plan) error {

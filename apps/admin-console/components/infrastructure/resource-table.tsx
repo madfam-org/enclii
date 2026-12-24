@@ -11,8 +11,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@enclii/ui-components/dropdown-menu"
-import { Boxes } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 const syncColors: Record<string, string> = {
   Synced: 'bg-green-500/20 text-green-400',
@@ -46,11 +46,11 @@ export function ResourceTable() {
   }
 
   if (loading) {
-    return <div className="flex justify-center py-12"><div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
+    return <div className="flex justify-center py-12"><Spinner size="md" /></div>
   }
 
   if (resources.length === 0) {
-    return <EmptyState icon={Boxes} title="No Managed Resources" description="Infrastructure resources managed by Crossplane will appear here." />
+    return <EmptyState title="No Managed Resources" description="Infrastructure resources managed by Crossplane will appear here." />
   }
 
   return (

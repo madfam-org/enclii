@@ -119,9 +119,10 @@ type inventoryVolumeSummary struct {
 	Display  string `json:"total_size_display"`
 }
 type inventoryVolumes struct {
-	Volumes  []inventoryVolume      `json:"volumes"`
-	Summary  inventoryVolumeSummary `json:"summary"`
-	SyncedAt string                 `json:"synced_at"`
+	DiskObservation *storageDiskObservation `json:"disk_observation,omitempty"`
+	Volumes         []inventoryVolume       `json:"volumes"`
+	Summary         inventoryVolumeSummary  `json:"summary"`
+	SyncedAt        string                  `json:"synced_at"`
 }
 
 func (h *Handler) readInventoryVolumes(ctx context.Context, namespace string) (inventoryVolumes, error) {
@@ -201,6 +202,9 @@ func (h *Handler) readInventoryVolumes(ctx context.Context, namespace string) (i
 	})
 	out.Summary.Total = len(out.Volumes)
 	out.Summary.Display = inventoryBytes(out.Summary.Bytes)
+	if namespace == longhornSystemNamespace {
+		out.DiskObservation = h.readStorageDisks(ctx, out.Volumes)
+	}
 	out.SyncedAt = time.Now().UTC().Format(time.RFC3339)
 	return out, nil
 }

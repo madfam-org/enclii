@@ -115,12 +115,22 @@ server-side adapter is wired. Wired surfaces include `secrets sync`,
 `providers cloudflare zone-add-apply` (create the zone for a new apex),
 `providers cloudflare zone-settings-apply` (Enclii HTTPS posture),
 `providers cloudflare dns-apply` (zone-owned DNS create/update/no-op),
+`providers cloudflare redirect-apply` (one host's edge Redirect Rule, planned
+against the zone's existing rules),
+`providers cloudflare route-delete` (retire one hostname: its platform tunnel
+route and tunnel DNS record, bound to the reviewed plan),
 `providers cloudflare tunnels-apply --project <slug>` (junction tunnel route
 reconcile, with a repoint guard), `ops junctions rebind` (correct a junction's
 service and environment), `ops storage storageclass-apply`, and `ops policy cosign-enable`. DNS apply
 blocks when the apex zone is not visible to Enclii; registrar nameserver changes
 still require the Porkbun provider adapter or another approved Enclii-controlled
 domain authority path.
+
+Tenant zero's estate reads (the operating organization's own infrastructure,
+refused to anyone else) list a provider's resources of one kind, or read one by
+its provider id: `providers hetzner storage` (Storage Boxes) and
+`providers cloudflare tunnel`, `r2-bucket` and `access` (tunnels, R2 buckets,
+Access applications). Dispatch shows the same reads as one page per resource.
 
 ## Development
 
@@ -237,3 +247,19 @@ adapters are present and monitored.
 
 AGPL-3.0: see [LICENSE](../../LICENSE). Commercial terms are in
 [COMMERCIAL_LICENSE.md](../../COMMERCIAL_LICENSE.md).
+
+## DNS rehearsal cleanup
+
+The platform-only `enclii ops inventory write-drain --json` dry run reads a fixed database claim and aggregate activity. It accepts no target and never stops writes. Confirm the StorageClass permits expansion, claim and volume match, and the filesystem is compatible. Verify backup freshness, driver version, replica capacity and measured filesystem growth separately. An unknown or changing observation blocks clearance.
+
+Activity uses sampled row changes, open client transactions and prepared transactions. A quiet interval can miss work between samples, DDL and background writes. Require independent admission controls, owner acknowledgements and separate WAL readings. This read never authorizes a drain or restart.
+
+Platform operators can run `enclii ops inventory backup-policy --json` for the fixed policy rehearsal. This dry run accepts no target. It checks eight named objects and counts residual Pods and EndpointSlices, including terminating objects. Require two fresh absence observations and independently check the registration. Failed or incomplete reads cannot establish cleanup.
+
+The read compares selected Pod and EndpointSlice status in memory. It reports database address families, whether all three running fixtures share database placement, and whether the listener alone or with clients has exactly one matching ready endpoint per family. Empty families mean unverified. Addresses, names and workload contents stay out of the response. These observations cannot establish packet delivery or policy enforcement.
+
+Platform operators can run `enclii ops inventory backup-dns --json` before registration and after removal. This fixed read checks the two rehearsal Jobs, the ConfigMap, the NetworkPolicy and residual rehearsal pods in the data namespace. It accepts no target or apply flag. The API requests metadata only. A terminating resource counts as present.
+
+Require a fresh successful dry-run envelope, four false presence flags, zero matching pods and `all_absent: true`. A missing adapter, denied read, partial result or stale report leaves the decision open. These reads are sequential. Check the Argo child is gone and the parent is healthy at the removal revision, then repeat the inventory to catch recreation. Check the existing backup policy and database independently. No cleanup is performed by this command.
+
+The existing platform topology is available with `enclii ops inventory topology --json`. Keep its output private. Worker capacity estimates do not confer placement authority.

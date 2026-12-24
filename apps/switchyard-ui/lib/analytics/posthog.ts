@@ -50,6 +50,8 @@ export function initPostHog(): void {
     persistence: "localStorage+cookie",
     secure_cookie: true,
     disable_session_recording: true,
+    // PostHog’s optional browser extensions bundle their own sanitizer.
+    disable_external_dependency_loading: true,
     session_recording: {
       maskAllInputs: true,
       maskTextSelector: "*",

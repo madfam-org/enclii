@@ -2,10 +2,13 @@
  * GET /api/argocd/applications
  *
  * Lists all ArgoCD Applications via the K8s API server (custom resource).
- * Cached 30s. Auth: middleware enforces admin/operator + allowed domain.
+ * Cached 30s. Auth: middleware enforces admin/operator + allowed domain,
+ * then tenant zero (RFC 0102 IR-3), which this route checks again
+ * (lib/tenant-zero-route.ts).
  */
 import { NextResponse } from 'next/server'
 import { cached, customObjectsApi } from '@/lib/k8s-client'
+import { requireTenantZero } from '@/lib/tenant-zero-route'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,14 +49,14 @@ interface ArgoApplicationItem {
 
 async function fetchApplications(): Promise<ArgoApplicationSummary[]> {
   const api = customObjectsApi()
-  const result = (await api.listNamespacedCustomObject(
-    ARGO_GROUP,
-    ARGO_VERSION,
-    ARGO_NAMESPACE,
-    APPLICATIONS_PLURAL
-  )) as { body: { items?: ArgoApplicationItem[] } }
+  const result = (await api.listNamespacedCustomObject({
+    group: ARGO_GROUP,
+    version: ARGO_VERSION,
+    namespace: ARGO_NAMESPACE,
+    plural: APPLICATIONS_PLURAL,
+  })) as { items?: ArgoApplicationItem[] }
 
-  return (result.body.items ?? []).map((item) => {
+  return (result.items ?? []).map((item) => {
     const status = item.status ?? {}
     const sync = status.sync ?? {}
     const health = status.health ?? {}
@@ -81,6 +84,8 @@ async function fetchApplications(): Promise<ArgoApplicationSummary[]> {
 }
 
 export async function GET() {
+  const refused = await requireTenantZero('/api/argocd/applications')
+  if (refused) return refused
   try {
     const applications = await cached('argocd:applications:v1', 30_000, fetchApplications)
     return NextResponse.json({

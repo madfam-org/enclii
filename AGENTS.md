@@ -54,6 +54,13 @@ redirect and should not become the source of truth again.
   retry a rejected digest-pin push up to 5 times. Each retry fetches, resets
   onto `origin/main`, re-applies the digest, and exits 0 when fresh main
   already pins it. Tested by `tests/scripts/test_digest_pin_push_retry.py`.
+- **Never give a job in `build-publish.yml` a permission beyond `contents`,
+  `packages` and `id-token`,** even a job that is skipped. GitHub checks every
+  job of a called workflow against the caller's grant before anything starts,
+  so one wider job ends every caller's run in `startup_failure`.
+  `pin-pull-request` declares none and inherits the caller's. Tested by
+  `tests/scripts/test_build_publish_pin_mode.py`; behaviour in
+  [`reusable-workflows.md`](docs/guides/reusable-workflows.md#when-main-requires-status-checks).
 - **`arc-runner-image.yml` moves `:stable` only after** both smoke checks and
   the cosign signature, and never from a pull request. Tested by
   `tests/scripts/test_arc_runner_image_promotion.py`.
@@ -86,6 +93,13 @@ redirect and should not become the source of truth again.
   same dependency floors; a bump in the repo's `go.mod` does not reach them.
   `tests/scripts/test_bundled_cosign_floors.py` fails on drift or on a floor
   below its advisory's fixed version.
+- **Every test file under `tests/scripts` must be named in a workflow.** CI
+  runs that directory file by file, each from a step that names it. A
+  `test_*.py` or `test_*.sh` file that no step names never runs, and nothing
+  says so: four did not until #1049, one of them red on `main`. Add the file
+  to a step in `.github/workflows/` in the PR that adds it; that PR cannot go
+  through the label merge train. `tests/scripts/test_script_tests_run_in_ci.py`
+  fails otherwise.
 - **The label merge train (`fusionar-aprobado.yml`) merges as the GitHub App
   `madfam-fusionador`** (installed on this repo only; Contents and Pull
   requests write, no Workflows), minting a per-run token from
@@ -93,13 +107,26 @@ redirect and should not become the source of truth again.
   when it cannot merge an owner-approved PR (no identity, or a merge GitHub
   refused, e.g. a PR that changes `.github/workflows/`): a red `fusionar/tren`
   status and one comment per head; the PR stays approved. Agents never add
-  `aprobado-para-fusionar` and never merge. github-script@v7 cannot
+  `aprobado-para-fusionar` and never merge. GitHub blocked the public PR target trigger
+  ([run annotation](https://github.com/madfam-org/enclii/actions/runs/50684690112)).
+  The owner labels a green PR and dispatches from main with
+  `gh workflow run fusionar-aprobado.yml --ref main -f pr_number=N -f head_sha=FULL_SHA`.
+  New heads and reapplied labels require fresh dispatch. Scheduled and CI
+  retries require the same PR, head and label event. The label counts only from an account in `APROBADORES_FUSION`; `gh` on an agent's
+  machine is usually signed in as another one. github-script@v7 cannot
   `require('@actions/github')`; build extra clients with
   `new github.constructor({auth})`. Tested by
   `tests/scripts/test_fusionar_aprobado_train.py`.
 - **`packages/sdk-py` models** are generated from `docs/api/openapi.yaml` with
   `datamodel-code-generator==0.83.0`; CI fails on drift. Regenerate in the
   same PR as a spec change.
+- **The ASCII visual language is generated into five web applications.** Never
+  edit an `ascii.css`, an `art.generated.ts`, or a file under
+  `components/ascii-art` that says "Code generated". Change the source
+  (`packages/cli/internal/asciiart`, or the dashboard's component), then run
+  `go generate ./internal/asciiart` in `packages/cli` and commit every file it
+  rewrites. `TestWebFilesAreCurrent` fails otherwise. Read
+  [`DESIGN.md`](DESIGN.md) before changing how any surface looks.
 - **Pending work** lives in one place: the «Engineering backlog (platform and
   fleet-wide)» section of [`ROADMAP.md`](ROADMAP.md#engineering-backlog-platform-and-fleet-wide).
   Remove an item in the PR that finishes it.
@@ -120,6 +147,7 @@ redirect and should not become the source of truth again.
 
 - `README.md`
 - `ECOSYSTEM.md`
+- `DESIGN.md` (the visual language every surface follows)
 - `docs/`
 - `infra/`
 - `.github/workflows/`
@@ -131,6 +159,22 @@ redirect and should not become the source of truth again.
 - `AGENTS.md` is canonical for agent instructions.
 - `CLAUDE.md` redirects here for Claude compatibility.
 - `docs/PUBLIC_REPO_BOUNDARY.md` defines this repo's public documentation scope.
+
+## Native MCP (cost ledger, RFC 0051)
+
+- `POST /mcp` on switchyard-api (`api.enclii.dev`) serves agents Waybill's
+  daily resource ledger: tools `usage_resource_daily` and `usage_node_daily`
+  (titles `usage.resource_daily`, `usage.node_daily`), usage and requests
+  only, no money, no write tools.
+- Off unless `ENCLII_MCP_ENABLED=true`, which only the owner sets (404 when
+  off). Callers: Janua machine tokens (`client_credentials`) with the API's
+  audience, exact client-to-organization binding in `ENCLII_MCP_READ_CLIENTS`, holding
+  `enclii-cogs:read`.
+- A new Waybill route (`apps/waybill/http-routes.json`) or a new switchyard
+  usage/billing/cost route fails CI until `internal/waybillmcp/coverage.go`
+  marks it COVERED or EXEMPTED. Tool names allow no dots.
+- Contract, gates, owner enablement and follow-ups:
+  [`docs/operations/NATIVE_MCP.md`](docs/operations/NATIVE_MCP.md).
 
 ## Repo-boundary contract
 

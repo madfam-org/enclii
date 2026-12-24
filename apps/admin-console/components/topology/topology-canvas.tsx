@@ -10,28 +10,32 @@ import {
   type NodeMouseHandler,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Box, Cpu, HardDrive, Network, RefreshCw, Server } from 'lucide-react'
+import { Box, Cpu, HardDrive, Network, Server } from 'lucide-react'
 import { fetchTopology, TopologyFetchError, type TopologyResponse } from '@/lib/topology-api'
 import { EmptyState } from '@/components/empty-state'
 import { Button } from "@enclii/ui-components/button"
 import { Badge } from "@enclii/ui-components/badge"
 import { TopologyNodeDrawer, TopologyPodDrawer } from './topology-drawers'
+import { Spinner } from '@/components/ascii-art/spinner'
+import { RefreshIcon } from '@/components/refresh-icon'
+import { AsciiBar } from '@/components/ascii-art/ascii-bar'
+import { AsciiLamp } from '@/components/ascii-art/ascii-lamp'
 
 const POLL_INTERVAL_MS = 60_000
 
 const phaseColors: Record<string, string> = {
-  Running: '#22c55e',
-  Pending: '#f59e0b',
-  Succeeded: '#3b82f6',
-  Failed: '#ef4444',
-  Unknown: '#6b7280',
+  Running: 'hsl(var(--status-success))',
+  Pending: 'hsl(var(--status-warning))',
+  Succeeded: 'hsl(var(--status-info))',
+  Failed: 'hsl(var(--status-error))',
+  Unknown: 'hsl(var(--status-neutral))',
 }
 
 const nodeRoleColors: Record<string, string> = {
-  'control-plane': '#a855f7',
-  worker: '#3b82f6',
-  builder: '#f59e0b',
-  unknown: '#6b7280',
+  'control-plane': 'var(--ascii-violet)',
+  worker: 'var(--ascii-blue)',
+  builder: 'var(--ascii-cyan)',
+  unknown: 'var(--ascii-dim)',
 }
 
 function formatRelative(iso: string): string {
@@ -75,11 +79,9 @@ function buildGraph(data: TopologyResponse): CanvasGraph {
           <div className="text-left text-xs">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="font-semibold truncate">{n.name}</span>
-              <span
-                className={`size-2 rounded-full ${
-                  n.status === 'Ready' ? 'bg-green-500' : 'bg-red-500'
-                }`}
-                aria-label={`Status: ${n.status}`}
+              <AsciiLamp
+                className={n.status === 'Ready' ? 'text-status-success' : 'text-status-error'}
+                label={`Status: ${n.status}`}
               />
             </div>
             <div className="text-[10px] text-muted-foreground mb-2">
@@ -90,16 +92,12 @@ function buildGraph(data: TopologyResponse): CanvasGraph {
                 <span>CPU requests</span>
                 <span>{cpuPct}%</span>
               </div>
-              <div className="h-1 rounded bg-muted overflow-hidden">
-                <div className="h-full bg-blue-500" style={{ width: `${cpuPct}%` }} />
-              </div>
+              <AsciiBar fraction={cpuPct / 100} cells={26} className="block text-[10px] text-status-info" />
               <div className="flex justify-between text-[10px]">
                 <span>Memory requests</span>
                 <span>{memPct}%</span>
               </div>
-              <div className="h-1 rounded bg-muted overflow-hidden">
-                <div className="h-full bg-purple-500" style={{ width: `${memPct}%` }} />
-              </div>
+              <AsciiBar fraction={memPct / 100} cells={26} className="block text-[10px] ascii-violet" />
               <div className="flex justify-between text-[10px] pt-1">
                 <span>Running pods</span>
                 <span>
@@ -113,8 +111,7 @@ function buildGraph(data: TopologyResponse): CanvasGraph {
       style: {
         width: NODE_WIDTH,
         background: 'hsl(var(--card))',
-        border: `2px solid ${nodeRoleColors[n.role] || nodeRoleColors.unknown}`,
-        borderRadius: 8,
+        border: `1px solid ${nodeRoleColors[n.role] || nodeRoleColors.unknown}`,
         padding: 12,
       },
     })
@@ -153,10 +150,10 @@ function buildGraph(data: TopologyResponse): CanvasGraph {
               <div>
                 {ns.pod_count} pods • {ns.deployment_count} deploys
               </div>
-              <div className="flex gap-2">
-                {runningCount > 0 && <span className="text-green-500">✓ {runningCount}</span>}
-                {pendingCount > 0 && <span className="text-amber-500">⏱ {pendingCount}</span>}
-                {failedCount > 0 && <span className="text-red-500">✗ {failedCount}</span>}
+              <div className="flex flex-wrap gap-x-2">
+                {runningCount > 0 && <span className="text-green-500">{runningCount} running</span>}
+                {pendingCount > 0 && <span className="text-amber-500">{pendingCount} pending</span>}
+                {failedCount > 0 && <span className="text-red-500">{failedCount} failed</span>}
               </div>
             </div>
           </div>
@@ -166,7 +163,6 @@ function buildGraph(data: TopologyResponse): CanvasGraph {
         width: NS_WIDTH,
         background: 'hsl(var(--card))',
         border: `1px solid ${colorBorder}`,
-        borderRadius: 6,
         padding: 8,
       },
     })
@@ -186,7 +182,7 @@ function buildGraph(data: TopologyResponse): CanvasGraph {
         id: `${ns}->${nName}`,
         source: `ns:${ns}`,
         target: `node:${nName}`,
-        style: { stroke: '#6b728060', strokeWidth: 1 },
+        style: { stroke: 'var(--ascii-dim)', strokeWidth: 1 },
       })
     }
   }
@@ -246,7 +242,7 @@ export function TopologyCanvas() {
   if (loading && !data) {
     return (
       <div className="flex justify-center py-12">
-        <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <Spinner size="md" />
       </div>
     )
   }
@@ -254,7 +250,7 @@ export function TopologyCanvas() {
   if (error && !data) {
     return (
       <div className="space-y-3">
-        <EmptyState icon={Network} title="Topology unavailable" description={error} />
+        <EmptyState kind="failed" title="Topology unavailable" description={error} />
         <Button variant="outline" onClick={() => load()} disabled={refreshing}>
           Try again
         </Button>
@@ -265,7 +261,6 @@ export function TopologyCanvas() {
   if (!data || graph.nodes.length === 0) {
     return (
       <EmptyState
-        icon={Network}
         title="No topology data"
         description="Cluster returned no nodes."
       />
@@ -313,7 +308,7 @@ export function TopologyCanvas() {
             disabled={refreshing}
             aria-label="Refresh topology"
           >
-            <RefreshCw className={`size-3.5 mr-1 ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={refreshing} className="mr-1" />
             Refresh
           </Button>
         </div>
@@ -351,7 +346,7 @@ export function TopologyCanvas() {
       )}
 
       <div className="flex-1 rounded-lg border border-border overflow-hidden">
-        <ReactFlow nodes={graph.nodes} edges={graph.edges} fitView onNodeClick={handleNodeClick}>
+        <ReactFlow colorMode="dark" nodes={graph.nodes} edges={graph.edges} fitView onNodeClick={handleNodeClick}>
           <Background />
           <Controls />
         </ReactFlow>

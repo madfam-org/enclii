@@ -288,6 +288,8 @@ All services run exclusively in K8s. Docker containers (Verdaccio) run on the ho
 
 ### Selva (5 endpoints)
 
+> **Retired 2026-12-17:** the `agents*.madfam.io` names in this table were deleted from the platform tunnel and DNS with `enclii providers cloudflare route-delete` (their routes pointed at a namespace that no longer existed). Selva serves on `selva.town`, `app.`, `api.`, `admin.`, `ws.` and `gw.selva.town`. The rows below are kept as the record of that session.
+
 | Endpoint | Status | Code | Latency | Notes |
 |----------|--------|------|---------|-------|
 | agents.madfam.io | ✅ | 307 | 0.72s | Auth redirect (office-ui) |
@@ -523,7 +525,7 @@ Single unified tunnel. Routes managed remotely via Cloudflare Tunnel Configurati
 | docs.enclii.dev | docs-site.enclii.svc:80 | 200 | |
 | status.enclii.dev | status-enclii.enclii.svc:80 | 200 | |
 | status.madfam.io | status-madfam.enclii.svc:80 | 200 | |
-| vault.madfam.io | vault.vault.svc.cluster.local:8200 | — | **Closed:** in-cluster only; the Vault NetworkPolicy does not admit the tunnel (`vault-ingress-tunnel` admits nothing). Operators use `enclii vault status`, the SSH policy script, `kubectl exec` or a port-forward. Route and DNS record removal is an owner step. |
+| vault.madfam.io | vault.vault.svc.cluster.local:8200 | — | **Closed:** in-cluster only; the Vault NetworkPolicy does not admit the tunnel (`vault-ingress-tunnel` admits nothing). Operators use `enclii vault status`, the SSH policy script, `kubectl exec` or a port-forward. Route and DNS record removal: `enclii providers cloudflare route-delete <hostname>` (dry run, then apply with its plan). |
 | analytics.madfam.io | posthog-web.posthog.svc.cluster.local:8000 | 502 | Backend not deployed |
 
 ### Monitoring & Infrastructure Routes
@@ -532,9 +534,9 @@ Single unified tunnel. Routes managed remotely via Cloudflare Tunnel Configurati
 |----------|---------------|------|-------|
 | argocd.enclii.dev | argocd-server.argocd.svc:443 | 404 | noTLSVerify, self-signed |
 | grafana.enclii.dev | grafana.monitoring.svc:3000 | 302 | Login redirect |
-| prometheus.enclii.dev | prometheus.monitoring.svc:9090 | 502 | **Closed 2026-10-04 (FDY-01):** the monitoring NetworkPolicy refuses the tunnel because Prometheus has no authentication. Route and DNS record removal pending. |
+| prometheus.enclii.dev | prometheus.monitoring.svc:9090 | 502 | **Closed 2026-10-04 (FDY-01):** the monitoring NetworkPolicy refuses the tunnel because Prometheus has no authentication. Route and DNS record removal pending: `enclii providers cloudflare route-delete prometheus.enclii.dev`. |
 | alertmanager.enclii.dev | alertmanager.monitoring.svc:9093 | — | **Closed:** in-cluster only; the monitoring NetworkPolicy does not admit the tunnel. Alerts and silences are read in Grafana's Alerting view. Route and DNS record removed by the owner. |
-| redpanda.enclii.dev | redpanda-console.data.svc:8080 | — | **Closed:** in-cluster only; the data NetworkPolicy does not admit the tunnel (`redpanda-console-ingress` admits nothing). Port-forward for break-glass work. Route and DNS record removal is an owner step. |
+| redpanda.enclii.dev | redpanda-console.data.svc:8080 | — | **Closed:** in-cluster only; the data NetworkPolicy does not admit the tunnel (`redpanda-console-ingress` admits nothing). Port-forward for break-glass work. Route and DNS record removal: `enclii providers cloudflare route-delete <hostname>` (dry run, then apply with its plan). |
 | ssh.madfam.io | ssh://<CONTROL_PLANE_IP>:22 | 302 | Cloudflare Access gate |
 
 ### Janua SSO Routes
@@ -560,6 +562,8 @@ Single unified tunnel. Routes managed remotely via Cloudflare Tunnel Configurati
 | www.dhan.am | dhanam-web.dhanam.svc:80 | 200 | |
 
 ### Selva Routes (added session 81)
+
+> **Retired 2026-12-17:** the `agents*.madfam.io` names in this table were deleted from the platform tunnel and DNS with `enclii providers cloudflare route-delete` (their routes pointed at a namespace that no longer existed). Selva serves on `selva.town`, `app.`, `api.`, `admin.`, `ws.` and `gw.selva.town`. The rows below are kept as the record of that session.
 
 | Hostname | Target Service | HTTP | Notes |
 |----------|---------------|------|-------|
@@ -710,6 +714,8 @@ Single unified tunnel. Routes managed remotely via Cloudflare Tunnel Configurati
 | waybill | (internal) | ✅ Running | 1 | ✅ |
 
 ### Selva Services (added session 81)
+
+> **Retired 2026-12-17:** the `agents*.madfam.io` names in this table were deleted from the platform tunnel and DNS with `enclii providers cloudflare route-delete` (their routes pointed at a namespace that no longer existed). Selva serves on `selva.town`, `app.`, `api.`, `admin.`, `ws.` and `gw.selva.town`. The rows below are kept as the record of that session.
 
 | Service | URL | Status | Replicas | Auto-Deploy |
 |---------|-----|--------|----------|-------------|

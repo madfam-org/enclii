@@ -12,7 +12,9 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-geist-sans)', 'system-ui', 'sans-serif'],
+        // The dashboard is set in one monospace family (see DESIGN.md), so
+        // font-sans resolves to the mono stack too.
+        sans: ['var(--font-geist-mono)', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
         mono: ['var(--font-geist-mono)', 'monospace'],
         // Solarpunk-specific: JetBrains Mono for headers
         display: ['var(--font-display)', 'var(--font-geist-mono)', 'monospace'],
@@ -134,6 +136,14 @@ module.exports = {
         sm: 'calc(var(--radius) - 4px)',
       },
       boxShadow: {
+        // Flat by design (see DESIGN.md): the stock shadows are switched
+        // off. Focus rings are unaffected; Tailwind draws those separately.
+        sm: 'none',
+        DEFAULT: 'none',
+        md: 'none',
+        lg: 'none',
+        xl: 'none',
+        '2xl': 'none',
         // Solarpunk bioluminescent glow effects
         'glow-sm': '0 0 10px hsl(var(--solarpunk-glow) / 0.3)',
         glow: '0 0 20px hsl(var(--solarpunk-glow) / 0.4)',

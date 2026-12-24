@@ -3,9 +3,13 @@
  * authenticated user's roles beyond what the middleware enforces.
  *
  * The middleware already gates every protected route on (allowed domain
- * AND allowed role). API routes use these helpers when they need a
- * STRICTER check — e.g. "Sync Now" requires superadmin specifically,
- * even though admin/operator can view ArgoCD state.
+ * AND allowed role), then on tenant zero (RFC 0102 IR-3). API routes use
+ * these helpers when they need a STRICTER check — e.g. "Sync Now" requires
+ * superadmin specifically, even though admin/operator can view ArgoCD state.
+ *
+ * The tenant-zero check itself is not here: the token's claims cannot answer
+ * it. Routes that call Kubernetes directly repeat it with requireTenantZero
+ * (lib/tenant-zero-route.ts), which asks Switchyard.
  */
 import { jwtVerify, createRemoteJWKSet } from 'jose'
 import { extractRoles } from './auth-helpers'

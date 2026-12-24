@@ -13,7 +13,7 @@ live addon cluster. Four links were missing, each enough on its own:
   intake target enclii/addon-db-backups
     -> secret/enclii:addon_backup_access_key_id / addon_backup_secret_access_key
     -> ExternalSecret enclii-db-backup-credentials (listed in the production
-       kustomization; extracts secret/enclii and templates exactly two keys),
+       kustomization; two explicit `data` entries, no template, no dataFrom),
        writing Secret enclii/enclii-db-backup-credentials with ACCESS_KEY_ID
        and SECRET_ACCESS_KEY, the names the provisioner puts in s3Credentials
     -> switchyard-api env ENCLII_ADDON_BACKUP_DESTINATION_BASE (store on)
@@ -100,21 +100,24 @@ def problems(state: dict) -> list[str]:
             out.append(f"ExternalSecret writes {tgt['name']}, provisioner replicates {secret_name}")
         if tgt.get("creationPolicy") != "Owner":
             out.append("sole writer must be creationPolicy: Owner (Merge never creates the Secret)")
-        template = tgt.get("template") or {}
-        if template.get("mergePolicy", "Replace") != "Replace":
-            out.append("template must replace the data: the Secret is copied into every addon namespace")
-        tdata = template.get("data") or {}
-        if sorted(tdata) != sorted(keys):
-            out.append(f"Secret keys {sorted(tdata)} != s3Credentials keys {keys}")
-        for key, value in tdata.items():
-            m = re.fullmatch(r"\{\{\s*\.([a-z0-9_]+)\s*\}\}", str(value))
-            if not m or m.group(1) not in target["keys"]:
-                out.append(f"{key} renders {value!r}, which is not one property the intake target writes")
-        extracts = [d.get("extract", {}).get("key") for d in spec.get("dataFrom", [])]
-        if extracts != [target["vault_path"]]:
-            out.append(f"ExternalSecret extracts {extracts}, intake writes {target['vault_path']}")
-        if spec.get("data"):
-            out.append("ExternalSecret must not also map data entries")
+        # Explicit entries only (2026-12-16): ESO 0.9.11 renders a template
+        # key missing from a `dataFrom` extract as "<no value>" and creates
+        # the Secret anyway; a `data` entry whose property is missing fails
+        # the sync, which is the safe state the provisioner relies on.
+        if spec.get("dataFrom"):
+            out.append("ExternalSecret must not extract a Vault path: a missing property would not fail the sync, "
+                       "and without a template every property would reach every addon namespace")
+        if tgt.get("template"):
+            out.append("ExternalSecret must not template: its two data entries are the Secret's two keys")
+        entries = spec.get("data") or []
+        if sorted(e.get("secretKey") for e in entries) != sorted(keys):
+            out.append(f"Secret keys {sorted(e.get('secretKey') for e in entries)} != s3Credentials keys {keys}")
+        for entry in entries:
+            ref = entry.get("remoteRef") or {}
+            if ref.get("key") != target["vault_path"]:
+                out.append(f"{entry.get('secretKey')} reads {ref.get('key')}, intake writes {target['vault_path']}")
+            if ref.get("property") not in target["keys"]:
+                out.append(f"{entry.get('secretKey')} reads {ref.get('property')!r}, which is not one property the intake target writes")
 
     env = {}
     for doc in state["env"]:
@@ -176,12 +179,14 @@ def test_finder_catches_each_broken_link():
         "ExternalSecret dropped from kustomization": lambda s: s.__setitem__(
             "externalsecrets", [d for d in s["externalsecrets"] if d["metadata"]["name"] != ES_NAME]),
         "wrong target Secret": lambda s: es(s)["spec"]["target"].__setitem__("name", "backup-creds"),
-        "renamed key": lambda s: es(s)["spec"]["target"]["template"]["data"].__setitem__(
-            "access-key-id", es(s)["spec"]["target"]["template"]["data"].pop("ACCESS_KEY_ID")),
-        "property nobody writes": lambda s: es(s)["spec"]["target"]["template"]["data"].__setitem__(
-            "SECRET_ACCESS_KEY", "{{ .secret_key }}"),
-        "merged template": lambda s: es(s)["spec"]["target"]["template"].__setitem__("mergePolicy", "Merge"),
-        "wrong Vault path": lambda s: es(s)["spec"]["dataFrom"][0]["extract"].__setitem__("key", "secret/data"),
+        "renamed key": lambda s: es(s)["spec"]["data"][0].__setitem__("secretKey", "access-key-id"),
+        "property nobody writes": lambda s: es(s)["spec"]["data"][1]["remoteRef"].__setitem__("property", "secret_key"),
+        "template over an extract": lambda s: (
+            es(s)["spec"].__setitem__("dataFrom", [{"extract": {"key": "secret/enclii"}}]),
+            es(s)["spec"]["target"].__setitem__("template", {"engineVersion": "v2", "data": {"ACCESS_KEY_ID": "{{ .addon_backup_access_key_id }}"}}),
+        ),
+        "whole-path extract": lambda s: es(s)["spec"].__setitem__("dataFrom", [{"extract": {"key": "secret/enclii"}}]),
+        "wrong Vault path": lambda s: es(s)["spec"]["data"][0]["remoteRef"].__setitem__("key", "secret/data"),
         "Merge policy": lambda s: es(s)["spec"]["target"].__setitem__("creationPolicy", "Merge"),
         "store off": lambda s: env(s).__setitem__(slice(None), [e for e in env(s) if e["name"] != "ENCLII_ADDON_BACKUP_DESTINATION_BASE"]),
         "shared platform bucket": lambda s: next(e for e in env(s) if e["name"] == "ENCLII_ADDON_BACKUP_DESTINATION_BASE").__setitem__("value", "s3://enclii-backups"),

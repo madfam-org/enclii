@@ -107,6 +107,31 @@ owner credential. The abort CAS and unsuspend CAS cannot both win. Abort history
 prevents a later start. Unknown create/commit/unsuspend results remain held;
 there is no speculative adoption or recovery under another operation ID.
 
+## Exact signed public image probe
+
+`januastagemigrate.PublicProbePlan` binds a public image observation to the
+retained held source and the exact destination namespace UID. It derives either
+the held application namespace or the owned migration namespace. Its fixed
+suspended Job uses one nonroot container, `PullAlways`, and a Python no-op.
+There are no application or registry credentials, volumes, or service account
+tokens in the specification. The Job and Pod receipt validator checks the first
+retained Job UID, exact Pod owner, admitted spec and approved native image ID.
+The application namespace receipt cannot qualify the migration Job.
+
+The native executor and admission policy are still pending. The plan builder
+requires both held authority and public image observations no older than 30
+seconds. Retained plan validation is time-independent, so the executor must
+refresh authority from native UID and configuration lineage before any effect.
+Execution also requires a fresh, exact credential-free service account and
+registry/admission policy observation, including proof that neither Kyverno nor
+the selected worker uses ambient registry credentials for this probe. A Pod dry
+run or an observed image ID cannot show that alone. The executor must durably
+claim before writing, validate both Job and Pod admission before a CAS
+unsuspend, and read back only the first Job and its owned Pod. Retain the
+terminal receipt before UID-conditional cleanup. No endpoint, permission, or
+migration gate is wired by the specification. Access to a registry manifest
+outside the cluster supplies no native proof.
+
 ## Remaining activation gates
 
 The source/CI/certificate/descriptor observer is source-complete but still needs

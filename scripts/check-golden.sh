@@ -37,6 +37,7 @@ CONFIGS=(
     "infra/k8s/base/roundhouse.yaml:base/roundhouse.yaml.golden"
     "apps/admin-console/k8s/deployment.yaml:apps/admin-console-deployment.yaml.golden"
     "infra/k8s/production/kyverno-guards.yaml:production/kyverno-guards.yaml.golden"
+    "infra/k8s/base/kyverno/policies/block-host-ports.yaml:base/block-host-ports.yaml.golden"
     "infra/k8s/production/monitoring/prometheus.yaml:production/monitoring/prometheus.yaml.golden"
     "infra/k8s/production/monitoring/grafana.yaml:production/monitoring/grafana.yaml.golden"
     "infra/k8s/production/monitoring/alertmanager.yaml:production/monitoring/alertmanager.yaml.golden"

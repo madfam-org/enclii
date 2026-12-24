@@ -5,13 +5,14 @@
  * `operation.sync` field (equivalent to `kubectl patch application <name>
  * -n argocd --type merge -p '{"operation":{"sync":{}}}').
  *
- * Authorization: superadmin only. Middleware ensures the caller is an
- * authorized operator; we re-verify the JWT here to enforce the stricter
- * superadmin requirement.
+ * Authorization: tenant zero (RFC 0102 IR-3, lib/tenant-zero-route.ts), then
+ * superadmin only. Middleware ensures the caller is an authorized operator;
+ * we re-verify the JWT here to enforce the stricter superadmin requirement.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { customObjectsApi, invalidateCache } from '@/lib/k8s-client'
+import { customObjectsApi, invalidateCache, mergePatchOptions } from '@/lib/k8s-client'
 import { hasRole, verifyAuth } from '@/lib/api-auth'
+import { requireTenantZero } from '@/lib/tenant-zero-route'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +25,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ name: string }> }
 ) {
+  const refused = await requireTenantZero('/api/argocd/applications/sync')
+  if (refused) return refused
+
   const claims = await verifyAuth(request)
   if (!hasRole(claims, 'superadmin')) {
     return NextResponse.json(
@@ -39,19 +43,16 @@ export async function POST(
 
   try {
     const api = customObjectsApi()
-    // v0.22.x positional signature: patchNamespacedCustomObject(group, version,
-    // namespace, plural, name, body, dryRun?, fieldManager?, force?, options?).
     await api.patchNamespacedCustomObject(
-      ARGO_GROUP,
-      ARGO_VERSION,
-      ARGO_NAMESPACE,
-      APPLICATIONS_PLURAL,
-      name,
-      { operation: { sync: {} } },
-      undefined,
-      undefined,
-      undefined,
-      { headers: { 'Content-Type': 'application/merge-patch+json' } }
+      {
+        group: ARGO_GROUP,
+        version: ARGO_VERSION,
+        namespace: ARGO_NAMESPACE,
+        plural: APPLICATIONS_PLURAL,
+        name,
+        body: { operation: { sync: {} } },
+      },
+      mergePatchOptions()
     )
 
     invalidateCache('argocd:applications')

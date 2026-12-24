@@ -5,7 +5,9 @@ import { driftApi } from '@/lib/admin-api'
 import type { DriftEvent } from '@/types/admin'
 import { Badge } from "@enclii/ui-components/badge"
 import { Button } from "@enclii/ui-components/button"
-import { AlertTriangle, CheckCircle, GitBranch, Cloud, ChevronDown, ChevronRight } from 'lucide-react'
+import { AlertTriangle, GitBranch, Cloud, ChevronDown, ChevronRight } from 'lucide-react'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 const severityColors: Record<string, string> = {
   low: 'bg-blue-500/20 text-blue-400',
@@ -46,10 +48,10 @@ export function DriftFeed() {
     <div>
       <h3 className="text-lg font-semibold mb-3 flex items-center gap-2"><AlertTriangle className="size-5" /> Drift Events</h3>
       {loading ? (
-        <div className="flex justify-center py-6"><div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
+        <div className="flex justify-center py-6"><Spinner size="md" /></div>
       ) : events.length === 0 ? (
-        <div className="rounded-lg border border-border bg-card/50 p-6 text-center">
-          <CheckCircle className="size-8 mx-auto mb-2 text-green-400" />
+        <div className="ascii-frame bg-card/50 p-6 text-center">
+          <AsciiScene show="green" className="mb-4" />
           <p className="text-muted-foreground">No drift events detected.</p>
         </div>
       ) : (
@@ -58,7 +60,7 @@ export function DriftFeed() {
             const hasDetails = e.drift_details && Object.keys(e.drift_details).length > 0
             const isExpanded = expandedId === e.id
             return (
-              <div key={e.id} className="rounded-lg border border-border bg-card/50">
+              <div key={e.id} className="ascii-frame bg-card/50">
                 <div className="p-4 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     {e.source === 'argocd' ? <GitBranch className="size-5 text-blue-400" /> : <Cloud className="size-5 text-purple-400" />}

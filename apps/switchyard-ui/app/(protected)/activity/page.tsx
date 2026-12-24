@@ -7,6 +7,7 @@ import { Badge } from "@enclii/ui-components/badge";
 import { Input } from "@enclii/ui-components/input";
 import { apiGet } from '@/lib/api';
 import { Spinner } from '@/components/ui/spinner';
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 interface AuditLog {
   id: string;
@@ -253,9 +254,7 @@ export default function ActivityPage() {
             </div>
           ) : filteredActivities.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
-              <svg aria-hidden="true" className="w-12 h-12 mx-auto mb-4 text-muted-foreground/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
+              <AsciiScene show="end" className="mb-6" />
               <p className="text-lg font-medium">No activity found</p>
               <p className="text-sm mt-1">Activity will appear here as you use the platform.</p>
             </div>

@@ -657,6 +657,125 @@ def test_rule_file_guard_reads_only_this_prometheus():
     assert rule["labels"]["severity"] == "warning"
 
 
+def test_fluent_bit_delivery_scrape_reaches_only_the_metrics_listener():
+    config = next(d for d in _docs(PROMETHEUS) if d["metadata"]["name"] == "prometheus-config")
+    scrape = yaml.safe_load(config["data"]["prometheus.yml"])["scrape_configs"]
+    (job,) = [item for item in scrape if item["job_name"] == "fluent-bit"]
+    assert job["metrics_path"] == "/api/v1/metrics/prometheus"
+    assert job["kubernetes_sd_configs"] == [{"role": "pod", "namespaces": {"names": ["logging"]}}]
+    assert job["relabel_configs"][0]["regex"] == "fluent-bit;http-metrics;Running"
+    kept_series = job["metric_relabel_configs"][0]["regex"]
+    assert re.fullmatch(kept_series, "fluentbit_output_dropped_records_total;loki.0")
+    assert re.fullmatch(kept_series, "fluentbit_output_retries_failed_total;loki.0")
+    assert not re.fullmatch(kept_series, "fluentbit_output_dropped_records_total;stdout.0")
+
+    (storage,) = [item for item in scrape if item["job_name"] == "fluent-bit-storage"]
+    assert storage["metrics_path"] == "/api/v2/metrics/prometheus"
+    assert storage["kubernetes_sd_configs"] == job["kubernetes_sd_configs"]
+    assert storage["relabel_configs"] == job["relabel_configs"]
+    assert storage["metric_relabel_configs"] == [{
+        "source_labels": ["__name__"],
+        "action": "keep",
+        "regex": "fluentbit_storage_fs_chunks",
+    }]
+
+    root = PROMETHEUS.parents[1]
+    logging = _docs(root / "logging" / "fluent-bit-daemonset.yaml")
+    agent = next(d for d in logging if d["kind"] == "DaemonSet")
+    agent_ports = agent["spec"]["template"]["spec"]["containers"][0]["ports"]
+    assert {"name": "http-metrics", "containerPort": 2020, "protocol": "TCP"} in agent_ports
+
+    ingress = next(d["spec"] for d in logging if d["metadata"]["name"] == "fluent-bit-metrics-ingress")
+    fluent_bit = {"matchLabels": {"app.kubernetes.io/name": "fluent-bit"}}
+    assert ingress["podSelector"] == fluent_bit
+    assert ingress["ingress"] == [{
+        "from": [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}},
+            "podSelector": {"matchLabels": {"app": "prometheus"}},
+        }],
+        "ports": [{"protocol": "TCP", "port": 2020}],
+    }]
+
+    monitoring = _docs(PROMETHEUS.with_name("network-policies.yaml"))
+    egress = next(d["spec"]["egress"] for d in monitoring if d["metadata"]["name"] == "prometheus-egress")
+    assert {
+        "to": [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "logging"}},
+            "podSelector": fluent_bit,
+        }],
+        "ports": [{"protocol": "TCP", "port": 2020}],
+    } in egress
+
+
+FLUENT_BIT_DELIVERY_TEST = textwrap.dedent(
+    """
+    rule_files: [logging-delivery-rules.yml]
+    evaluation_interval: 1m
+    tests:
+      - interval: 1m
+        input_series:
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-drop",instance="drop:2020"}'
+            values: '1+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-retry",instance="retry:2020"}'
+            values: '1+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-healthy",instance="healthy:2020"}'
+            values: '1+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-down",instance="down:2020"}'
+            values: '0+0x7'
+          - series: 'up{job="fluent-bit",namespace="logging",pod="agent-empty",instance="empty:2020"}'
+            values: '1+0x7'
+          - series: 'fluentbit_output_proc_records_total{job="fluent-bit",instance="drop:2020",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_proc_records_total{job="fluent-bit",instance="retry:2020",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_proc_records_total{job="fluent-bit",instance="healthy:2020",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_dropped_records_total{job="fluent-bit",namespace="logging",pod="agent-drop",name="loki.0"}'
+            values: '0 0 3+0x5'
+          - series: 'fluentbit_output_dropped_records_total{job="fluent-bit",namespace="logging",pod="agent-retry",name="loki.0"}'
+            values: '0+0x7'
+          - series: 'fluentbit_output_retries_failed_total{job="fluent-bit",namespace="logging",pod="agent-retry",name="loki.0"}'
+            values: '0 0 2+0x5'
+          - series: 'fluentbit_output_retries_total{job="fluent-bit",namespace="logging",pod="agent-healthy",name="loki.0"}'
+            values: '0+1x7'
+          - series: 'fluentbit_output_dropped_records_total{job="fluent-bit",namespace="logging",pod="agent-down",name="loki.0"}'
+            values: '0 0 3+0x5'
+        alert_rule_test:
+          - eval_time: 7m
+            alertname: FluentBitLokiDeliveryFailures
+            exp_alerts:
+              - exp_labels: {namespace: logging, pod: agent-drop, severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit lost log delivery on agent-drop"
+              - exp_labels: {namespace: logging, pod: agent-retry, severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit lost log delivery on agent-retry"
+          - eval_time: 7m
+            alertname: FluentBitMetricsUnavailable
+            exp_alerts:
+              - exp_labels: {job: fluent-bit, namespace: logging, pod: agent-down, instance: 'down:2020', severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit delivery metrics are unavailable"
+              - exp_labels: {job: fluent-bit, namespace: logging, pod: agent-empty, instance: 'empty:2020', severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit delivery metrics are unavailable"
+      - interval: 1m
+        alert_rule_test:
+          - eval_time: 6m
+            alertname: FluentBitMetricsUnavailable
+            exp_alerts:
+              - exp_labels: {job: fluent-bit, severity: warning, service: logging}
+                exp_annotations:
+                  summary: "Fluent Bit delivery metrics are unavailable"
+    """
+)
+
+
+def test_promtool_fluent_bit_drops_and_missing_scrapes():
+    name = "logging-delivery-rules.yml"
+    _run_promtool({name: _rules_key(name)}, "logging-delivery.test.yml", FLUENT_BIT_DELIVERY_TEST)
+
+
 POD_NOT_READY_TEST = textwrap.dedent(
     """
     rule_files:
@@ -721,3 +840,39 @@ def test_promtool_pod_not_ready_and_rule_file_guard():
         "pod-not-ready.test.yml",
         POD_NOT_READY_TEST,
     )
+
+
+def test_wal_queue_alerts_use_real_pending_bytes_and_signal_blindness():
+    rules = _rules_key("postgres-wal-archive-rules.yml")
+    group = _group(rules, "postgres-wal-archive")
+    by_name = {r["alert"]: r for r in group if r.get("alert", "").startswith("PostgresWALQueue")}
+    assert set(by_name) == {"PostgresWALQueueBlind", "PostgresWALQueueGrowing", "PostgresWALQueuePressure"}
+    assert "pg_archive_queue_ready_bytes" in by_name["PostgresWALQueuePressure"]["expr"]
+    assert "unmatched_files" in by_name["PostgresWALQueueBlind"]["expr"]
+
+
+def test_promtool_wal_queue_missing_empty_lag_and_pressure():
+    key = "postgres-wal-archive-rules.yml"
+    rules = _group(_rules_key(key), "postgres-wal-archive")
+    cases = []
+    for mode in ("empty", "missing", "lag", "pressure"):
+        values = {
+            "ready_bytes": 536870912 if mode == "pressure" else 0,
+            "ready_files": 32 if mode == "pressure" else 0,
+            "oldest_seconds": 180 if mode == "lag" else 0,
+            "observed_seconds": "0+30", "unmatched_files": 0, "position_bytes": 900000,
+        }
+        series = [
+            {"series": 'pg_archive_queue_' + k + '{job="postgres"}', "values": f"{v}x12"}
+            for k, v in values.items() if mode != "missing"
+        ]
+        alerts = []
+        for suffix, modes in (("Blind", {"missing"}), ("Growing", {"lag", "pressure"}), ("Pressure", {"pressure"})):
+            name = "PostgresWALQueue" + suffix
+            rule = next(r for r in rules if r.get("alert") == name)
+            expected = {"exp_labels": dict(rule["labels"], job="postgres"),
+                        "exp_annotations": {"summary": rule["annotations"]["summary"]}}
+            alerts.append({"eval_time": "5m", "alertname": name, "exp_alerts": [expected] if mode in modes else []})
+        cases.append({"interval": "30s", "input_series": series, "alert_rule_test": alerts})
+    body = yaml.safe_dump({"rule_files": [key], "evaluation_interval": "30s", "tests": cases})
+    _run_promtool({key: _rules_key(key)}, "wal-queue.test.yml", body)

@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { AdminHeader } from '@/components/admin-shell/header'
 import { Sidebar } from '@/components/admin-shell/sidebar'
-import { Shield } from 'lucide-react'
 import { Button } from "@enclii/ui-components/button"
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
 
 export default function ModulesLayout({
   children,
@@ -25,9 +25,9 @@ export default function ModulesLayout({
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="size-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-muted-foreground font-mono text-sm">Initializing Admin</p>
+        <div role="status" className="w-full max-w-xl px-4 text-center">
+          <AsciiScene show="amber" train="waiting" className="mb-6" />
+          <p className="text-sm text-muted-foreground">Initializing Admin</p>
         </div>
       </div>
     )
@@ -36,8 +36,8 @@ export default function ModulesLayout({
   if (error) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-center">
-          <Shield className="size-12 mx-auto mb-4 text-destructive" />
+        <div className="w-full max-w-xl text-center">
+          <AsciiScene show="red" train className="mb-8" />
           <h1 className="text-xl font-semibold text-foreground mb-2">Access Denied</h1>
           <p className="text-muted-foreground mb-4">{error}</p>
           <Button variant="outline" onClick={() => router.push('/login')}>

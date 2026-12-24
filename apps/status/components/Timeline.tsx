@@ -4,7 +4,7 @@ import { useMemo, useState, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import type { TimelineSlot } from '@/lib/types'
 import { STATUS_COLORS, groupByKey } from '@/lib/status-config'
-import { Clock, Activity } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { useTimelineBreakpoint } from '@/hooks/useTimelineBreakpoint'
 import { useTimelineData } from '@/hooks/useTimelineData'
 import { CanvasTimelineBar } from './CanvasTimelineBar'
@@ -65,7 +65,7 @@ function TimelineLegend({ className }: TimelineLegendProps) {
     <div className={cn('flex flex-wrap gap-3 text-xs', className)}>
       {items.map(({ status, label }) => (
         <div key={status} className="flex items-center gap-1.5">
-          <div className={cn('size-2.5 rounded-sm', STATUS_COLORS[status])} />
+          <div className={cn('size-2.5', STATUS_COLORS[status])} />
           <span className="text-muted-foreground">{label}</span>
         </div>
       ))}
@@ -117,11 +117,11 @@ export function Timeline() {
   if (loading) {
     return (
       <div className="space-y-4 animate-pulse">
-        <div className="h-5 bg-muted rounded w-48" />
+        <div className="h-5 bg-muted w-48" />
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="space-y-2">
-            <div className="h-4 bg-muted rounded w-32" />
-            <div className="h-6 bg-muted rounded" />
+            <div className="h-4 bg-muted w-32" />
+            <div className="h-6 bg-muted" />
           </div>
         ))}
       </div>
@@ -155,7 +155,6 @@ export function Timeline() {
       <div className="max-w-[2400px] mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Activity className="size-5 text-muted-foreground" />
             <h2 className="text-xl font-semibold">24-Hour Timeline</h2>
           </div>
           <TimelineLegend />
@@ -170,10 +169,10 @@ export function Timeline() {
 
         {groups && Array.from(groups).map(([group, timelines]) => (
           <div key={group} className="space-y-3">
-            <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
+            <h3 className="text-sm font-medium text-muted-foreground">
               {group}
             </h3>
-            <div className="border rounded-lg bg-card p-4 space-y-4">
+            <div className="ascii-frame bg-card p-4 space-y-4">
               {timelines.map((tl) => (
                 <CanvasTimelineBar
                   key={tl.service}

@@ -9,9 +9,9 @@ import {
   Wrench,
   Calendar,
   ChevronDown,
-  CheckCircle,
 } from 'lucide-react'
 import { useState } from 'react'
+import { AsciiScene } from './ascii-art/ascii-scene'
 
 interface IncidentCardProps {
   incident: Incident
@@ -26,10 +26,7 @@ export function IncidentCard({ incident, defaultExpanded = false }: IncidentCard
   const SeverityIcon = severity.icon
 
   return (
-    <div className={cn(
-      'border rounded-lg bg-card overflow-hidden',
-      incident.status !== 'resolved' && 'border-status-outage/30'
-    )}>
+    <div className="ascii-frame bg-card">
       {/* Header */}
       <button
         onClick={() => setIsExpanded(!isExpanded)}
@@ -69,7 +66,7 @@ export function IncidentCard({ incident, defaultExpanded = false }: IncidentCard
             {incident.affectedServices.map((service) => (
               <span
                 key={service}
-                className="px-2 py-0.5 text-xs rounded-full bg-muted text-muted-foreground"
+                className="ascii-token inline-flex text-xs text-muted-foreground"
               >
                 {service}
               </span>
@@ -114,7 +111,7 @@ function IncidentUpdateItem({ update, isLast }: IncidentUpdateItemProps) {
 
       {/* Icon */}
       <div className={cn(
-        'flex-shrink-0 size-6 rounded-full flex items-center justify-center',
+        'flex-shrink-0 size-6 flex items-center justify-center',
         status?.bgColor || 'bg-muted'
       )}>
         <Icon className={cn('size-3', status?.color || 'text-muted-foreground')} />
@@ -147,22 +144,12 @@ export function ScheduledMaintenanceCard({ maintenance }: ScheduledMaintenanceCa
   const isOngoing = startDate <= new Date() && endDate >= new Date()
 
   return (
-    <div className={cn(
-      'border rounded-lg bg-card p-4',
-      'border-status-maintenance/30'
-    )}>
+    <div className="ascii-frame bg-card p-4">
       <div className="flex items-start gap-3">
-        <div className="p-2 rounded-lg bg-status-maintenance-muted">
-          <Wrench className="size-5 text-status-maintenance" />
-        </div>
+        <Wrench className="mt-0.5 size-5 shrink-0 text-status-maintenance" aria-hidden="true" />
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-1">
-            <span className={cn(
-              'text-xs font-medium px-2 py-0.5 rounded-full',
-              isOngoing
-                ? 'bg-status-maintenance text-status-maintenance-foreground'
-                : 'bg-status-maintenance-muted text-status-maintenance'
-            )}>
+            <span className="ascii-token inline-flex text-xs font-medium text-status-maintenance">
               {isOngoing ? 'In Progress' : 'Scheduled'}
             </span>
           </div>
@@ -181,7 +168,7 @@ export function ScheduledMaintenanceCard({ maintenance }: ScheduledMaintenanceCa
               {maintenance.affectedServices.map((service) => (
                 <span
                   key={service}
-                  className="px-2 py-0.5 text-xs rounded-full bg-muted text-muted-foreground"
+                  className="ascii-token inline-flex text-xs text-muted-foreground"
                 >
                   {service}
                 </span>
@@ -202,8 +189,8 @@ interface IncidentListProps {
 export function IncidentList({ incidents, emptyMessage = 'No incidents to display' }: IncidentListProps) {
   if (incidents.length === 0) {
     return (
-      <div className="text-center py-12 text-muted-foreground">
-        <CheckCircle className="size-12 mx-auto mb-4 opacity-50" />
+      <div className="py-12 text-muted-foreground">
+        <AsciiScene show="end" className="mb-6" />
         <p>{emptyMessage}</p>
       </div>
     )

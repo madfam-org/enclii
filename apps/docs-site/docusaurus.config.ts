@@ -5,7 +5,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 const config: Config = {
   title: 'Enclii Documentation',
   tagline: 'Deploy, scale, and operate — on infrastructure you own',
-  favicon: 'img/favicon.ico',
+  favicon: 'img/favicon.svg',
 
   url: 'https://docs.enclii.dev',
   baseUrl: '/',
@@ -60,7 +60,7 @@ const config: Config = {
         pages: false,
         blog: false,
         theme: {
-          customCss: './src/css/custom.css',
+          customCss: ['./src/css/custom.css', './src/css/ascii.css'],
         },
       } satisfies Preset.Options,
     ],
@@ -102,7 +102,7 @@ const config: Config = {
       ],
     },
     footer: {
-      style: 'dark',
+      style: 'light',
       links: [
         {
           title: 'Documentation',

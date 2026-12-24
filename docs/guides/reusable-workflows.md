@@ -14,8 +14,8 @@ landed over time:
   unavailable (org-secret visibility edge cases + self-hosted runners)
 - no `:latest` tags (Kyverno `disallow-latest-tag`)
 - cosign keyless sign after push (Kyverno `verify-image-signatures`)
-- `kustomize edit set image … @sha256:<digest>` pin commit back to main
-  (Kyverno `require-image-digest`)
+- `kustomize edit set image … @sha256:<digest>` pin commit back to main, or
+  a pull request when `main` requires checks (Kyverno `require-image-digest`)
 - ARC runner routing via `vars.ARC_BOOTSTRAP_COMPLETE`
 - while-read loop over JSON services (bash doesn't word-split)
 - single-line `GITHUB_OUTPUT` (no multi-line heredoc)
@@ -119,9 +119,75 @@ runtime acceptance or authority for financial or fiscal actions.
 3. **Kustomization**: `infra/k8s/production/kustomization.yaml`
    must have an `images:` section listing each service's image name;
    the workflow edits these entries with the pushed digest.
-4. **Branch protection**: if `main` requires PR review, provide an
-   `ENCLII_COMMIT_TOKEN` secret (PAT with contents:write) so the
-   digest-pin commit can push past the protection.
+4. **Branch protection**: if `main` requires status checks or a pull
+   request, a direct push of the digest pin is refused (GH006 or GH013).
+   Set `pin_mode: pull-request`; see
+   [When main requires status checks](#when-main-requires-status-checks).
+
+### When main requires status checks
+
+By default the pin job pushes the digest pin straight to the branch it built.
+A branch that requires status checks refuses that push, because the new commit
+has none. The run then fails on the first attempt with GitHub's own reason;
+retrying or rerunning it cannot help.
+
+Opt in to proposing the pin instead:
+
+```yaml
+    with:
+      pin_mode: pull-request   # default: direct
+```
+
+What changes for that caller:
+
+1. The pin goes to a branch of its own, `ci/pin-<overlay>-<commit>-<run id>`,
+   cut from the current tip of `main`. `main` is not touched.
+2. The workflow opens the pull request if it is allowed to. Otherwise the run
+   summary holds a link that opens it with the title and text filled in.
+3. **Merging that pull request is the deploy.** Until then the live host keeps
+   serving the previous build, and the run says so in a warning.
+
+`pin_mode: pull-request` needs no new token, permission or setting.
+
+#### Who opens the pull request, and when its checks start
+
+| Opened by | Needs | Its required checks |
+|---|---|---|
+| A person, from the link | Nothing | Start at once |
+| The workflow, with `github.token` | `pull-requests: write` in the caller's `permissions`, and "Allow GitHub Actions to create and approve pull requests" switched on for the repository (its organisation must allow it) | Wait until someone with write access presses **Approve workflows to run** |
+| The workflow, with `ENCLII_COMMIT_TOKEN` | That secret, able to open pull requests | Start at once |
+
+Starting the checks with `workflow_dispatch` is not an option: GitHub does not
+count a dispatched run toward required status checks.
+
+#### What the run reports
+
+| Pull request | Run started by | `Guard against silent stale deploy` |
+|---|---|---|
+| Open | Anything | Passes, with a "Not deployed yet" warning and the link |
+| Not opened | `workflow_dispatch` | Passes, with the same warning and the link that opens it |
+| Not opened | A push or a schedule | Fails, with the link: nobody is watching that run |
+
+#### The lifecycle event waits for the merge
+
+The build run does not send `enclii_notify_event` while the pin is only
+proposed. Enclii would record a deployment in progress and mark it failed after
+30 minutes without a sync. The event is sent when the pin lands on `main`, by
+the caller's own workflow: a push that only moves image pins builds nothing and
+runs `Register the merged digest pin`, naming the commit the images were built
+from. Reverting a pin works the same way.
+
+This needs a `push` trigger on `main` that covers
+`<kustomization_path>/kustomization.yaml`. A caller that only has
+`workflow_dispatch` still deploys on the merge, because ArgoCD follows `main`,
+but sends no lifecycle event. A push that changes that file *and* something
+else is a normal change and builds as usual.
+
+#### More than one open pin
+
+Each run proposes its own branch. Merge the newest and close the others. If an
+older one is merged second, Git reports a conflict on the digest line instead
+of rolling the image back.
 
 ### Secrets
 
@@ -145,7 +211,7 @@ back as listed. Pass the ones whose fallback is wrong for your repo.
 | `ENCLII_CALLBACK_TOKEN` | Lifecycle-callback bearer (matches the server's `ENCLII_ARGOCD_WEBHOOK_SECRET`) | Warning, no Release registered: a new service stays at 0 replicas |
 | `ENCLII_DEPLOY_TOKEN` | Legacy name for the callback bearer | Unused when `ENCLII_CALLBACK_TOKEN` is set |
 | `ENCLII_API_URL` | Callback endpoint | `https://api.enclii.dev` |
-| `ENCLII_COMMIT_TOKEN` | Token the digest-pin commit pushes with | `github.token`; pass it if `main` is protected against that token |
+| `ENCLII_COMMIT_TOKEN` | Token the digest pin is pushed with, and its pull request opened with | `github.token`, which a protected `main` refuses: use `pin_mode: pull-request`, or pass a token whose owner may bypass the protection |
 | `GHCR_PAT` | GHCR auth override for push, digest read and verify | `github.token` |
 | `DOCKER_USERNAME` / `DOCKER_TOKEN` | Docker Hub login | Login skipped (soft-fail); use `public.ecr.aws` mirrors |
 
@@ -269,6 +335,11 @@ For each repo:
 - `Refusing to pin unsigned or unverifiable digest` on a SHA-pinned
   caller: the pinned commit predates the SHA-aware check (#620). Pin a newer
   release's SHA. The step log prints the accepted identity regexp.
+- `<branch> does not accept direct pushes`: branch protection or a ruleset
+  refused the digest pin. Set `pin_mode: pull-request` (see
+  [When main requires status checks](#when-main-requires-status-checks)).
+- `startup_failure` with "The nested job … is requesting": the caller's
+  `permissions` block lacks one of the three scopes in the example above.
 - `NOT reachable from madfam-org/enclii main`: the SHA is not on `main`
   and is not a release tag's commit. Re-derive it with `git ls-remote`
   (above).

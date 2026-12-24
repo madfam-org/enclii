@@ -56,8 +56,16 @@ const opsAddonsBackupCredentialOperation = "ops.addons.backup-credential" // #no
 const addonBackupIntakeTarget = "enclii/addon-db-backups"
 
 // addonBackupCredentialMu serialises applies in this process, so two concurrent
-// applies of the same reviewed plan cannot both mint a token.
+// applies of the same reviewed plan cannot both mint a token. It does not
+// reach the other replica: the apply reads Vault again before it writes (see
+// addonBackupVaultState).
 var addonBackupCredentialMu sync.Mutex
+
+// addonBackupCredentialApplyBudget bounds an apply once it has started. The
+// apply runs on a context detached from the request: a caller that times out
+// or disconnects after the mint must not leave a live token that is neither
+// stored nor revoked.
+const addonBackupCredentialApplyBudget = 3 * time.Minute
 
 // addonBackupCredentialPlan is the deterministic, secret-free plan.
 type addonBackupCredentialPlan struct {
@@ -142,15 +150,9 @@ func (h *Handler) planAddonBackupCredential(ctx context.Context, rotate bool) (a
 	if err != nil {
 		return plan, err
 	}
-	current, err := h.vaultClient.GetSecretData(ctx, target.VaultPath)
+	present, currentID, err := h.addonBackupVaultState(ctx, target.VaultPath, target.Keys)
 	if err != nil {
-		return plan, fmt.Errorf("read Vault %s (key presence only): %w", target.VaultPath, err)
-	}
-	present := true
-	for _, key := range target.Keys {
-		if v, ok := current[key].(string); !ok || strings.TrimSpace(v) == "" {
-			present = false
-		}
+		return plan, err
 	}
 	plan = addonBackupCredentialPlan{
 		Bucket:       bucket,
@@ -162,9 +164,7 @@ func (h *Handler) planAddonBackupCredential(ctx context.Context, rotate bool) (a
 		ESOTarget:    addonBackupESOTarget(),
 		Rotate:       rotate,
 	}
-	if id, ok := current[target.Keys[0]].(string); ok {
-		plan.CurrentAccessKeyID = id // the token id: non-secret, the revocation handle
-	}
+	plan.CurrentAccessKeyID = currentID // the token id: the revocation handle, not a credential
 	switch {
 	case present && !rotate:
 		plan.TokenAction = "keep"
@@ -175,6 +175,24 @@ func (h *Handler) planAddonBackupCredential(ctx context.Context, rotate bool) (a
 	}
 	plan.PlanHash = addonBackupPlanHash(plan)
 	return plan, nil
+}
+
+// addonBackupVaultState reads what the credential's Vault path holds: whether
+// both keys are present, and the access key id stored there (the token id).
+// It never returns the partner key.
+func (h *Handler) addonBackupVaultState(ctx context.Context, vaultPath string, keys []string) (bool, string, error) {
+	current, err := h.vaultClient.GetSecretData(ctx, vaultPath)
+	if err != nil {
+		return false, "", fmt.Errorf("read Vault %s (key presence only): %w", vaultPath, err)
+	}
+	present := true
+	for _, key := range keys {
+		if v, ok := current[key].(string); !ok || strings.TrimSpace(v) == "" {
+			present = false
+		}
+	}
+	id, _ := current[keys[0]].(string)
+	return present, id, nil
 }
 
 func (h *Handler) handleOpsAddonsBackupCredential(ctx context.Context, req operatorOperationRequest, actor opsActor) (operatorOperationResponse, int) {
@@ -232,6 +250,11 @@ func (h *Handler) handleOpsAddonsBackupCredential(ctx context.Context, req opera
 		return resp, http.StatusConflict
 	}
 
+	// From here on the work no longer follows the request: see
+	// addonBackupCredentialApplyBudget.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), addonBackupCredentialApplyBudget)
+	defer cancel()
+
 	details := map[string]any{
 		"operation": opsAddonsBackupCredentialOperation, "plan_hash": plan.PlanHash,
 		"bucket": plan.Bucket, "bucket_action": plan.BucketAction, "token_action": plan.TokenAction,
@@ -279,18 +302,37 @@ func (h *Handler) handleOpsAddonsBackupCredential(ctx context.Context, req opera
 	result.TokenName, result.AccessKeyID = creds.TokenName, creds.AccessKeyID
 	outcome["token_name"], outcome["access_key_id"], outcome["bucket_adopted"] = creds.TokenName, creds.AccessKeyID, adopted
 
+	// A token nobody holds is a credential nobody tracks: revoke it.
+	revokeNew := func(why string) string {
+		if revokeErr := h.r2Provisioner.RevokeToken(ctx, creds.AccessKeyID); revokeErr != nil {
+			return fmt.Sprintf("%s AND revoking the new token %s failed (%v): revoke it in Cloudflare", why, creds.AccessKeyID, revokeErr)
+		}
+		return why + ", so the new token was revoked and nothing changed"
+	}
+	// The mutex only serialises this process. Another replica may have applied
+	// the same plan while this one ensured the bucket and minted: read Vault
+	// again before writing, so the loser revokes its own token instead of
+	// overwriting the winner's. (The bucket half of the plan is not compared:
+	// this apply may itself have just created it.)
+	present, currentID, stateErr := h.addonBackupVaultState(ctx, plan.VaultPath, plan.VaultKeys)
+	if stateErr != nil || currentID != plan.CurrentAccessKeyID || present != (plan.TokenAction == "rotate") {
+		creds.SecretAccessKey = ""
+		return fail(http.StatusConflict, revokeNew("the stored credential changed while this apply ran (another apply, or Vault could not be read)"))
+	}
 	version, err := h.vaultClient.MergeSecretData(ctx, plan.VaultPath, map[string]interface{}{
 		plan.VaultKeys[0]: creds.AccessKeyID,
 		plan.VaultKeys[1]: creds.SecretAccessKey,
 	})
 	creds.SecretAccessKey = ""
 	if err != nil {
-		// A token nobody holds is a credential nobody tracks: revoke it.
-		summary := "the Vault write failed, so the new token was revoked and nothing changed"
-		if revokeErr := h.r2Provisioner.RevokeToken(ctx, creds.AccessKeyID); revokeErr != nil {
-			summary = fmt.Sprintf("the Vault write failed AND revoking the new token %s failed (%v): revoke it in Cloudflare", creds.AccessKeyID, revokeErr)
+		// A write can commit and still report an error. Revoking a token that
+		// Vault now holds would leave every addon cluster with a dead
+		// credential, so read back first and revoke only when the new access
+		// key id is not there.
+		if _, storedID, readErr := h.addonBackupVaultState(ctx, plan.VaultPath, plan.VaultKeys); readErr != nil || storedID != creds.AccessKeyID {
+			return fail(http.StatusBadGateway, revokeNew("the Vault write failed"))
 		}
-		return fail(http.StatusBadGateway, summary)
+		resp.Warnings = append(resp.Warnings, "Vault reported an error on the write ("+err.Error()+") but holds the new credential; it was kept")
 	}
 	result.VaultVersion = version
 

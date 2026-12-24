@@ -35,6 +35,8 @@ spec:
           value: "480"
         - name: ENCLII_LOG_LEVEL
           value: "warn"
+        - name: ENCLII_LOGGING_DELIVERY_PROMETHEUS_URL
+          value: "http://prometheus.monitoring.svc.cluster.local:9090"
         - name: ENCLII_RATE_LIMIT_REQUESTS_PER_MINUTE
           value: "10000"
         - name: ENCLII_DB_POOL_SIZE
@@ -92,6 +94,21 @@ spec:
         # in step with components/environment/production.env.
         - name: ENCLII_PLATFORM_ADMIN_EMAILS
           value: "admin@madfam.io,aldo@madfam.io"
+        # Tenant zero: the team that operates this deployment. The estate
+        # surfaces (the hetzner provider) answer only to a caller with the
+        # platform rank AND membership of this team; unset refuses everyone.
+        # Owner ruling IR-2 (internal-devops RFC 0102), 2026-12-16. Keep in
+        # step with components/environment/production.env.
+        - name: ENCLII_TENANT_ZERO_TEAM
+          value: "madfam-infra"
+        # RFC 0102 IR-3, STAGE 3 (enforced): /v1/admin/*, /v1/ops/* and
+        # /v1/providers/* refuse a caller that is not tenant zero. Stage 2's
+        # dry run (2026-12-17) reported 0 principals and 0 API tokens losing
+        # reach. Rollback: set this to "false" here, in production.env and in
+        # apps/admin-console/k8s/deployment.yaml, and record why.
+        # Procedure: docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md
+        - name: ENCLII_TENANT_ZERO_ENFORCE
+          value: "true"
         # Forwarded client-IP headers are believed only from peers in these
         # ranges (#783): the cluster pod network, where cloudflared runs
         # (k3s cluster_cidr, infra/terraform/main.tf). Set 2026-10-18 by the
@@ -305,6 +322,23 @@ spec:
         # point at the dead dhanam.madfam.io host (NXDOMAIN). See tier.go.
         - name: ENCLII_TIER_UPGRADE_URL
           value: "https://app.enclii.dev/upgrade?plan=pro"
+        # Tunnel-route canary from cloudflared's side (2026-12-07). After a
+        # rule is written, the canary asks cloudflared-probe (namespace
+        # cloudflare-tunnel, cloudflared's NetworkPolicy identity) whether the
+        # backend answers, instead of dialling from this pod: tenants that
+        # admit only cloudflare-tunnel (ceq, asset-shells) refuse this pod, and
+        # the canary withdrew rules cloudflared could use. The probe verifies
+        # the projected token below with a TokenReview. A check that cannot
+        # run withdraws the rule, as before. Unset here = dial from this pod.
+        # Production only: staging has no probe to ask.
+        - name: ENCLII_TUNNEL_CANARY_PROBE_URL
+          value: "http://cloudflared-probe-reach.cloudflare-tunnel.svc.cluster.local:8081"
+        - name: ENCLII_TUNNEL_CANARY_PROBE_TOKEN_PATH
+          value: "/var/run/secrets/tokens/cloudflared-probe/token"
+        volumeMounts:
+        - name: cloudflared-probe-token
+          mountPath: /var/run/secrets/tokens/cloudflared-probe
+          readOnly: true
         readinessProbe:
           httpGet:
             path: /health/ready
@@ -323,3 +357,15 @@ spec:
           timeoutSeconds: 5
           successThreshold: 1
           failureThreshold: 2
+      volumes:
+      # Audience-bound ServiceAccount token for cloudflared-probe's on-demand
+      # check: valid only for audience `cloudflared-probe`, so the probe can
+      # verify it without being able to replay it against the API server. The
+      # kubelet rotates it; switchyard reads it per check.
+      - name: cloudflared-probe-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              audience: cloudflared-probe
+              expirationSeconds: 3600
+              path: token

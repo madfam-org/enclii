@@ -1,5 +1,11 @@
 # Managed Postgres Addon Backups
 
+> **Boundary checkpoint (2026-12-17, platform on-call):** adds the diagnosis
+> of a base backup OOMKilled in the instance and the `ops addons memory`
+> pointer. It names a plan and dates only: no tenant, namespace, cluster name
+> or account detail; the incident evidence stays private (internal-devops).
+> Policy: `docs/PUBLIC_REPO_BOUNDARY.md`.
+
 > **Boundary checkpoint (2026-10-26, provisioning):** the credential is
 > provisioned by `ops.addons.backup-credential`; this page names Cloudflare
 > permission-group names and object names only, never a token or key.
@@ -133,6 +139,27 @@ a Backup named after the missed slot.
 While the Cluster still reports `ContinuousArchiving=False`, the Backup stays:
 fix archiving first (the credential version and the egress rule above).
 
+### A base backup OOMKilled in the instance
+
+`barman-cloud-backup` runs inside the postgres container, so the base backup
+shares the database's memory limit. When the instance's idle use is close to
+that limit, the backup pushes it over and the kernel kills the container:
+every Backup ends `failed` with «instance manager was restarted during
+backup» (now and then «exit status 1»), the pod's last termination is
+`OOMKilled` at the schedule's minute, and `lastSuccessfulBackup` stops moving
+while `ContinuousArchiving` stays `True`. Nothing here is a credential or
+egress problem, and the wedged-Backup cleanup above does not apply.
+
+Seen on one production `standard-0` addon (256Mi, idle about 156Mi): 41 failed Backups
+in a row from 2026-11-12, last good base backup 2026-11-11. Every
+`standard-1` addon (1Gi) backed up normally on the same nights.
+
+Fix: raise that addon's memory with `enclii ops addons memory` (dry run,
+review, apply bound to the plan; [ops.md](../cli/commands/ops.md#ops-addons-memory)).
+Then confirm the next Backup is `completed` and `lastSuccessfulBackup`
+moved (Verify, below). `AddonBackupStale` fires once the newest available
+backup is older than 36 hours.
+
 ## Provisioning the credential (one-time; no human holds it)
 
 Owner rule (2026-10-26): a person handles only the Vault admin token; every
@@ -150,7 +177,8 @@ does all three through `ops.addons.backup-credential`:
    path and keys of the intake target `enclii/addon-db-backups`;
 4. force-sync the `enclii-db-backup-credentials` ExternalSecret
    (`infra/k8s/production/enclii-db-backup-credentials.externalsecret.yaml`),
-   which templates exactly `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY`.
+   which maps exactly `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY` from those two
+   properties (explicit `data` entries, so a missing one fails the sync).
 
 The secret is never returned, printed, logged or written to an audit row. The
 token id (the access key id) is reported: it is not secret, and it is the
@@ -194,7 +222,16 @@ Properties:
   Storage Write" to create or read the bucket. Nothing is written to Vault.
   The dry run cannot prove the mint permission; only the apply exercises it.
 - **A failed Vault write revokes the new token,** so no unrecorded credential
-  is left behind.
+  is left behind. If Vault turns out to hold the new credential (a write can
+  commit and still report an error), it is kept and the answer carries a
+  warning.
+- **A caller that goes away does not orphan a token.** Once the apply has
+  started it finishes on its own clock, whether or not the CLI is still
+  waiting. If the CLI timed out, run the dry run again: a plan of `keep` means
+  the apply completed.
+- **Two applies of one plan do not both win.** Before the Vault write the
+  apply reads the stored credential again; the one that finds it changed
+  revokes its own token and answers `409`.
 - **Endpoint guard.** The plan is refused if `ENCLII_ADDON_BACKUP_ENDPOINT_URL`
   is not the account switchyard-api provisions in.
 

@@ -11,11 +11,12 @@ import (
 
 var operatorReadActions = map[string]map[string]map[string]bool{
 	"ops": {
-		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true},
+		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true, "backup-policy": true, "backup-dns": true, "backup-space": true, "wal-queue": true, "write-drain": true},
+		"logging":    {"delivery": true},
 		"apps":       {"status": true, "diff": true},
 		"pods":       {"diagnose": true, "logs": true},
 		"jobs":       {"list": true},
-		"storage":    {"volumes": true, "pvc": true, "longhorn": true, "r2-audit": true},
+		"storage":    {"volumes": true, "pvc": true, "longhorn": true, "backup-target": true, "r2-audit": true},
 		"secrets":    {"external": true, "vault": true},
 		"policy":     {"violations": true, "exceptions": true},
 		"runners":    {"arc": true},
@@ -23,7 +24,7 @@ var operatorReadActions = map[string]map[string]map[string]bool{
 	},
 	"providers": {
 		"github":     {"runs": true, "secrets": true, "packages": true, "protection": true},
-		"cloudflare": {"zones": true, "dns": true, "tunnels": true, "access": true, "r2": true, "hostnames": true, "credentials": true},
+		"cloudflare": {"zones": true, "dns": true, "redirects": true, "tunnels": true, "tunnel": true, "access": true, "r2": true, "r2-bucket": true, "hostnames": true, "credentials": true},
 		"porkbun":    {"ping": true, "credentials": true, "domains": true, "dns": true, "renewals": true, "nameservers": true},
 		"resend":     {"credentials": true, "domains": true, "domain": true, "emails": true},
 		"hetzner":    {"nodes": true, "lb": true, "vswitch": true, "storage": true, "firewall": true},
@@ -92,6 +93,9 @@ func operatorReadFailed(operation, domain, action string, err error) operatorOpe
 func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, operation string, req operatorOperationRequest) operatorOperationResponse {
 	if domain == "inventory" {
 		return h.readPlatformInventory(ctx, action, operation, req)
+	}
+	if domain == "logging" && action == "delivery" {
+		return h.readLoggingDelivery(ctx, operation, req)
 	}
 
 	if domain == "quote-flow" && action == "verify" {
@@ -168,6 +172,8 @@ func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, op
 			return operatorReadUnavailable(operation, domain, action, "kubernetes typed client is not configured on switchyard-api")
 		}
 		return h.handleOpsStorageR2Audit(ctx, operation, domain, action, req)
+	case "storage.backup-target":
+		return h.readLonghornBackupTarget(ctx, operation, domain, action)
 	case "storage.longhorn":
 		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "longhorn.io", Version: "v1beta2", Resource: "volumes"}, "longhorn-system")
 	case "secrets.external":
@@ -176,7 +182,7 @@ func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, op
 		if h.k8sClient.Clientset == nil {
 			return operatorReadUnavailable(operation, domain, action, "kubernetes typed client is not configured on switchyard-api")
 		}
-		data, err := h.readPodsInNamespace(ctx, operationNamespace(req, "vault"), req, "app.kubernetes.io/name=vault")
+		data, err := h.readPodsInNamespace(ctx, operationNamespace(req, "vault"), req, "app.kubernetes.io/name=vault", false)
 		if err != nil {
 			return operatorReadFailed(operation, domain, action, err)
 		}

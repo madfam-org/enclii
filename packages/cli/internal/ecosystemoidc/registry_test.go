@@ -72,7 +72,9 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 	require.NoError(t, err, "switchyard intake registry must be readable from the CLI package")
 
 	var intake struct {
-		Targets map[string]struct{} `yaml:"targets"`
+		Targets map[string]struct {
+			Keys []string `yaml:"keys"`
+		} `yaml:"targets"`
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &intake))
 	require.NotEmpty(t, intake.Targets, "read zero intake targets — the join is not being checked")
@@ -89,6 +91,20 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 			"platform %q points at intake target %q, which switchyard does not define — "+
 				"`enclii secrets provision oidc --platform %s` would fail after login",
 			id, p.IntakeTarget, id)
+		// The pair must land on exactly the target's keys: the intake refuses
+		// an undeclared key, and a declared key the provisioner never writes
+		// leaves the consumer's ExternalSecret without that property.
+		if target, ok := intake.Targets[p.IntakeTarget]; ok {
+			written := []string{"OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_ISSUER"}
+			if len(p.IntakeKeyMap) > 0 {
+				written = mapKeys(p.IntakeKeyMap)
+			}
+			sort.Strings(written)
+			declared := append([]string(nil), target.Keys...)
+			sort.Strings(declared)
+			assert.Equal(t, declared, written,
+				"platform %q intake_key_map must name exactly the keys of intake target %q", id, p.IntakeTarget)
+		}
 		if p.SessionIntakeTarget != "" {
 			assert.Contains(t, intake.Targets, p.SessionIntakeTarget,
 				"platform %q session_intake_target %q is not defined in switchyard", id, p.SessionIntakeTarget)
@@ -233,8 +249,7 @@ func TestRegistry_humanCopyMatchesEmbedded(t *testing.T) {
 // all-or-nothing per ExternalSecret, so a case drift here syncs zero keys and
 // telesia-web starts with no environment at all.
 //
-// client_id is deliberately NOT asserted: the client is not registered on Janua
-// yet, and pinning its jnc_… id here later must not break this test.
+// The existing production client ID must be pinned so provisioning reconciles it.
 func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -255,6 +270,7 @@ func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, "Telesia", jc.Name)
 	assert.Equal(t, "telesia-api", jc.ClientKey)
+	assert.Regexp(t, `^jnc_[A-Za-z0-9_-]{8,56}$`, jc.ClientID)
 	assert.Equal(t, "telesia-api", jc.Audience)
 	assert.Equal(t, "https://app.telesia.quest", jc.WebsiteURL)
 	assert.True(t, jc.confidential(), "the dashboard client must be confidential")
@@ -270,6 +286,30 @@ func TestLoadRegistry_telesiaLoginClient(t *testing.T) {
 		"janua_client_id":     "jnc_telesia",
 		"janua_client_secret": "s3cr3t",
 	}, buildIntakeValues(reg.Issuer, "jnc_telesia", "s3cr3t", p))
+}
+
+// Reconciliation replaces the complete callback list. Verify the registered
+// client keeps both client-facing and internal workspace hosts.
+func TestLoadRegistry_nautaPortalCallbacks(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["nauta-portal"]
+	require.True(t, ok)
+	assert.ElementsMatch(t, []string{
+		"http://localhost:3000/api/auth/callback",
+		"http://localhost:3000/api/auth/callback/janua",
+		"https://crea-erp.madfam.io/api/auth/callback",
+		"https://crea-erp.madfam.io/api/auth/callback/janua",
+		"https://crea.madfam.io/api/auth/callback",
+		"https://crea.madfam.io/api/auth/callback/janua",
+		"https://ensayo.madfam.io/api/auth/callback/janua",
+		"https://erp.alaonline.com.mx/api/auth/callback/janua",
+		"https://erp.creatumundo.mx/api/auth/callback",
+		"https://erp.creatumundo.mx/api/auth/callback/janua",
+		"https://erp.madfam.io/api/auth/callback",
+		"https://erp.madfam.io/api/auth/callback/janua",
+		"https://app.obra.run/api/auth/callback/janua",
+	}, p.JanuaClient.RedirectURIs)
 }
 
 func TestLoadRegistry_yantra4dStudioPublicLoginClient(t *testing.T) {
@@ -301,6 +341,31 @@ func TestLoadRegistry_yantra4dStudioPublicLoginClient(t *testing.T) {
 			assert.NotEmpty(t, q.IntakeTarget, "confidential platform %q has no intake_target", id)
 		}
 	}
+}
+
+// yantra4d-admin: the admin panel's own public client. It returns to a path,
+// unlike the Studio, and yantra4d checks the same two callbacks against its
+// deploy.yml.
+func TestLoadRegistry_yantra4dAdminPublicLoginClient(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["yantra4d-admin"]
+	require.True(t, ok, "yantra4d-admin must be in the registry")
+
+	assert.True(t, p.publicLogin(), "the admin is a browser app and holds no secret")
+	assert.Empty(t, p.IntakeTarget)
+	assert.Empty(t, p.SessionIntakeTarget)
+	assert.Empty(t, p.JanuaClient.OrganizationID)
+	assert.Equal(t, "yantra4d-admin", p.JanuaClient.Name)
+	assert.Equal(t, "yantra4d-api", p.JanuaClient.Audience)
+	assert.Equal(t, []string{
+		"https://admin.yantra4d.com/auth/callback",
+		"http://localhost:5174/auth/callback",
+	}, p.JanuaClient.RedirectURIs)
+	assert.ElementsMatch(t, []string{"authorization_code", "refresh_token"}, p.JanuaClient.GrantTypes)
+	assert.ElementsMatch(t, []string{"openid", "profile", "email"}, p.JanuaClient.AllowedScopes)
+	assert.Equal(t, "jnc_bVjnilgc_sVtIeDD3ZV7QFVqhemMdgQp", p.JanuaClient.ClientID,
+		"the admin client must stay pinned so a re-run reconciles instead of duplicating")
 }
 
 func TestLoadRegistry_creatorCensusWebLoginClient(t *testing.T) {
@@ -934,6 +999,7 @@ func TestLoadRegistry_dhanamMachineEdgesSorted(t *testing.T) {
 		"karafiel-dhanam-bank-ledger",
 		"karafiel-dhanam-cost-events",
 		"karafiel-dhanam-scheduled-payments",
+		"nauta-dhanam-cogs",
 		"ops-agents-dhanam-cogs",
 		"pravara-dhanam-cost-events",
 		"routecraft-billing-relay",
@@ -948,7 +1014,8 @@ func TestLoadRegistry_dhanamMachineEdgesSorted(t *testing.T) {
 // COGS MCP consumers (2026-11-06, RFC 0051 ruling M3): Selva's agent fleet and
 // the ops agents get ONE machine client each per platform with a native COGS
 // MCP. Each is org-bound to madfam-ecosystem, holds exactly the platform's
-// <platform>-cogs:read scope (one colon), and uses the platform's EXISTING API
+// <platform>-cogs:read scope (one colon; the ops agents' Dhanam client one more,
+// see below), and uses the platform's EXISTING API
 // audience, since Janua refuses client_credentials for a protected resource.
 func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	reg, err := LoadRegistry("")
@@ -978,11 +1045,14 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 			jc := p.JanuaClient
 			assert.Equal(t, id, jc.Name)
 			assert.Equal(t, id, jc.ClientKey)
-			// Pinned after the first provision run (2026-11-22); every other
-			// consumer stays unpinned until its own provision prints its id.
+			// Pin verified IDs after their initial provisioning.
 			if pinned, ok := map[string]string{
-				"ops-agents-karafiel-cogs": "jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I",
-				"ops-agents-dhanam-cogs":   "jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d",
+				"ops-agents-karafiel-cogs":      "jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I",
+				"ops-agents-dhanam-cogs":        "jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d",
+				"ops-agents-converge-dash-cogs": "jnc_mU1-6V-BWN9ad4yZPphUniBJjsPo5Kli",
+				"ops-agents-enclii-cogs":        "jnc_hTJSc4NDSUh7WHMfD9r-9mBoPksUXe-I",
+				"ops-agents-nauta-cogs":         "jnc_fu_dDC-YbL7oqb50xc-peWMCp0srVPuD",
+				"ops-agents-pravara-cogs":       "jnc_Pw1ql214qOzQMgM_ag2ndEAObwC7p17l",
 			}[id]; ok {
 				assert.Equal(t, pinned, jc.ClientID,
 					"%s: pinned after the first provision; an unpinned re-run registers a duplicate", id)
@@ -992,14 +1062,21 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 			assert.Equal(t, audience, jc.Audience, id)
 			assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 				"%s: org-bound to madfam-ecosystem so the token carries org_id and tenant_id", id)
-			assert.Equal(t, []string{platform + "-cogs:read"}, jc.AllowedScopes, id)
-			assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, jc.AllowedScopes[0],
-				"Janua registers only namespace:action scopes")
+			scopes, only := []string{platform + "-cogs:read"}, platform+"-cogs:read only"
+			if id == "ops-agents-dhanam-cogs" {
+				// internal-devops RFC 0105 PHC-8 (2026-12-19): one more read, for totals of the equipment register.
+				scopes, only = append(scopes, "dhanam:equipment-read"), "dhanam-cogs:read and dhanam:equipment-read only"
+			}
+			assert.Equal(t, scopes, jc.AllowedScopes, id)
+			for _, scope := range jc.AllowedScopes {
+				assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, scope,
+					"Janua registers only namespace:action scopes")
+			}
 			assert.Equal(t, []string{"client_credentials"}, jc.GrantTypes, id)
 			assert.Empty(t, jc.RedirectURIs, id)
 			require.NotNil(t, jc.IsConfidential, id)
 			assert.True(t, jc.confidential(), id)
-			assert.Contains(t, jc.Description, platform+"-cogs:read only", id)
+			assert.Contains(t, jc.Description, only, id)
 			// RFC 0051 §6 as amended 2026-11-22: only the ops agents' Karafiel
 			// client lists the bound tenant's fiscal identity tool.
 			assert.Equal(t, id == "ops-agents-karafiel-cogs", strings.Contains(jc.Description, "fiscal_tenant_identity"), id)
@@ -1028,7 +1105,7 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	jc := p.JanuaClient
 	assert.Equal(t, "ops-agents-selva-cogs", jc.Name)
 	assert.Equal(t, "ops-agents-selva-cogs", jc.ClientKey)
-	assert.Empty(t, jc.ClientID, "not pinned until the first provision prints it")
+	assert.Equal(t, "jnc_u1NrhzofsbhAGL4sefW6WmmOh7lp_tR2", jc.ClientID)
 	assert.Equal(t, "selva-office", jc.Audience, "nexus-api verify_jwt checks aud = JANUA_CLIENT_ID = selva-office")
 	assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", jc.OrganizationID,
 		"Selva's MCP refuses a machine token without org_id")
@@ -1059,6 +1136,9 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
+		"nauta-converge-dash-cogs",
+		"nauta-dhanam-cogs",
+		"nauta-karafiel-cogs",
 		"ops-agents-converge-dash-cogs",
 		"ops-agents-dhanam-cogs",
 		"ops-agents-enclii-cogs",
@@ -1091,11 +1171,29 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 			machines++
 		}
 	}
-	require.Equal(t, 27, humans)   // Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web and crea-portal.
-	require.Equal(t, 42, machines) // Includes the CEQ CPU worker (RFC 0061). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 33, humans)   // Includes the analytics screens' staff sign-in (RFC 0104 INV-46). Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal, Nuit One, Polygloss, Curata, Kalya and the Yantra4D admin panel.
+	require.Equal(t, 50, machines) // Includes the ops agents' Kalya premises reader (internal-devops RFC 0105). Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2), Nauta's converge-dash estate census reader (RFC 0094 P4) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()
 	require.NoError(t, err)
 	require.Equal(t, machineClient, kind)
+}
+
+func TestKalyaManagementClientIsPublicAndMatchesTheConsumer(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	profile, ok := reg.Platforms["kalya"]
+	require.True(t, ok)
+	require.True(t, profile.publicLogin())
+	require.Empty(t, profile.IntakeTarget)
+	require.Equal(t, "kalya", profile.JanuaClient.Audience)
+	require.Equal(t, []string{"authorization_code"}, profile.JanuaClient.GrantTypes)
+	require.Equal(t, []string{"openid", "profile", "email"}, profile.JanuaClient.AllowedScopes)
+	require.Equal(t, []string{
+		"https://kalya.app/api/auth/callback",
+		"https://www.kalya.app/api/auth/callback",
+		"https://kalya.madfam.io/api/auth/callback",
+		"http://localhost:3000/api/auth/callback",
+	}, profile.JanuaClient.RedirectURIs)
 }

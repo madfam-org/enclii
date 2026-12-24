@@ -7,11 +7,10 @@
 # path below is rendered by kustomize, whose `resources:` list is the
 # allowlist of what is applied.
 #
-# What it runs: the S-Gate 1 synthetic buyer (a */15 CronJob buying Dhanam
-# Essentials on staging with Stripe test mode). Its alerts are rules in the
-# `monitoring` Application's prometheus-rules ConfigMap, and the pushgateway
-# ingress it needs is `pushgateway-ingress-synthetics` in
-# monitoring/network-policies.yaml.
+# What it runs: a */15 CronJob checking Dhanam Essentials public pricing
+# and registration in pre-session mode. Staging checkout is disabled.
+# The CronJob reports to the pushgateway through
+# `pushgateway-ingress-synthetics` in monitoring/network-policies.yaml.
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -47,5 +46,7 @@ spec:
   info:
     - name: "Schedule"
       value: "Every 15 min — */15 * * * *"
-    - name: "Alerts"
-      value: "SyntheticCheckoutFailing, SyntheticJourneysNotRunning (prometheus-rules, synthetic-journeys-rules.yml)"
+    - name: "Journey"
+      value: "dhanam.essentials.pricing-to-boundary (public price through registration)"
+    - name: "Staging checkout"
+      value: "Disabled. S-Gate 1 remains tied to the staging checkout journey."

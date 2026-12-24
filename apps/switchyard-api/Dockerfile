@@ -1,12 +1,12 @@
 # Build stage
-FROM public.ecr.aws/docker/library/golang:1.26.11-alpine AS builder
+FROM public.ecr.aws/docker/library/golang:1.26.12-alpine AS builder
 
 WORKDIR /app
 
 # Install git for go mod download
 RUN apk add --no-cache git
 
-# Build cosign from source with the pinned CI Go toolchain (1.26.11).
+# Build cosign from source with the pinned CI Go toolchain (1.26.12).
 # The official release binaries are compiled with an older Go stdlib that
 # carries HIGH CVEs, so building here keeps the runtime image free of known
 # HIGH/CRITICAL findings while pinning the cosign version.
@@ -78,9 +78,21 @@ ENV COSIGN_VERSION=v3.1.3
 # needs Go >= 1.25 and raises no other floor. apps/roundhouse/Dockerfile
 # carries the same floor set; tests/scripts/test_bundled_cosign_floors.py
 # fails CI when the two drift or a floor drops below its fixed version.
+# 2026-12-10: x/net floor raised v0.62.0 -> v0.64.0 for GO-2026-7052 /
+# CVE-2026-97047 and GO-2026-7051 (HTTP/2 server; both fixed in x/net v0.64.0
+# and in Go 1.26.12, which is why the builder image moved 1.26.11 -> 1.26.12
+# in the same change). x/net v0.64.0 requires x/text >= v0.44.0, and both
+# require x/mod >= v0.42.0 (`go get` rejects v0.41.0 by name), so those floors
+# move 0.43 -> 0.44 and 0.41 -> 0.42. apps/roundhouse/Dockerfile
+# carries the same floor set.
+# 2026-12-12: go-openapi/swag/yamlutils floor added at v0.27.1 for
+# CVE-2026-85280 (HIGH; cosign v3.1.3 carries v0.26.1). It failed
+# `Scan: switchyard-api` on /usr/local/bin/cosign on main after enclii#1077 and
+# #1078, so their digests were never pinned. apps/roundhouse/Dockerfile
+# carries the same floor set.
 RUN git clone --depth 1 -b "${COSIGN_VERSION}" https://github.com/sigstore/cosign /tmp/cosign-src && \
     cd /tmp/cosign-src && \
-    go get golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2 golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6 && \
+    go get golang.org/x/text@v0.44.0 google.golang.org/grpc@v1.83.2 golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6 github.com/go-openapi/swag/yamlutils@v0.27.1 && \
     go mod tidy && \
     CGO_ENABLED=0 go build -o /usr/local/bin/cosign ./cmd/cosign && \
     rm -rf /tmp/cosign-src
@@ -114,7 +126,13 @@ COPY packages/otel-go/ ./packages/otel-go/
 
 # Build the application
 WORKDIR /app/apps/switchyard-api
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/switchyard-api ./cmd/api
+# The commit this image is built from, reported by /health/public. CI passes it to
+# every image build under this name (ci.yml, "Prepare build args"); empty in a
+# local build, where the field is left out.
+ARG NEXT_PUBLIC_COMMIT_SHA=""
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags "-X github.com/madfam-org/enclii/apps/switchyard-api/internal/buildinfo.Commit=${NEXT_PUBLIC_COMMIT_SHA}" \
+    -o /app/switchyard-api ./cmd/api
 
 # Runtime base — everything the API needs in production. Production build
 # execution is delegated to Roundhouse (ENCLII_BUILD_MODE=roundhouse in
@@ -179,7 +197,16 @@ FROM public.ecr.aws/docker/library/alpine:3.24 AS runtime-base
 # 43328543245 included). Alpine v3.24 main publishes 2.54.1-r0; refresh the
 # cached upgrade and require that floor.
 # https://pkgs.alpinelinux.org/packages?name=git-init-template&branch=v3.24
-ARG APK_SECURITY_REFRESH=2026-11-12
+# 2026-12-17: CVE-2026-38754 (busybox, busybox-binsh and ssl_client
+# 1.37.0-r32, fixed 1.37.0-r33; heap overflow in ash's ifsbreakup()) failed
+# `Scan: switchyard-api` on #1104's push run 50165622711, so #1104 built and
+# never pinned. Alpine v3.24 main serves 1.37.0-r35 for x86_64, the
+# architecture CI builds; refreshing the cached upgrade picks it up.
+# No hard floor this time: on the same day the aarch64 index still served
+# 1.37.0-r32, so a `busybox>=1.37.0-r33` constraint would fail every arm64
+# build until Alpine publishes it there. Add the floor once it does.
+# https://secdb.alpinelinux.org/v3.24/main.json
+ARG APK_SECURITY_REFRESH=2026-12-17
 RUN echo "apk security refresh: ${APK_SECURITY_REFRESH}" && \
     apk --no-cache upgrade && \
     apk --no-cache add ca-certificates tzdata wget 'git>=2.54.1-r0' 'git-init-template>=2.54.1-r0' 'curl>=8.23.0-r0' 'libcurl>=8.23.0-r0' bash 'libexpat>=2.10.0-r0'

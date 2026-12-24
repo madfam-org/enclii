@@ -144,11 +144,10 @@ func TestRateLimitMiddleware_DifferentIPs(t *testing.T) {
 
 func TestSecurityHeadersMiddleware(t *testing.T) {
 	config := &SecurityConfig{
-		EnableHSTS:          true,
-		EnableCSP:           true,
-		EnableXSSProtection: true,
-		EnableNoSniff:       true,
-		EnableFrameOptions:  true,
+		EnableHSTS:         true,
+		EnableCSP:          true,
+		EnableNoSniff:      true,
+		EnableFrameOptions: true,
 	}
 	middleware := NewSecurityMiddleware(config)
 
@@ -163,9 +162,8 @@ func TestSecurityHeadersMiddleware(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	expectedHeaders := map[string]string{
-		"Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-		"Content-Security-Policy":   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'",
-		"X-XSS-Protection":          "1; mode=block",
+		"Strict-Transport-Security": "max-age=31536000",
+		"Content-Security-Policy":   APIContentSecurityPolicy,
 		"X-Content-Type-Options":    "nosniff",
 		"X-Frame-Options":           "DENY",
 		"Referrer-Policy":           "strict-origin-when-cross-origin",
@@ -181,11 +179,10 @@ func TestSecurityHeadersMiddleware(t *testing.T) {
 
 func TestSecurityHeadersMiddleware_Disabled(t *testing.T) {
 	config := &SecurityConfig{
-		EnableHSTS:          false,
-		EnableCSP:           false,
-		EnableXSSProtection: false,
-		EnableNoSniff:       false,
-		EnableFrameOptions:  false,
+		EnableHSTS:         false,
+		EnableCSP:          false,
+		EnableNoSniff:      false,
+		EnableFrameOptions: false,
 	}
 	middleware := NewSecurityMiddleware(config)
 
@@ -203,7 +200,6 @@ func TestSecurityHeadersMiddleware_Disabled(t *testing.T) {
 	optionalHeaders := []string{
 		"Strict-Transport-Security",
 		"Content-Security-Policy",
-		"X-XSS-Protection",
 		"X-Content-Type-Options",
 		"X-Frame-Options",
 	}

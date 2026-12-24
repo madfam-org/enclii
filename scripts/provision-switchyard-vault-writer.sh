@@ -394,6 +394,17 @@ path "secret/data/fabrication-prep" {
 path "secret/data/fabrication-prep/*" {
   capabilities = ["create", "update", "patch", "read"]
 }
+# fortuna-github-app — added 2026-12-23 with the fortuna/github-app intake
+# target (the GitHub App Fortuna reads public issues with). One exact path of
+# its own: secret/fortuna stays outside this policy, because the intake write is
+# a read-merge-write and READ there would expose every other Fortuna secret.
+# Merged in git is not applied in Vault: re-apply this policy
+# (ASSERT_PATH=fortuna-github-app
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first submit, or
+# it 403s.
+path "secret/data/fortuna-github-app" {
+  capabilities = ["create", "update", "patch", "read"]
+}
 path "secret/metadata/ceq" {
   capabilities = ["read", "list"]
 }
@@ -697,6 +708,57 @@ path "secret/data/crea-portal" {
   capabilities = ["create", "update", "patch", "read"]
 }
 path "secret/metadata/crea-portal" {
+  capabilities = ["read", "list"]
+}
+# nuit-one — added 2026-12-19 with intake target nuit-one/web-oidc (exact path).
+# The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/nuit-one/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=nuit-one
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/nuit-one" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/nuit-one" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/nuit-one/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/nuit-one/*" {
+  capabilities = ["read", "list"]
+}
+# polygloss — added 2026-12-24 with intake target polygloss/oidc-janua (exact
+# path). The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/polygloss/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=polygloss
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/polygloss" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/polygloss" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/polygloss/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/polygloss/*" {
+  capabilities = ["read", "list"]
+}
+# curata — added 2026-12-24 with intake target curata/oidc-janua (exact
+# path). The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/curata/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=curata
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/curata" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/curata" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/curata/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/curata/*" {
   capabilities = ["read", "list"]
 }
 EOF

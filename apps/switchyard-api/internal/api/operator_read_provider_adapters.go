@@ -24,6 +24,8 @@ func (h *Handler) handleProviderReadOperation(ctx context.Context, provider, act
 		return h.handlePorkbunReadOperation(ctx, provider, action, operation, req)
 	case "resend":
 		return h.handleResendReadOperation(ctx, provider, action, operation, req)
+	case "hetzner":
+		return h.handleHetznerReadOperation(ctx, provider, action, operation, req)
 	default:
 		return operatorReadUnavailable(operation, provider, action, fmt.Sprintf("%s provider adapter is not configured", provider))
 	}
@@ -180,6 +182,8 @@ func (h *Handler) handleCloudflareReadOperation(ctx context.Context, provider, a
 			return operatorReadFailed(operation, provider, action, err)
 		}
 		return operatorReadSuccess(operation, provider, action, gin.H{"zones": zones, "count": len(zones)})
+	case "redirects":
+		return h.handleCloudflareRedirectsRead(ctx, provider, action, operation, req)
 	case "dns", "hostnames":
 		if h.domainSyncService == nil || h.domainSyncService.GetCloudflareClient() == nil {
 			return operatorReadUnavailable(operation, provider, action, "cloudflare domain sync service is not configured")
@@ -230,6 +234,10 @@ func (h *Handler) handleCloudflareReadOperation(ctx context.Context, provider, a
 			return operatorReadUnavailable(operation, provider, action, "cloudflare tunnel services are not configured")
 		}
 		return operatorReadSuccess(operation, provider, action, data)
+	case "r2":
+		return h.handleCloudflareR2ReadOperation(ctx, provider, action, operation, req)
+	case cloudflareTunnelEstateAction, cloudflareR2BucketAction, cloudflareAccessAction:
+		return h.handleCloudflareEstateRead(ctx, provider, action, operation, req)
 	default:
 		return operatorReadUnavailable(operation, provider, action, "cloudflare read adapter is not wired for this operation")
 	}

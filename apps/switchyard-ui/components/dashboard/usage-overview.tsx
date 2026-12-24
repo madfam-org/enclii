@@ -2,9 +2,10 @@
 
 import * as React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { CircularGauge, UsageGauge, GaugeGrid } from '@/components/ui/circular-gauge';
+import { AsciiLamp } from '@/components/ascii-art/ascii-lamp';
+import { Gauge, UsageGauge, GaugeGrid } from '@/components/ui/gauge';
 import { useUsageMetrics, useRealtimeResources } from '@/hooks/use-usage-metrics';
-import { Cpu, HardDrive, Gauge, Activity, Hammer, Globe } from 'lucide-react';
+import { Cpu, HardDrive, Gauge as GaugeIcon, Activity, Hammer, Globe } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatBytes } from '@/lib/formatting';
 import { Spinner } from '@/components/ui/spinner';
@@ -27,7 +28,7 @@ const metricIcons: Record<string, React.ElementType> = {
   compute: Cpu,
   build: Hammer,
   storage: HardDrive,
-  bandwidth: Gauge,
+  bandwidth: GaugeIcon,
   domains: Globe,
 };
 
@@ -148,13 +149,9 @@ export function UsageOverview({ className, variant = 'full' }: UsageOverviewProp
 
               if (isUnlimited) {
                 return (
-                  <div key={metric.type} className="flex flex-col items-center gap-2">
-                    <div className="h-[120px] w-[120px] rounded-full border-8 border-muted flex items-center justify-center">
-                      <div className="text-center">
-                        <Icon className="h-6 w-6 mx-auto text-muted-foreground mb-1" />
-                        <span className="text-xl font-mono font-semibold">∞</span>
-                      </div>
-                    </div>
+                  <div key={metric.type} className="flex flex-col items-center gap-1">
+                    <Icon className="h-6 w-6 text-muted-foreground" />
+                    <span className="text-xs font-semibold">no limit</span>
                     <span className="text-xs text-muted-foreground font-medium">{metric.label}</span>
                     <span className="text-[10px] text-muted-foreground/70">
                       {metric.unavailable ? 'Not measured yet' : `${metric.used.toFixed(1)} ${metric.unit}, no allowance`}
@@ -186,10 +183,7 @@ export function UsageOverview({ className, variant = 'full' }: UsageOverviewProp
         {isMetricsEnabled && (
           <div>
             <h3 className="text-sm font-medium text-muted-foreground mb-4 flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-status-success opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-status-success"></span>
-              </span>
+              <AsciiLamp className="text-status-success" />
               Live Resources
             </h3>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -403,10 +397,7 @@ function AdminUsageOverview({
         {isMetricsEnabled && (
           <div>
             <h3 className="text-sm font-medium text-muted-foreground mb-4 flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-status-success opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-status-success"></span>
-              </span>
+              <AsciiLamp className="text-status-success" />
               Live Resources
             </h3>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -481,11 +472,10 @@ function RealtimeGauge({ value, max, label, unit, formatValue, icon }: RealtimeG
         <span className="text-sm font-medium">{label}</span>
       </div>
       <div className="flex items-end gap-2">
-        <CircularGauge
+        <Gauge
           value={percentage}
           max={100}
-          size={64}
-          strokeWidth={5}
+          valueClassName="text-lg"
           variant="auto"
           showPercentage={false}
           formatValue={() => displayValue}
