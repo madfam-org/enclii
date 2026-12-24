@@ -41,6 +41,7 @@ var firstPartyBrowserClients = []string{
 	"nauta-portal",
 	"nuit-one",
 	"phynd-crm",
+	"polygloss",
 	"telesia",
 }
 
@@ -231,6 +232,26 @@ func TestSSOWave1Clients(t *testing.T) {
 	}
 	// Selva's own declaration grants authorization_code alone.
 	assert.Equal(t, []string{"authorization_code"}, reg.Platforms["selva-office"].JanuaClient.GrantTypes)
+}
+
+// Polygloss serves several organizations and decides itself which may enter, so
+// binding its client to one would lock every other one out. It asks Janua for
+// `openid` alone and never refreshes; anything wider here is authority it has
+// no use for.
+func TestPolyglossClientIsUnboundAndMinimal(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["polygloss"]
+	require.True(t, ok)
+	jc := p.JanuaClient
+	assert.Empty(t, jc.OrganizationID)
+	assert.True(t, jc.confidential())
+	assert.Equal(t, "polygloss", jc.Audience, "JANUA_AUDIENCE in polygloss's manifests")
+	assert.Equal(t, []string{"https://pg.madfam.io/callback"}, jc.RedirectURIs, "Janua matches callbacks byte for byte")
+	assert.Equal(t, []string{"openid", simSilentScope}, jc.AllowedScopes)
+	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
+	assert.Equal(t, "polygloss/oidc-janua", p.IntakeTarget)
+	assert.Equal(t, map[string]string{"janua_client_id": "client_id", "janua_client_secret": "client_secret"}, p.IntakeKeyMap)
 }
 
 func contains(values []string, want string) bool {
