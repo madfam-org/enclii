@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -660,7 +660,9 @@ owner ruling). All thirteen are confidential, `client_credentials`
 only, org-bound to `madfam-ecosystem`
 (`1a6233ef-185f-43ee-9181-e2591fbb2643`), and hold exactly one scope (the ops
 agents' Dhanam client one more, see
-[Physical-census readers](#physical-census-readers-2026-12-19)) on the
+[Physical-census readers](#physical-census-readers-2026-12-19); their Karafiel
+client one more, see
+[Karafiel contract totals](#karafiel-contract-totals-2026-12-24)) on the
 platform's existing API audience (Janua refuses `client_credentials` for a
 protected resource, `invalid_target`).
 
@@ -669,7 +671,7 @@ protected resource, `invalid_target`).
 | `selva-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read` | `selva/dhanam-cogs-client` → `secret/selva` | `selva-dhanam-cogs-client` (planned, selva-office) |
 | `ops-agents-dhanam-cogs` | `dhanam-api` | `dhanam-cogs:read`, `dhanam:equipment-read` | `ops-agents/dhanam-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `selva/karafiel-cogs-client` → `secret/selva` | `selva-karafiel-cogs-client` (planned, selva-office) |
-| `ops-agents-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read` | `ops-agents/karafiel-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
+| `ops-agents-karafiel-cogs` | `karafiel-api` | `karafiel-cogs:read`, `karafiel-contracts:read` | `ops-agents/karafiel-cogs-client` → `secret/ops-agents` | none: the ops agents' macOS Keychain (owner ruling 2026-11-22) |
 | `selva-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `selva/converge-dash-cogs-client` → `secret/selva` | `selva-converge-dash-cogs-client` (planned, selva-office) |
 | `ops-agents-converge-dash-cogs` | `converge-dash` | `converge-dash-cogs:read` | `ops-agents/converge-dash-cogs-client` → `secret/ops-agents` | none (owner decision) |
 | `selva-pravara-cogs` | `pravara-api` | `pravara-cogs:read` | `selva/pravara-cogs-client` → `secret/selva` | `selva-pravara-cogs-client` (planned, selva-office) |
@@ -1275,6 +1277,42 @@ verifiers keep accepting the previous signature until their cutover flag is
 turned off in the dhanam and karafiel repos. Do not rotate either key after
 that flip without a deploy window: both sides read the new value only when
 their pods restart.
+
+### Karafiel contract totals (2026-12-24)
+
+internal-devops RFC 0104, ruling INV-18 (2026-12-19): the ops agents read totals
+of MADFAM's contracts from Karafiel's native MCP, never a contract.
+**Declared, not granted.**
+
+| Platform | Audience | Scope | Target | Reader |
+|---|---|---|---|---|
+| `ops-agents-karafiel-cogs` (existing) | `karafiel-api` | adds `karafiel-contracts:read` | unchanged | the ops agents' macOS Keychain |
+
+The scope opens one read-only tool, `contract_totals` (karafiel#512): counts by
+state and the day of the newest signature. Janua reserves it by name beside
+Karafiel's other machine scopes (janua#923), so only a platform admin can put it
+on a client.
+
+**Order.** Run the command below only once the Janua image that carries
+janua#923 is promoted to production, and this registry is on `main`.
+
+The scopes come from the registry the CLI reads, so install a CLI built from
+`main` first, from a checkout of this repository on `main`:
+
+```bash
+make install-cli CLI_INSTALL_DIR=$HOME/.local/bin
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-karafiel-cogs --keychain --rotate-secret --intake-profile default --json --reason "ops agents read the contract totals (rfc 0104 inv-18)"
+```
+
+The client is pinned, so the run changes that client and no other. Its only
+difference from the declaration is the added scope, so `provision oidc` PATCHes
+`allowed_scopes` and nothing else, and reports `allowed_scopes` among the
+reconciled fields. It also renews the secret, in Vault and in the Keychain. Once
+the scope is granted, a registry from before this change no longer matches the
+client, and a run with it is refused.
 
 ### Physical-census readers (2026-12-19)
 
