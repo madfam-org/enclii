@@ -727,6 +727,23 @@ path "secret/data/nuit-one/*" {
 path "secret/metadata/nuit-one/*" {
   capabilities = ["read", "list"]
 }
+# polygloss — added 2026-12-24 with intake target polygloss/oidc-janua (exact
+# path). The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/polygloss/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=polygloss
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/polygloss" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/polygloss" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/polygloss/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/polygloss/*" {
+  capabilities = ["read", "list"]
+}
 EOF
 
 log "Writing Vault policy ${POLICY_NAME}..."

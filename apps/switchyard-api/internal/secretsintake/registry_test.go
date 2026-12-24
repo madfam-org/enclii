@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 189)
+	assert.Len(t, reg, 190)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 189)
+	require.Len(t, list, 190)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -175,6 +175,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"phynd-crm/oidc-janua",
 		"phynd-crm/staff-bootstrap",
 		"platform/comms-resend-api-key",
+		"polygloss/oidc-janua",
 		"pravara-mes/asset-shells-publisher-madfam-ecosystem",
 		"pravara-mes/dhanam-cost-events-client",
 		"pravara-mes/fabrication-prep-client",

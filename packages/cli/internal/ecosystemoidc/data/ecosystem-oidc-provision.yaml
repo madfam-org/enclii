@@ -2811,6 +2811,46 @@ platforms:
         - refresh_token
 
   # ---------------------------------------------------------------------------
+  # Polygloss (pg.madfam.io), the writing practice. CONFIDENTIAL: its server
+  # runs authorization_code + PKCE (S256) and exchanges the code with the client
+  # secret (polygloss practice/door/janua.mjs). It asks for `openid` and nothing
+  # else, keeps no token and never refreshes, so neither profile, email nor
+  # refresh_token is declared.
+  #
+  # It serves several organizations, and Polygloss itself decides which of them
+  # may enter, from the organizations in the token. So it is NOT bound to one:
+  # never run this entry with --organization-id.
+  #
+  # madfam:silent_auth is here only to skip the consent screen, as for every
+  # first-party client. Polygloss always sends prompt=login and accepts only a
+  # sign-in made just now, so another person's open Janua session never enters.
+  #
+  # No localhost callback: development uses a pretend Janua. The pair lands in
+  # secret/polygloss, read by polygloss's `polygloss-janua` ExternalSecret.
+  # NOT pinned with a client_id: the first run creates the client; pin the
+  # printed jnc_… id here (both copies) after it.
+  # ---------------------------------------------------------------------------
+  polygloss:
+    intake_target: polygloss/oidc-janua
+    intake_key_map:
+      janua_client_id: client_id
+      janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Polygloss
+      client_key: polygloss  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: polygloss
+      description: Polygloss (pg.madfam.io) — confidential OIDC authorization-code client for the writing practice
+      is_confidential: true
+      website_url: https://pg.madfam.io
+      redirect_uris:
+        - https://pg.madfam.io/callback
+      allowed_scopes:
+        - openid
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
   # Symbiosis-HCM browser consoles (hcm-admin.madfam.io, hcm-app.madfam.io).
   # PUBLIC browser PKCE login, copied byte for byte from symbiosis-hcm's
   # janua.client.yaml, which pins this id. No intake target, no silent SSO.
