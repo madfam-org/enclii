@@ -247,7 +247,7 @@ func TestPolyglossClientIsUnboundAndMinimal(t *testing.T) {
 	assert.Empty(t, jc.OrganizationID)
 	assert.True(t, jc.confidential())
 	assert.Equal(t, "polygloss", jc.Audience, "JANUA_AUDIENCE in polygloss's manifests")
-	assert.Equal(t, []string{"https://pg.madfam.io/callback"}, jc.RedirectURIs, "Janua matches callbacks byte for byte")
+	assert.Equal(t, []string{"https://pg.madfam.io/callback"}, jc.RedirectURIs, "the only page Janua may send a code to")
 	assert.Equal(t, []string{"openid", simSilentScope}, jc.AllowedScopes)
 	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
 	assert.Equal(t, "polygloss/oidc-janua", p.IntakeTarget)
