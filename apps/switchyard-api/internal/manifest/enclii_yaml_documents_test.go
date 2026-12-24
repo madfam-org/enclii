@@ -1,6 +1,10 @@
 package manifest
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -458,5 +462,42 @@ metadata: {name: acme-api}
 		if got := DocumentNames(disabled); !reflect.DeepEqual(got, tc.disabled) {
 			t.Errorf("landing %s, project %s: disabled = %v, want %v", tc.landing, tc.project, got, tc.disabled)
 		}
+	}
+}
+
+// A caller that must not mistake "could not read it" for "there is none".
+func TestReadDocumentsTellsMissingFromUnreadable(t *testing.T) {
+	const one = "apiVersion: enclii.dev/v1\nkind: Service\nmetadata: {name: acme, project: acme}\n"
+	for _, tc := range []struct {
+		name      string
+		repo      string
+		code      int
+		body      string
+		documents int
+		wantErr   bool
+	}{
+		{name: "read", repo: "example-org/acme", code: 200, body: one, documents: 1},
+		{name: "missing", repo: "example-org/acme", code: 404, body: "not found"},
+		{name: "GitHub error", repo: "example-org/acme", code: 503, body: "unavailable", wantErr: true},
+		{name: "parse error", repo: "example-org/acme", code: 200, body: "{{{ not yaml", wantErr: true},
+		{name: "not a repository name", repo: "acme", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+			http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				recorder := httptest.NewRecorder()
+				recorder.WriteHeader(tc.code)
+				_, _ = io.WriteString(recorder, tc.body)
+				return recorder.Result(), nil
+			})
+			documents, err := ReadDocuments(context.Background(), "", tc.repo, "HEAD")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v, want one: %v", err, tc.wantErr)
+			}
+			if len(documents) != tc.documents {
+				t.Fatalf("documents = %d, want %d", len(documents), tc.documents)
+			}
+		})
 	}
 }

@@ -128,7 +128,7 @@ func (c *Client) ensureOnboardingDefaultDeny(ctx context.Context, namespace stri
 	port := intstr.FromInt32(53)
 	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
 	desired := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: "default-deny", Namespace: namespace, Labels: map[string]string{"enclii.dev/managed-by": "onboarding-api", LabelProjectNamespace: projectID.String()}},
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultDenyPolicyName, Namespace: namespace, Labels: map[string]string{"enclii.dev/managed-by": "onboarding-api", LabelProjectNamespace: projectID.String()}},
 		Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
