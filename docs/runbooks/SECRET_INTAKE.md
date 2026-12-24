@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -149,6 +149,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `selva/<platform>-cogs-client` (six: `converge-dash`, `dhanam`, `enclii`, `karafiel`, `nauta`, `pravara`) | `secret/selva` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_…`): **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-<platform>-cogs`; see [COGS MCP consumer clients](#cogs-mcp-consumer-clients-2026-11-06)) |
 | `ops-agents/<platform>-cogs-client` (the same six, plus `selva`) | `secret/ops-agents` | the same keys (`selva` → `selva_cogs_client_id`, `selva_cogs_client_secret`): **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-<platform>-cogs`; same section) |
 | `ops-agents/kalya-premises-client` | `secret/ops-agents` | `kalya_premises_client_id`, `kalya_premises_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-kalya-premises`; see [Physical-census readers](#physical-census-readers-2026-12-19)) |
+| `ops-agents/ceq-brand-kits-client` | `secret/ops-agents` | `ceq_brand_kits_client_id`, `ceq_brand_kits_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-ceq-brand-kits`; see [CEQ brand kits sync client](#ceq-brand-kits-sync-client-2026-12-24)) |
 | `karafiel/dhanam-bank-ledger-client` | `secret/karafiel` | `dhanam_bank_ledger_client_id`, `dhanam_bank_ledger_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-bank-ledger`; see [Karafiel bank-ledger reader and Selva cost events](#karafiel-bank-ledger-reader-and-selva-cost-events-2026-11-11)) |
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
@@ -1322,6 +1323,44 @@ enclii --profile admin secrets provision oidc --platform ops-agents-kalya-premis
 This was the first run; it printed the `jnc_…` id now pinned in both registry
 copies. Run again as written, it stops because the client already exists. To
 renew the pair, add `--rotate-secret`.
+
+### CEQ brand kits sync client (2026-12-24)
+
+internal-devops RFC 0110, DL-4 (phase L3): a machine keeps MADFAM's own brand
+kits in CEQ in step with the brand register. **Declared, not provisioned.** It is
+the first ops-agents client that writes; every other one reads.
+
+| Platform | Audience | Scope | Target | Reader |
+|---|---|---|---|---|
+| `ops-agents-ceq-brand-kits` (new) | `ceq-api` | `ceq:brand-kit-sync` | `ops-agents/ceq-brand-kits-client` → `secret/ops-agents` `ceq_brand_kits_client_id` / `_secret` | the ops agents' macOS Keychain (`madfam-ops-agents-ceq-brand-kits`) |
+
+The scope opens one route, `POST /v1/brand-kits/sync` (ceq#119), which writes only
+to the tenant CEQ's own configuration names and refuses a token of any other
+organisation. It has one colon because Janua reserves the `ceq:` namespace whole
+in the shape `<namespace>:<role>`, so only a platform admin can put it on a
+client. Keep it this client's only scope.
+
+**Order.** Provision only once ceq#119 is live. The client then writes nothing
+until CEQ sets `BRAND_KIT_SYNC_ENABLED=true`, lists the new `jnc_…` id in
+`BRAND_KIT_SYNC_CLIENT_IDS` and names MADFAM's organisation
+(`1a6233ef-185f-43ee-9181-e2591fbb2643`) in `BRAND_KIT_SYNC_TENANT_ORG_ID`.
+
+A CLI built before this entry refuses the registry that holds it
+(«local_delivery is reserved for reviewed ops-agents clients»), so install one
+from `origin/main` first, from a checkout of this repository on `main`:
+
+```bash
+make install-cli CLI_INSTALL_DIR=$HOME/.local/bin
+```
+
+```bash
+enclii --profile admin secrets provision oidc --platform ops-agents-ceq-brand-kits --keychain --intake-profile default --json --reason "ops agents keep madfam's brand kits in ceq in step with the register (rfc 0110 dl-4)"
+```
+
+The first run prints the new `jnc_…` id: pin it in both registry copies and use
+the same id in `BRAND_KIT_SYNC_CLIENT_IDS`. The sender is internal-devops
+`scripts/sync-brand-kits-to-ceq.py`, which reads the pair from that Keychain
+entry with `--keychain`.
 
 ### PhyndCRM native MCP reader (2026-11-14)
 

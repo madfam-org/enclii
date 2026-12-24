@@ -2599,6 +2599,16 @@ targets:
     generate:
       disabled: true
 
+  ops-agents/ceq-brand-kits-client:
+    label: Ops agents → CEQ brand kits sync client
+    description: Janua client_credentials pair (ops-agents-ceq-brand-kits, scope ceq:brand-kit-sync, org-bound to madfam-ecosystem) the MADFAM ops agents use to keep MADFAM's own brand kits in CEQ in step with the brand register (POST /v1/brand-kits/sync, a write to tenant zero only, internal-devops RFC 0110 DL-4). Filed by `enclii secrets provision oidc --platform ops-agents-ceq-brand-kits`.
+    vault_path: secret/ops-agents
+    keys:
+      - ceq_brand_kits_client_id
+      - ceq_brand_kits_client_secret
+    generate:
+      disabled: true
+
   ops-agents/karafiel-cogs-client:
     label: Ops agents → Karafiel COGS MCP read client
     description: Janua client_credentials pair (ops-agents-karafiel-cogs, scope karafiel-cogs:read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Karafiel's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-karafiel-cogs`.
