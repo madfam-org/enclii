@@ -2972,6 +2972,36 @@ targets:
     keys:
       - umami_signin_cookie_secret
 
+  # telemetry (2026-12-24) — RFC 0104 INV-53: the stored totals of public
+  # visits are made by a job with two database roles, one that reads the
+  # engine's database and one that writes the gate's own store. Each takes a
+  # generated password. Its own target, for the reason given at
+  # `telemetry-umami/access`. Same Vault path, its own ExternalSecret.
+  telemetry-umami/totals:
+    label: Telemetry engine (Umami) totals, its two database roles
+    description: The password of the database role that reads the engine for the stored totals, and the password of the role that writes them to the gate's store, in namespace telemetry. Generate both with --generate; nobody sees them.
+    vault_path: secret/telemetry-gate
+    namespace: telemetry
+    external_secret: telemetry-visit-totals-secrets # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - umami_totals_db_password
+      - gate_totals_db_password
+
+  # telemetry (2026-12-24) — the gate's store is copied nightly to object
+  # storage by a job that reads it as a database role of its own, one that may
+  # only select the tables it copies. That role takes a generated password. Its
+  # own target, for the reason given at `telemetry-umami/access`. Same Vault
+  # path, its own ExternalSecret. The bucket's own credential is not here: it
+  # is minted by `enclii buckets create`.
+  telemetry-gate/backup:
+    label: Telemetry gate backup, its database role
+    description: The password of the database role that reads the gate's store for its nightly copy, in namespace telemetry. Generate it with --generate; nobody sees it.
+    vault_path: secret/telemetry-gate
+    namespace: telemetry
+    external_secret: telemetry-backup-secrets # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - gate_backup_db_password
+
   # Nauta F4 / P-2. Owner-supplied receiving instructions only. Projection
   # requires separate approval and a later Nauta change.
   nauta/international-bank-details:
