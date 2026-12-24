@@ -24,6 +24,11 @@ only the first.
 | 2 | the owner runs the dry run and settles every row | nothing |
 | 3 | the owner sets `ENCLII_TENANT_ZERO_ENFORCE=true` on the API and on Dispatch | the table below |
 
+**Status (2026-12-18):** all three stages are done. Stage 1 merged in #1095.
+Stage 2's dry run (2026-12-17) reported no principal and no API token losing
+reach. Stage 3 merged in #1109: the production manifests set
+`ENCLII_TENANT_ZERO_ENFORCE=true` on the API and on Dispatch.
+
 ## What the guard covers
 
 | Surface | Route's own check (kept) | Added at stage 3 |

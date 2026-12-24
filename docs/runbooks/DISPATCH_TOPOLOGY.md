@@ -18,6 +18,13 @@ operator allow-list correction needs an API rollout before the rank can change;
 a browser reload alone cannot apply it. See the
 [tenant-scope rollout procedure](TENANT_SCOPE_ENFORCEMENT_ROLLOUT.md).
 
+The inventory route is also a tenant-zero surface (RFC 0102 IR-3): with
+`ENCLII_TENANT_ZERO_ENFORCE=true`, which production has had since #1109, the
+caller must also belong to the team named in `ENCLII_TENANT_ZERO_TEAM`, and
+Dispatch sends a refused caller to `/access-denied?reason=<code>`. With the
+switch unset the API only reports who it would refuse. See the
+[tenant-zero rollout procedure](TENANT_ZERO_DISPATCH_ROLLOUT.md).
+
 ## What the graph means
 
 Nodes and namespace placements come from observed Kubernetes objects. Builder
