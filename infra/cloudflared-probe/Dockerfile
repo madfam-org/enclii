@@ -20,15 +20,16 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY probe.py .
+COPY probe.py reach.py ./
 
 USER 65532
 
-# Default: read targets from ConfigMap mount, expose metrics on 9090.
+# Default: read targets from ConfigMap mount, expose metrics on 9090. The
+# on-demand check (reach.py) listens only when CHECK_PORT is set.
 ENV PYTHONUNBUFFERED=1 \
     TARGETS_PATH=/etc/cloudflared-probe/targets.json \
     METRICS_PORT=9090
 
-EXPOSE 9090
+EXPOSE 9090 8081
 
 ENTRYPOINT ["python", "/app/probe.py"]

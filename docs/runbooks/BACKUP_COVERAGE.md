@@ -32,6 +32,7 @@ Daily:
   2:30 AM  node-maintenance            Image prune + log rotation
   2:30 AM  postgres-ha-daily           CNPG base backup + continuous WAL
   3:00 AM  postgres-backup             pg_dumpall to R2
+  3:15 AM  storage-box-cluster-state   Newest k3s archive, R2 -> Storage Box (once enrolled)
 
 Sunday:
   2:00 AM  argocd-secrets-backup      Secrets + configs + apps
@@ -41,6 +42,15 @@ Monthly (1st):
   4:00 AM  Longhorn weekly-s3-backup  Block storage to R2
   5:00 AM  postgres-restore-drill     Non-destructive restore test
 ```
+
+## The Storage Box (second, off-R2 target)
+
+The operating organization's Hetzner Storage Box receives two streams once
+their writers are enrolled (RFC 0102 IR-7/IR-10): `cluster-state`, a daily copy
+of the k3s datastore archive (`storage-box-cluster-state`, keeps 14), and
+pgBackRest `repo2` over SFTP, which goes live with a separate activation change.
+Each writer has its own subaccount and reports its last write to the Storage
+Box page. See [STORAGE_BOX_WRITERS.md](STORAGE_BOX_WRITERS.md).
 
 ## Per-tenant addon databases
 

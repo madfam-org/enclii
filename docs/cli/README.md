@@ -231,6 +231,7 @@ Tokens are auto-refreshed on the next CLI invocation when within 60 seconds of e
 |------|---------|
 | `0` | Success |
 | `1` | Any other error, including missing arguments, unknown flags, API errors, and an expired or invalid API token (run `enclii login` again) |
+| `2` | `secrets provision oidc scope-holders` only: the audit completed and found a scope holder the registry does not declare; review it. (A Go panic also exits `2`; a gate that needs a clean audit requires exit `0`) |
 | `10` | Validation error raised by the command itself (for example a required flag or `--force` missing), or an invalid `--profile` name |
 | `20` | Build failed (`deploy`) |
 | `30` | Deployment failed (`deploy`, `rollback`, and `canary promote`/`rollback` requests) |

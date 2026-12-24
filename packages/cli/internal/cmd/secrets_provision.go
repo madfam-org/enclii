@@ -242,6 +242,7 @@ exits non-zero, and the error names the recovery.`,
 	oidc.Flags().BoolVar(&keychain, "keychain", false, "Also file the client_id and client_secret in this Mac's login Keychain after the Vault intake (one --platform declaring local_delivery.macos_keychain; macOS only; never with --dry-run)")
 	oidc.Flags().IntVar(&graceHours, "grace-hours", 0, fmt.Sprintf("Grace period (0-%d hours) for previous secrets when a secret is rotated; 0 retires them immediately. Unset keeps Janua's default", ecosystemoidc.MaxGraceHours))
 	oidc.AddCommand(newOIDCInspectCommand(cfg))
+	oidc.AddCommand(newOIDCScopeHoldersCommand(cfg))
 	oidc.AddCommand(newOIDCSIMSSOCommand(cfg))
 	cmd.AddCommand(oidc)
 	cmd.AddCommand(newSecretsProvisionKalyaFeedCommand(cfg))

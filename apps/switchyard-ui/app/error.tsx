@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { AlertCircle, RotateCcw, Home } from 'lucide-react';
+import { RotateCcw, Home } from 'lucide-react';
+import { AsciiScene } from '@/components/ascii-art/ascii-scene';
 import Link from 'next/link';
 
 interface ErrorProps {
@@ -25,10 +26,8 @@ export default function Error({ error, reset }: ErrorProps) {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-muted/50 px-4">
-      <div className="max-w-md w-full text-center">
-        <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-destructive/10 mb-6">
-          <AlertCircle className="h-8 w-8 text-destructive" />
-        </div>
+      <div className="max-w-xl w-full text-center">
+        <AsciiScene show="red" train className="mb-6" />
 
         <h1 className="text-2xl font-bold text-foreground mb-2">
           Something went wrong

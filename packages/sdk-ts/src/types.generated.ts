@@ -2442,7 +2442,8 @@ export interface paths {
         /**
          * Onboard a new repository
          * @description Multi-step onboarding: validates enclii.yaml, creates project/services,
-         *     sets up webhook, generates ArgoCD app YAML, provisions domains.
+         *     generates ArgoCD app YAML, provisions domains, and reports whether GitHub
+         *     delivers the repository's pushes to Enclii. It does not create a webhook.
          */
         post: operations["onboardRepo"];
         delete?: never;
@@ -4835,8 +4836,9 @@ export interface components {
          * @description Request body for repository onboarding. The onboarding pipeline executes
          *     these steps in order: namespace, argocd_config, network_policies,
          *     status_registration, registry_credentials, domain_provisioning,
-         *     postgres, app_role, generated_secrets, secrets, r2. Each step reports
-         *     ok/failed/skipped in step_results. Generated credentials are summarised
+         *     postgres, app_role, generated_secrets, secrets, r2,
+         *     github_push_delivery. Each step reports ok/failed/skipped/warning in
+         *     step_results. Generated credentials are summarised
          *     in the response's generated_credentials (names and actions, never values).
          */
         OnboardingRequest: {
@@ -9272,12 +9274,13 @@ export interface operations {
                         /**
                          * @description Per-step outcome details. Steps include: namespace, argocd_config,
                          *     network_policies, status_registration, registry_credentials,
-                         *     domain_provisioning, postgres, secrets, r2.
+                         *     domain_provisioning, postgres, secrets, r2, github_push_delivery.
+                         *     A warning needs attention but does not change the overall status.
                          */
                         step_results?: {
                             name?: string;
                             /** @enum {string} */
-                            status?: "ok" | "failed" | "skipped";
+                            status?: "ok" | "failed" | "skipped" | "warning";
                             detail?: string;
                         }[];
                         argocd_yaml?: string;

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -226,46 +227,96 @@ func (c *JanuaClient) findExisting(ctx context.Context, spec JanuaClientSpec) (*
 	}
 
 	var match *remoteOAuthClient
-	for pageNum := 1; pageNum <= 20; pageNum++ {
+	_, err := c.eachInventoryClient(ctx, func(item remoteOAuthClient) error {
+		// A pin is exclusive. A name/key collision may not override it.
+		selected := spec.ClientID != "" && item.ClientID == spec.ClientID
+		if spec.ClientID == "" {
+			// Janua currently aliases client_key to audience; it is not an identity.
+			selected = item.Name == spec.Name
+		}
+		if selected {
+			if match != nil && (match.ClientID != item.ClientID || match.ID != item.ID) {
+				return fmt.Errorf("ambiguous Janua client identity; pin the reviewed client_id")
+			}
+			candidate := item
+			match = &candidate
+		}
+		return nil
+	})
+	if errors.Is(err, errInventoryPageLimit) {
+		return nil, fmt.Errorf("Janua client inventory exceeded page limit; identity could not be established")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if match == nil && spec.ClientID != "" {
+		return nil, fmt.Errorf("pinned Janua client was not found; refusing duplicate creation")
+	}
+	if match != nil {
+		return c.detailClient(ctx, *match)
+	}
+	return nil, nil
+}
+
+const (
+	inventoryPageSize  = 100
+	inventoryPageLimit = 20
+)
+
+// errInventoryPageLimit: the inventory did not end within inventoryPageLimit
+// pages. Callers treat it as an error, never as a complete listing.
+var errInventoryPageLimit = errors.New("Janua client inventory exceeded page limit")
+
+// inventoryWalk describes the totals Janua reported while one walk ran, so a
+// caller that must prove a COMPLETE read (the scope audit) can compare them
+// with what it visited. Discovery ignores it and behaves as before.
+type inventoryWalk struct {
+	Total        int  // the total the first page reported
+	TotalPresent bool // every page carried a total
+	TotalChanged bool // a later page reported a different total
+}
+
+// eachInventoryClient pages Janua's admin inventory (every client, for a
+// platform admin) and visits each item in order. The listing ends at an empty
+// page or when page*size reaches the reported total. An unreadable page, a
+// non-200 status or a visit error stops the walk with that error; running past
+// inventoryPageLimit pages returns errInventoryPageLimit.
+func (c *JanuaClient) eachInventoryClient(ctx context.Context, visit func(remoteOAuthClient) error) (inventoryWalk, error) {
+	walk := inventoryWalk{TotalPresent: true}
+	for pageNum := 1; pageNum <= inventoryPageLimit; pageNum++ {
 		var page struct {
 			Clients []remoteOAuthClient `json:"clients"`
-			Total   int                 `json:"total"`
+			Total   *int                `json:"total"`
 		}
-		path := fmt.Sprintf("/api/v1/oauth/clients/admin/all?page=%d&per_page=100", pageNum)
+		path := fmt.Sprintf("/api/v1/oauth/clients/admin/all?page=%d&per_page=%d", pageNum, inventoryPageSize)
 		status, err := c.doJSON(ctx, http.MethodGet, path, nil, &page, false)
 		if err != nil {
-			return nil, err
+			return walk, err
 		}
 		if status != http.StatusOK {
-			return nil, fmt.Errorf("unexpected Janua inventory status")
+			return walk, fmt.Errorf("unexpected Janua inventory status")
+		}
+		total := 0
+		if page.Total == nil {
+			walk.TotalPresent = false
+		} else {
+			total = *page.Total
+		}
+		if pageNum == 1 {
+			walk.Total = total
+		} else if total != walk.Total {
+			walk.TotalChanged = true
 		}
 		for i := range page.Clients {
-			item := page.Clients[i]
-			// A pin is exclusive. A name/key collision may not override it.
-			selected := spec.ClientID != "" && item.ClientID == spec.ClientID
-			if spec.ClientID == "" {
-				// Janua currently aliases client_key to audience; it is not an identity.
-				selected = item.Name == spec.Name
-			}
-			if selected {
-				if match != nil && (match.ClientID != item.ClientID || match.ID != item.ID) {
-					return nil, fmt.Errorf("ambiguous Janua client identity; pin the reviewed client_id")
-				}
-				candidate := item
-				match = &candidate
+			if err := visit(page.Clients[i]); err != nil {
+				return walk, err
 			}
 		}
-		if len(page.Clients) == 0 || pageNum*100 >= page.Total {
-			if match == nil && spec.ClientID != "" {
-				return nil, fmt.Errorf("pinned Janua client was not found; refusing duplicate creation")
-			}
-			if match != nil {
-				return c.detailClient(ctx, *match)
-			}
-			return nil, nil
+		if len(page.Clients) == 0 || pageNum*inventoryPageSize >= total {
+			return walk, nil
 		}
 	}
-	return nil, fmt.Errorf("Janua client inventory exceeded page limit; identity could not be established")
+	return walk, errInventoryPageLimit
 }
 
 func (c *JanuaClient) detailClient(ctx context.Context, selected remoteOAuthClient) (*remoteOAuthClient, error) {

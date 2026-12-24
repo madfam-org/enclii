@@ -100,6 +100,73 @@ targets:
       - STRIPE_SECRET_KEY
       - STRIPE_WEBHOOK_SECRET
 
+  # avala/api-runtime (2026-12-23): the shared platform Redis for avala-api,
+  # with Avala's own database number. No ExternalSecret writes avala-secrets, so
+  # intake cannot reach it: the value has a dedicated one (avala repo,
+  # infra/enclii/api-runtime-external-secret.yaml). Submitted by
+  # scripts/submit-shared-redis-url.sh, which composes the URL on the host.
+  avala/api-runtime:
+    label: Avala API runtime Redis URL
+    description: REDIS_URL for avala-api's cache and rate-limit counters, on the shared platform Redis with its password and Avala's own database number. Composed on the host and piped in by scripts/submit-shared-redis-url.sh; never generated.
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-api-runtime # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - redis_url
+    generate:
+      disabled: true
+
+  # Avala and Dhanam Panal enrollment is split like Karafiel's: the pilot
+  # binding (owner-attested recipients, never in this public repo) and the Janua
+  # client pair are separate writes, so `enclii secrets provision oidc` can file
+  # the pair on its own. Both halves land in the same Vault path (intake merges
+  # properties) and the consumer's one ExternalSecret reads all three properties.
+  avala/nauta-panal-pilot:
+    label: Avala Panal pilot enrollment
+    description: Reviewed Avala organization, publisher client id and recipient binding; supplied only. The publisher refuses to run when the pilot client_id differs from the filed pair.
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_pilot
+    generate:
+      disabled: true
+
+  avala/nauta-panal-client:
+    label: Avala Panal publisher credential
+    description: Confidential Janua client pair (audience nauta-api, scope nauta-plinth-alerts:publish) written by `enclii secrets provision oidc --platform avala-nauta-panal`
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_client_id
+      - nauta_panal_client_secret
+    generate:
+      disabled: true
+
+  dhanam/nauta-panal-pilot:
+    label: Dhanam Panal pilot enrollment
+    description: Reviewed Dhanam space, organization and recipient binding; supplied only
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_payment_alert_pilot
+    generate:
+      disabled: true
+
+  dhanam/nauta-panal-client:
+    label: Dhanam Panal publisher credential
+    description: Confidential Janua client pair (audience nauta-api, scope nauta-plinth-alerts:publish) written by `enclii secrets provision oidc --platform dhanam-nauta-panal`
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-nauta-panal # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_payment_alert_client_id
+      - nauta_payment_alert_client_secret
+    generate:
+      disabled: true
+
   dhanam/oidc-janua:
     label: Dhanam Janua OAuth client
     description: Dhanam app OIDC client registered in Janua (not comms/financial)
@@ -159,6 +226,29 @@ targets:
     external_secret: karafiel-hcm-signing-bindings # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
     keys:
       - hcm_signing_bindings
+    generate:
+      disabled: true
+
+  karafiel/nauta-panal-pilot:
+    label: Karafiel Panal pilot enrollment
+    description: Reviewed taxpayer, organization, publisher and recipient binding for the dedicated Panal worker
+    vault_path: secret/karafiel
+    namespace: karafiel
+    external_secret: karafiel-nauta-panal-pilot # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_pilot
+    generate:
+      disabled: true
+
+  karafiel/nauta-panal-client:
+    label: Karafiel Panal publisher credential
+    description: Confidential Janua client pair for the same approved pilot organization and the Panal publish scope; written by `enclii secrets provision oidc --platform karafiel-nauta-panal`
+    vault_path: secret/karafiel
+    namespace: karafiel
+    external_secret: karafiel-nauta-panal-client # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - nauta_panal_client_id
+      - nauta_panal_client_secret
     generate:
       disabled: true
 
@@ -264,6 +354,67 @@ targets:
     generate:
       disabled: true
 
+  # Read-only Cloudflare analytics token (RFC 0049 D5, accepted 2026-11-04;
+  # built 2026-12-05). The one credential that lets Enclii read R2 operations
+  # by call type: `enclii providers cloudflare r2 <bucket>` answered
+  # adapter_unconfigured until it existed.
+  #
+  # NO HUMAN HOLDS IT. `enclii ops secrets provision-cloudflare-analytics`
+  # mints an account-owned token that holds only "Account Analytics Read" on
+  # the platform account, proves it can read, and merges the two properties
+  # into this path; dry run, plan hash, audit, idempotent
+  # (apps/switchyard-api/internal/api/operator_secrets_cloudflare_analytics.go).
+  # The token can change nothing at Cloudflare. This entry is the routing
+  # contract (path and key names) that the operation and the reader share. A
+  # hand submit is break-glass only and needs a token minted outside Enclii.
+  # No ExternalSecret: Switchyard reads the token from Vault at request time,
+  # the way it reads a tenant's Porkbun pair, so nothing is projected into a
+  # namespace and no restart is needed. Same Vault path as the other enclii
+  # targets (the write is a merge), so the writer policy needs no new path.
+  enclii/cloudflare-analytics-read:
+    label: Cloudflare analytics (read-only token for R2 usage reads)
+    description: Token id and value of an account-owned Cloudflare API token that holds only Account Analytics Read on the platform account. Provisioned server-side by `enclii ops secrets provision-cloudflare-analytics` (minted, probed and stored by Switchyard, never generated here and never seen by a human); do not submit by hand except as break-glass. Read by `enclii providers cloudflare r2` from Vault at request time; projected nowhere.
+    vault_path: secret/enclii
+    namespace: enclii
+    keys:
+      - cloudflare_analytics_read_token_id
+      - cloudflare_analytics_read_token
+    generate:
+      disabled: true
+
+  # Hetzner Storage Box tokens (2026-12-16). Read by the hetzner provider
+  # (`enclii providers hetzner storage` and the Storage Box page in Dispatch),
+  # which answers to tenant zero only. Switchyard reads them from Vault at
+  # request time; projected nowhere, so no ExternalSecret and no restart.
+  #
+  # NOT GENERATED, AND NOT MINTABLE BY ENCLII. Hetzner offers no API that
+  # creates a Console API token: the account holder creates each one in the
+  # Hetzner Console project that holds the box, once, and enters it with
+  # `enclii secrets intake <target>`, which writes it straight to Vault. Two
+  # tokens so that the page never holds a credential that can change the box:
+  # the read token has the Console's "Read" permission, the write token "Read
+  # & Write" and is used only by the *-apply operations. Same Vault path as
+  # the other enclii targets (the write is a merge).
+  enclii/hetzner-storage-read:
+    label: Hetzner Storage Box (read-only Console API token)
+    description: Hetzner Console API token with Read permission on the project that holds the Storage Box. Created once in the Hetzner Console by the account holder (Hetzner has no API that mints one) and entered here; read by `enclii providers hetzner storage` from Vault at request time; projected nowhere.
+    vault_path: secret/enclii
+    namespace: enclii
+    keys:
+      - hetzner_storage_read_token
+    generate:
+      disabled: true
+
+  enclii/hetzner-storage-write:
+    label: Hetzner Storage Box (read-and-write Console API token)
+    description: Hetzner Console API token with Read & Write permission on the project that holds the Storage Box, used only by `enclii providers hetzner storage-snapshot-apply`, `storage-protection-apply` and `storage-snapshot-plan-apply` at apply time. Created once in the Hetzner Console by the account holder and entered here; projected nowhere.
+    vault_path: secret/enclii
+    namespace: enclii
+    keys:
+      - hetzner_storage_write_token
+    generate:
+      disabled: true
+
   enclii/internal-api-key:
     label: Enclii internal API key
     description: Switchyard ↔ Roundhouse internal auth
@@ -272,6 +423,28 @@ targets:
     external_secret: enclii-internal-api-key
     keys:
       - INTERNAL_API_KEY
+
+  # Waybill service key (2026-11-03). Waybill VERIFIES it, so this one
+  # property is the only copy (verifier-owns, cross-path read): every caller
+  # reads it through its own ExternalSecret and nobody holds a second one that
+  # drifts on rotation. Kept apart from enclii/internal-api-key so a caller of
+  # Waybill holds only Waybill's key.
+  #   enclii/waybill-internal-api-key ExternalSecret → enclii-secrets
+  #     (key waybill-internal-api-key): waybill INTERNAL_API_KEY,
+  #     switchyard-api ENCLII_WAYBILL_INTERNAL_API_KEY, Roundhouse worker
+  #     WAYBILL_API_KEY. Keep the projection out of production until custody is approved.
+  #   monitoring/weighbridge-waybill-key → WEIGHBRIDGE_WAYBILL_API_KEY.
+  #     That projection uses the same property after the caller rollout.
+  # Same Vault path as the other enclii targets (conditional initialization), so
+  # the writer policy needs no new path (scripts/check-intake-policy-parity.sh).
+  enclii/waybill-internal-api-key:
+    label: Waybill service key
+    description: Key every caller presents to Waybill on /internal and /api/v1 (switchyard-api, the Roundhouse worker, Weighbridge). Mint server-side with --generate waybill_internal_api_key (32 bytes crypto/rand, never returned). Initialization only. Verify the dedicated projection and the redacted intake receipt. An existing property requires separate rotation review.
+    vault_path: secret/enclii
+    namespace: enclii
+    external_secret: waybill-internal-api-key # pragma: allowlist secret -- Kubernetes ExternalSecret object name
+    keys:
+      - waybill_internal_api_key
 
   coupler/janua-service-token:
     label: Coupler Janua service token
@@ -312,6 +485,17 @@ targets:
     keys:
       - janua_portal_client_id
       - janua_portal_client_secret
+
+  nauta/erp-notification-producers:
+    label: Nauta Panal publisher bindings
+    description: Reviewed Janua publisher client-to-module and organization map for Panal notification snapshots
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-erp-notification-producers # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - published_plinth_producers
+    generate:
+      disabled: true
 
   # The entitlement fail-open alarm's probe key (nauta #297). The probe reads a
   # client ERP surface guarded by NAUTA_INTERNAL_PROBE_KEY and holds the SAME
@@ -411,6 +595,31 @@ targets:
     external_secret: crea-map-secrets
     keys:
       - rls_por_caso
+
+  # crea-map's Padlet API key (2026-12-08). The Padlet sync CronJob
+  # (crea-map-padlet-sincronizacion) needs it: without it the job falls back to
+  # padlet.com RSS, which Cloudflare challenges from the cluster (403), while
+  # api.padlet.dev answers. The centre's paid Padlet account mints the key, so
+  # it is supplied-only: Switchyard must never mint its own. Same Vault path as
+  # the other crea-map targets (the write is a merge, no new writer-policy path).
+  #
+  # It does NOT go into crea-map-secrets. That Secret is written by the
+  # provisioning API from values in the request, and no ExternalSecret owns it,
+  # so a Vault property would never reach it without a human holding the value.
+  # crea-map instead projects this one property with its own ExternalSecret,
+  # crea-map-padlet (Secret crea-map-padlet, key PADLET_API_KEY), the way
+  # crea-map-kalya-feeds already does. Naming it here makes the intake
+  # force-sync that ExternalSecret, so the value lands without a 15-minute wait.
+  crea-map/padlet-api-key:
+    label: crea-map Padlet API key (sincronización de Padlet)
+    description: Llave de la API de Padlet que genera la cuenta de pago del centro; la lee el CronJob crea-map-padlet-sincronizacion como PADLET_API_KEY por la ExternalSecret crea-map-padlet. Provista por el operador desde el portapapeles con --stdin; nunca se genera en el servidor.
+    vault_path: secret/crea-map
+    namespace: crea-map
+    external_secret: crea-map-padlet # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - padlet_api_key
+    generate:
+      disabled: true
 
   # crea-map → janua payment-mail machine client (crea-map #688, janua #635).
   # The OIDC provisioner (config/ecosystem-oidc-provision.yaml →
@@ -620,6 +829,73 @@ targets:
     generate:
       disabled: true
 
+  # Nauta → COGS MCP readers for MADFAM's own Lean Canvas (2026-12-07, RFC 0081
+  # phase C2). The pairs of ecosystem-oidc platforms nauta-dhanam-cogs,
+  # nauta-karafiel-cogs and nauta-converge-dash-cogs (one scope each,
+  # <platform>-cogs:read, org-bound to madfam-ecosystem), written ONLY by
+  # `enclii secrets provision oidc`; no human types either value and nothing is
+  # generated here. Each has its OWN planned ExternalSecret in namespace nauta,
+  # NOT nauta-web-secrets: ESO is all-or-nothing per ExternalSecret, so an
+  # unprovisioned pair never takes down the web pod's other keys. LOWERCASE
+  # keys (nauta's convention above). Until nauta applies an ExternalSecret,
+  # intake reports external_secret_refreshed=false, which is expected. Nauta
+  # shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+  nauta/dhanam-cogs-client:
+    label: Nauta → Dhanam COGS MCP read client
+    description: Janua client_credentials pair (nauta-dhanam-cogs, scope dhanam-cogs:read, org-bound to madfam-ecosystem) Nauta's API uses to read Dhanam's native COGS MCP (POST /mcp) for MADFAM's own Lean Canvas figures (RFC 0081 C2). Filed by `enclii secrets provision oidc --platform nauta-dhanam-cogs`.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-dhanam-cogs  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - dhanam_cogs_client_id
+      - dhanam_cogs_client_secret
+    generate:
+      disabled: true
+
+  nauta/karafiel-cogs-client:
+    label: Nauta → Karafiel COGS MCP read client
+    description: Janua client_credentials pair (nauta-karafiel-cogs, scope karafiel-cogs:read, org-bound to madfam-ecosystem) Nauta's API uses to read Karafiel's native COGS MCP (POST /mcp) for MADFAM's own Lean Canvas figures (RFC 0081 C2). Filed by `enclii secrets provision oidc --platform nauta-karafiel-cogs`.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-karafiel-cogs  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - karafiel_cogs_client_id
+      - karafiel_cogs_client_secret
+    generate:
+      disabled: true
+
+  nauta/converge-dash-cogs-client:
+    label: Nauta → converge-dash COGS MCP read client
+    description: Janua client_credentials pair (nauta-converge-dash-cogs, scope converge-dash-cogs:read, org-bound to madfam-ecosystem) Nauta's API uses to read converge-dash's native COGS MCP (POST /mcp) for MADFAM's own Lean Canvas figures (RFC 0081 C2). Filed by `enclii secrets provision oidc --platform nauta-converge-dash-cogs`.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-converge-dash-cogs  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - converge_dash_cogs_client_id
+      - converge_dash_cogs_client_secret
+    generate:
+      disabled: true
+
+  # Nauta → converge-dash estate census reader (2026-12-15, RFC 0094 phase P4).
+  # The pair of the ecosystem-oidc platform nauta-converge-dash-estate (scope
+  # converge-dash-estate:read only, org-bound to madfam-ecosystem), written ONLY
+  # by `enclii secrets provision oidc`; no human types either value and nothing
+  # is generated here. Its OWN planned ExternalSecret in namespace nauta, NOT
+  # nauta-web-secrets (ESO is all-or-nothing per ExternalSecret). Nauta shows
+  # the census only on MADFAM's own workspace, to MADFAM staff (RFC 0094 §5,
+  # PC-8). Provisioned only after Janua reserves converge-dash-estate:read.
+  nauta/converge-dash-estate-client:
+    label: Nauta → converge-dash estate census read client
+    description: Janua client_credentials pair (nauta-converge-dash-estate, scope converge-dash-estate:read, org-bound to madfam-ecosystem) Nauta's web app uses to read converge-dash's estate census (GET /api/v1/estate/census and /:repo, contract estate.census.v1) for the «Patrimonio de código» view on erp.madfam.io (RFC 0094 P4). Filed by `enclii secrets provision oidc --platform nauta-converge-dash-estate`; read through its own planned ExternalSecret nauta-converge-dash-estate in namespace nauta, never nauta-web-secrets.
+    vault_path: secret/nauta
+    namespace: nauta
+    external_secret: nauta-converge-dash-estate  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - converge_dash_estate_client_id
+      - converge_dash_estate_client_secret
+    generate:
+      disabled: true
+
   janua/internal-api-key:
     label: Janua internal API key
     description: Shared internal key for service-to-service calls into janua-api (peer of enclii/internal-api-key)
@@ -807,7 +1083,7 @@ targets:
   # telesia/oidc-janua (intake writes merge), so the writer policy needs no new path.
   telesia/web-session:
     label: Telesia web session signing secret
-    description: Signs the Telesia dashboard (app.telesia.quest) Auth.js session cookie (AUTH_SECRET). Mint server-side with --generate auth_secret (48 bytes crypto/rand, never returned); rotating it signs every player out.
+    description: Signs the Telesia dashboard Auth.js session cookie. Server-side generation initializes an absent key with 48 random bytes and refuses existing custody.
     vault_path: secret/telesia
     namespace: telesia
     external_secret: telesia-web-secrets  # pragma: allowlist secret
@@ -1387,6 +1663,49 @@ targets:
     generate:
       disabled: true
 
+  # converge-dash GitHub App (2026-12-15, internal-devops RFC 0094 phase P2,
+  # rulings PC-5 and PC-36): the read-only App whose installation token
+  # converge-dash alone uses to read the madfam-org estate (PC-6). The values
+  # come from GitHub, not from randomness: the App id and private key from the
+  # manifest conversion, the installation id from installing it. Generation is
+  # therefore disabled. The private key is the PEM base64-encoded on one line,
+  # because intake values are single trimmed strings. It has its own
+  # ExternalSecret, converge-dash-github-app: joining converge-dash-secrets
+  # would hold that all-or-nothing sync until these three exist.
+  converge-dash/github-app:
+    label: converge-dash GitHub App (estate census, read-only)
+    description: Id, installation id and private key (PEM, base64 on one line) of the GitHub App with read-only metadata, contents, pull requests and checks on madfam-org (internal-devops RFC 0094 PC-5, PC-36). Filed from GitHub's manifest conversion and installation, never typed by a person; submit with --stdin or --value-file, because the masked prompt truncates long values on macOS. Read only by converge-dash, through the ExternalSecret converge-dash-github-app.
+    vault_path: secret/converge-dash
+    namespace: converge-dash
+    external_secret: converge-dash-github-app  # pragma: allowlist secret
+    keys:
+      - github_app_id
+      - github_app_installation_id
+      - github_app_private_key_b64
+    generate:
+      disabled: true
+
+  # Fortuna's GitHub App (2026-12-23, internal-devops Fortuna ruling 1 of
+  # 2026-12-17): the App whose installation token Fortuna's jobs service uses to
+  # read public issues and discussions. GitHub issues the values, so generation
+  # is disabled. The private key is the PEM base64-encoded on one line, because
+  # intake values are single trimmed strings (as converge-dash/github-app).
+  # Its own Vault path, not secret/fortuna: the intake write is a
+  # read-merge-write, so sharing that path would let the writer read every other
+  # Fortuna secret. Its own ExternalSecret for the reason given above.
+  fortuna/github-app:
+    label: Fortuna GitHub App (public issues, read-only)
+    description: Id, installation id and private key (PEM, base64 on one line) of the GitHub App Fortuna's jobs service reads public GitHub issues and discussions with. The App holds only the read-only metadata permission every App has. Submit with --stdin or --value-file, because the masked prompt truncates long values on macOS. Read only by fortuna-jobs, through the ExternalSecret fortuna-github-app.
+    vault_path: secret/fortuna-github-app
+    namespace: fortuna
+    external_secret: fortuna-github-app  # pragma: allowlist secret
+    keys:
+      - github_app_id
+      - github_app_installation_id
+      - github_app_private_key_b64
+    generate:
+      disabled: true
+
   # phynd-crm convergence read API bearer (2026-11-04, phynd-crm#123): the one
   # value that converge-dash (dash.madfam.io) presents to phynd-crm's
   # GET /api/v1/convergence/* routes. phynd-crm verifies it, so its canonical
@@ -1774,6 +2093,29 @@ targets:
     generate:
       disabled: true
 
+  # Selva provider credit grants (2026-12-05). The grant declarations that
+  # Selva's inference gateway, nexus-api and workers read as a file: ONE JSON
+  # document in ONE property of secret/selva, provider_grants_json.
+  # Operator-declared, never generated: a random value is not a declaration.
+  # Delivered by its OWN ExternalSecret, selva-provider-grants (selva-office
+  # infra/k8s/production/provider-grants-external-secret.yaml), which reads
+  # this property and nothing else, so no client pair shares its Secret. The
+  # intake write is a merge on the PATH and a replacement of the PROPERTY: the
+  # other secret/selva properties stay as they are, and the submitted document
+  # replaces the previous one whole, so it must carry every grant that should
+  # stay declared. The declaration itself (amounts, windows) lives only in
+  # Vault; this repo holds the routing.
+  selva/provider-grants:
+    label: Selva provider credit grants
+    description: Grant declarations for metered inference providers (JSON; amounts and dates, no key material). Operator-supplied as one document that replaces the previous one whole; generation is disabled.
+    vault_path: secret/selva
+    namespace: selva
+    external_secret: selva-provider-grants  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - provider_grants_json
+    generate:
+      disabled: true
+
   # PhyndCRM native MCP reader (2026-11-14, RFC 0051 ruling M3; owner ruling V2:
   # ops agents only, Selva gets no client until it has a concrete need). The pair
   # of the ecosystem-oidc platform ops-agents-phynd-crm-pipeline (audience
@@ -1798,6 +2140,42 @@ targets:
       - phynd_crm_pipeline_client_secret
     generate:
       disabled: true
+
+  # crea-portal (2026-12-03): portal del equipo de Crea Tu Mundo. Both keys land in
+  # secret/crea-portal, read by the `crea-portal` ExternalSecret (namespace crea-portal):
+  #   ui-oidc  <- `enclii --profile admin secrets provision oidc --platform crea-portal --organization-id e6cbd51d-8329-4c4e-8c74-aba643ab4575 --intake-profile default`
+  #   session  <- `enclii secrets intake submit crea-portal/session --generate crea_portal_session_key`
+  crea-portal/ui-oidc:
+    label: Crea Tu Mundo portal Janua OAuth client
+    description: Confidential org-bound login client of portal.creatumundo.mx, filed by `enclii secrets provision oidc --platform crea-portal`. Values never stored in source.
+    vault_path: secret/crea-portal
+    namespace: crea-portal
+    external_secret: crea-portal  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - crea_portal_janua_client_id
+      - crea_portal_janua_client_secret
+
+  crea-portal/session:
+    label: Crea Tu Mundo portal session sealing key
+    description: Seals the portal session cookie (AES-256-GCM via HKDF). Mint server-side with --generate crea_portal_session_key (never returned); rotating it signs every person out of the portal only.
+    vault_path: secret/crea-portal
+    namespace: crea-portal
+    external_secret: crea-portal  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - crea_portal_session_key
+
+  # nuit-one (2026-12-19): both keys land in secret/nuit-one, read by the
+  # `nuit-one-janua-oidc` ExternalSecret (namespace nuit-one):
+  #   `enclii --profile admin secrets provision oidc --platform nuit-one --intake-profile default`
+  nuit-one/web-oidc:
+    label: Nuit One Janua OAuth client
+    description: Confidential login client of nuit.one, filed by `enclii secrets provision oidc --platform nuit-one`. Values never stored in source.
+    vault_path: secret/nuit-one
+    namespace: nuit-one
+    external_secret: nuit-one-janua-oidc  # pragma: allowlist secret -- ExternalSecret resource name; not a credential
+    keys:
+      - janua_client_id
+      - janua_client_secret
 
   # Isolated training/staging custody: values never stored in source.
   crea-sim/ui-oidc:
@@ -2040,6 +2418,25 @@ targets:
     keys:
       - dhanam_karafiel_signing_secret
 
+  # Karafiel PAC test-mode key (2026-12-01). The invoicing provider uses one
+  # address for live and test; the key alone decides. This is the organisation's
+  # TEST-mode key, used only by Karafiel's out-of-cluster test-stamp probe
+  # (karafiel docs/runbooks/pac-test-stamp.md), which reads it on standard input
+  # and refuses to run with anything but a test-mode key. Operator-supplied,
+  # never generated: the provider issues it. Deliberately NOT projected by any
+  # ExternalSecret, so no pod ever holds it; the intake write is a merge, so it
+  # lands beside the other secret/karafiel properties without touching them.
+  # The live key (pac_api_key) is NOT an intake target and stays that way.
+  karafiel/pac-test-key:
+    label: Karafiel PAC test-mode key
+    description: Test-mode key of the invoicing provider, read only by Karafiel's out-of-cluster test-stamp probe. Operator-supplied through the masked prompt; cannot issue a real invoice; not mounted in any pod.
+    vault_path: secret/karafiel
+    namespace: karafiel
+    keys:
+      - pac_api_key_test
+    generate:
+      disabled: true
+
   # Karafiel → Dhanam cost events (2026-11-05, RFC 0050 Phase 1). The pair of
   # ecosystem-oidc platform karafiel-dhanam-cost-events (audience dhanam-api,
   # scope dhanam-cost-events:write, org-bound to madfam-ecosystem), written
@@ -2158,11 +2555,21 @@ targets:
 
   ops-agents/dhanam-cogs-client:
     label: Ops agents → Dhanam COGS MCP read client
-    description: Janua client_credentials pair (ops-agents-dhanam-cogs, scope dhanam-cogs:read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Dhanam's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-dhanam-cogs`.
+    description: Janua client_credentials pair (ops-agents-dhanam-cogs, scopes dhanam-cogs:read and dhanam:equipment-read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Dhanam's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-dhanam-cogs`.
     vault_path: secret/ops-agents
     keys:
       - dhanam_cogs_client_id
       - dhanam_cogs_client_secret
+    generate:
+      disabled: true
+
+  ops-agents/kalya-premises-client:
+    label: Ops agents → Kalya premises totals client
+    description: Janua client_credentials pair (ops-agents-kalya-premises, scope kalya:premises_read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Kalya's native MCP (POST /mcp, totals of the private sites only, internal-devops RFC 0105 PHC-8). Filed by `enclii secrets provision oidc --platform ops-agents-kalya-premises`.
+    vault_path: secret/ops-agents
+    keys:
+      - kalya_premises_client_id
+      - kalya_premises_client_secret
     generate:
       disabled: true
 
@@ -2303,6 +2710,48 @@ targets:
     external_secret: dhanam-referral-webhook  # pragma: allowlist secret
     keys:
       - referral_webhook_secret
+
+  # Dhanam provider-marks fetcher (RFC 0083 L1b, 2026-12-12). Three
+  # supplied-only targets, all on secret/dhanam, described in the dhanam repo's
+  # infra/k8s/brands/README.md (steps 2 and 3). The fetcher job presents a
+  # bearer token to Dhanam's internal brand-fetcher routes; the API keeps only
+  # its sha256, so a leak of the API's environment cannot impersonate the
+  # fetcher. Intake cannot store a value together with its hash, so the
+  # operator makes both lines in one local step (README step 2) and submits
+  # each file to its own target. Never --generate: a server-minted token could
+  # not be hashed without being read back.
+  dhanam/brand-fetcher-token:
+    label: Dhanam brand fetcher bearer (caller copy)
+    description: BRAND_FETCHER_TOKEN, the bearer the dhanam-brand-fetcher job presents to GET/POST /v1/internal/brand-fetcher/*. Projected by dhanam-brand-fetcher-secrets. Its sha256 goes to dhanam/brand-fetcher-token-sha256 from the same local step. Supplied-only.
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-brand-fetcher-secrets  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - brand_fetcher_token
+    generate:
+      disabled: true
+
+  dhanam/brand-fetcher-token-sha256:
+    label: Dhanam brand fetcher bearer hash (verifier copy)
+    description: BRAND_FETCHER_TOKEN_SHA256, the lowercase hex sha256 of dhanam/brand-fetcher-token that Dhanam's api compares in constant time. Projected into dhanam-secrets by dhanam-secrets-brand-fetcher. Must be the hash of the value filed in dhanam/brand-fetcher-token; supply both from the same local step. Supplied-only.
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-secrets-brand-fetcher  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - brand_fetcher_token_sha256
+    generate:
+      disabled: true
+
+  dhanam/brand-fetcher-extra-refused-cidrs:
+    label: Dhanam brand fetcher extra refused ranges
+    description: BRAND_FETCHER_EXTRA_REFUSED_CIDRS, a comma list of the cluster's own public IPv4 and IPv6 CIDRs (nodes, ingress, tunnel edge) the fetcher refuses on top of its built-in list. Node identity, built from the private node record, never from a public repo. Projected by dhanam-brand-fetcher-secrets. Supplied-only.
+    vault_path: secret/dhanam
+    namespace: dhanam
+    external_secret: dhanam-brand-fetcher-secrets  # pragma: allowlist secret -- Kubernetes ExternalSecret object name; not a credential
+    keys:
+      - brand_fetcher_extra_refused_cidrs
+    generate:
+      disabled: true
 
   # madfam-crawler per-caller API keys (2026-11-09, verifier-owns, cross-path
   # read). madfam-crawler verifies these keys, so it owns the one canonical
@@ -2456,6 +2905,18 @@ targets:
     keys:
       - umami_app_secret
       - umami_postgres_password
+
+  # Nauta F4 / P-2. Owner-supplied receiving instructions only. Projection
+  # requires separate approval and a later Nauta change.
+  nauta/international-bank-details:
+    label: Nauta instrucciones de pago internacionales
+    description: Instrucciones de recepción internacional en JSON de una línea. Solo custodia, sin proyección.
+    vault_path: secret/nauta
+    namespace: nauta
+    keys:
+      - international_bank_details
+    generate:
+      disabled: true
 
 # Shared groups: one server-generated value that several targets must hold
 # identically. `enclii secrets intake group <id>` mints it once (crypto/rand,

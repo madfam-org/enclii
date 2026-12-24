@@ -73,7 +73,7 @@ interface UseUsageMetricsOptions {
 
 /**
  * Hook to fetch usage metrics from the API
- * Designed to integrate with CircularGauge components
+ * Designed to feed the Gauge components
  */
 export function useUsageMetrics(options: UseUsageMetricsOptions = {}): UseUsageMetricsReturn {
   const { refreshInterval = 0, includeRealtime = false } = options;

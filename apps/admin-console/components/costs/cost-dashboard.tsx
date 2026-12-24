@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { costApi } from '@/lib/admin-api'
 import type { CostAllocation } from '@/types/admin'
 import { DollarSign, TrendingUp, Calendar, Filter } from 'lucide-react'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 function formatCents(cents: number): string {
   return `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -89,7 +90,7 @@ export function CostDashboard() {
 
       {loading ? (
         <div className="flex justify-center py-12">
-          <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          <Spinner size="md" />
         </div>
       ) : error ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
@@ -99,21 +100,21 @@ export function CostDashboard() {
         <>
           {/* KPI cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-lg border border-border bg-card/50 p-4">
+            <div className="ascii-frame bg-card/50 p-4">
               <div className="flex items-center gap-2 mb-2">
                 <DollarSign className="size-4 text-primary" />
                 <span className="text-sm text-muted-foreground">Total Cost</span>
               </div>
               <p className="text-2xl font-bold font-mono">{formatCents(totalCents)}</p>
             </div>
-            <div className="rounded-lg border border-border bg-card/50 p-4">
+            <div className="ascii-frame bg-card/50 p-4">
               <div className="flex items-center gap-2 mb-2">
                 <TrendingUp className="size-4 text-primary" />
                 <span className="text-sm text-muted-foreground">Allocations</span>
               </div>
               <p className="text-2xl font-bold font-mono">{allocations.length}</p>
             </div>
-            <div className="rounded-lg border border-border bg-card/50 p-4">
+            <div className="ascii-frame bg-card/50 p-4">
               <div className="flex items-center gap-2 mb-2">
                 <Calendar className="size-4 text-primary" />
                 <span className="text-sm text-muted-foreground">Tenants</span>

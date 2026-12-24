@@ -25,6 +25,15 @@ defaultSettings:
   # Keep offsite backups serialized. R2 was resetting concurrent backupstore
   # writes, causing the daily recurring job to restart after partial success.
   backupConcurrentLimit: 1
+  # Seconds between polls of the backup store (Longhorn's default: 300). Each
+  # poll lists every backup volume in the store, attached or not, and the
+  # object store bills each listing: about 6 + L1 + L2 + 3N listings for N
+  # backup volumes (Longhorn v1.7.2). One hour keeps Longhorn's view of
+  # offsite backups at most an hour old; a backup made by this cluster still
+  # refreshes its own entry when it completes. The Argo Application
+  # (infra/argocd/apps/storage.yaml) carries the value that is deployed; this
+  # file mirrors it. Read the live value with `enclii ops storage backup-target`.
+  backupstorePollInterval: 3600
 
   # Performance tuning for SSD/NVMe
   # Right-sized from 12% (1440m on 12-core) to 3% (360m) — actual usage ~91m

@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from 'next'
-import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
 import { Toaster } from 'sonner'
 import './globals.css'
+import './ascii.css'
 import { Providers } from './providers'
 
 export const viewport: Viewport = {
@@ -22,8 +22,8 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body className="font-sans antialiased">
+    <html lang="en" suppressHydrationWarning className={GeistMono.variable}>
+      <body className="font-mono antialiased">
         <Providers>
           {children}
           <Toaster richColors position="bottom-right" />

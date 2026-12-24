@@ -389,3 +389,74 @@ metadata:
 		t.Fatalf("ParseEncliiYAML(nil) error = %v, want the pre-existing apiVersion error", err)
 	}
 }
+
+// Omitted, `true` and `false` are three answers. A plain bool had two.
+func TestStatusEnabledTellsOmittedFromFalse(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		block    string
+		disabled bool
+		enabled  bool
+	}{
+		{"false", "status: {enabled: false}", true, false},
+		{"no, the YAML 1.1 spelling", "status: {enabled: no}", true, false},
+		{"true", "status: {enabled: true}", false, true},
+		{"omitted", "status: {entries: []}", false, false},
+		{"null", "status: {enabled: }", false, false},
+		{"no block", "runtime: {port: 80}", false, false},
+	} {
+		for _, kind := range []string{KindService, KindProject} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				docs, err := ParseEncliiYAMLDocuments([]byte("apiVersion: enclii.dev/v1\nkind: " + kind + "\nmetadata: {name: acme}\nspec:\n  " + tc.block + "\n"))
+				if err != nil {
+					t.Fatalf("ParseEncliiYAMLDocuments() error = %v", err)
+				}
+				status := docs[0].Spec.Status
+				if got := status.IsDisabled(); got != tc.disabled {
+					t.Errorf("IsDisabled() = %v, want %v", got, tc.disabled)
+				}
+				if got := status.IsExplicitlyEnabled(); got != tc.enabled {
+					t.Errorf("IsExplicitlyEnabled() = %v, want %v", got, tc.enabled)
+				}
+			})
+		}
+	}
+}
+
+func TestSplitStatusDocumentsIsPerDocumentUnlessTheProjectIsOff(t *testing.T) {
+	const manifest = `
+apiVersion: enclii.dev/v1
+kind: Service
+metadata: {name: acme-landing}
+spec: {status: {enabled: %LANDING%}}
+---
+apiVersion: enclii.dev/v1
+kind: Project
+metadata: {name: acme}
+spec: {status: {enabled: %PROJECT%}}
+---
+apiVersion: enclii.dev/v1
+kind: Service
+metadata: {name: acme-api}
+`
+	for _, tc := range []struct {
+		landing, project     string
+		publishing, disabled []string
+	}{
+		{"true", "true", []string{"Service/acme-landing", "Project/acme", "Service/acme-api"}, []string{}},
+		{"false", "true", []string{"Project/acme", "Service/acme-api"}, []string{"Service/acme-landing"}},
+		{"true", "false", []string{}, []string{"Service/acme-landing", "Project/acme", "Service/acme-api"}},
+	} {
+		docs, err := ParseEncliiYAMLDocuments([]byte(strings.NewReplacer("%LANDING%", tc.landing, "%PROJECT%", tc.project).Replace(manifest)))
+		if err != nil {
+			t.Fatalf("ParseEncliiYAMLDocuments() error = %v", err)
+		}
+		publishing, disabled := SplitStatusDocuments(docs)
+		if got := DocumentNames(publishing); !reflect.DeepEqual(got, tc.publishing) {
+			t.Errorf("landing %s, project %s: publishing = %v, want %v", tc.landing, tc.project, got, tc.publishing)
+		}
+		if got := DocumentNames(disabled); !reflect.DeepEqual(got, tc.disabled) {
+			t.Errorf("landing %s, project %s: disabled = %v, want %v", tc.landing, tc.project, got, tc.disabled)
+		}
+	}
+}

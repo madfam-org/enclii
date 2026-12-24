@@ -12,7 +12,8 @@ import { apiGet, apiPost, apiDelete } from "@/lib/api";
 import { Spinner } from "@/components/ui/spinner";
 import { FunctionCard, CreateFunctionModal } from "@/components/functions";
 import type { Function, FunctionConfig } from "@/components/functions";
-import { Plus, AlertCircle, Box } from "lucide-react";
+import { Plus, AlertCircle } from "lucide-react";
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 interface Project {
   id: string;
@@ -202,9 +203,7 @@ export default function FunctionsPage() {
       {!loading && functions.length === 0 && (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
-            <div className="rounded-full bg-muted p-4 mb-4">
-              <Box className="h-8 w-8 text-muted-foreground" />
-            </div>
+            <AsciiScene show="end" className="mb-6" />
             <h3 className="text-lg font-semibold mb-1">No functions yet</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-sm">
               Create your first serverless function to get started with scale-to-zero compute.

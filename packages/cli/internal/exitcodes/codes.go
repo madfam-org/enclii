@@ -4,12 +4,15 @@ import "errors"
 
 // Exit codes matching CLAUDE.md documentation.
 const (
-	Success    = 0
-	Validation = 10
-	BuildFail  = 20
-	DeployFail = 30
-	Timeout    = 40
-	AuthError  = 50
+	Success = 0
+	// ReviewRequired: the command completed its read and found something a
+	// person must review before proceeding (e.g. an undeclared scope holder).
+	ReviewRequired = 2
+	Validation     = 10
+	BuildFail      = 20
+	DeployFail     = 30
+	Timeout        = 40
+	AuthError      = 50
 )
 
 // ValidationError indicates invalid input or configuration.
@@ -42,6 +45,12 @@ type AuthenticationError struct{ Err error }
 func (e *AuthenticationError) Error() string { return e.Err.Error() }
 func (e *AuthenticationError) Unwrap() error { return e.Err }
 
+// ReviewRequiredError indicates a completed audit whose finding needs review.
+type ReviewRequiredError struct{ Err error }
+
+func (e *ReviewRequiredError) Error() string { return e.Err.Error() }
+func (e *ReviewRequiredError) Unwrap() error { return e.Err }
+
 // FromError maps typed errors to exit codes, defaulting to 1.
 func FromError(err error) int {
 	if err == nil {
@@ -66,6 +75,10 @@ func FromError(err error) int {
 	var a *AuthenticationError
 	if errors.As(err, &a) {
 		return AuthError
+	}
+	var r *ReviewRequiredError
+	if errors.As(err, &r) {
+		return ReviewRequired
 	}
 	return 1
 }

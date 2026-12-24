@@ -23,6 +23,7 @@ import {
 } from "@enclii/ui-components/dropdown-menu"
 import { cn, copyToClipboard, formatRelativeTime } from '@/lib/utils'
 import type { DispatchDomain, ZoneStatus, EcosystemTenant } from '@/types/cloudflare'
+import { AsciiLamp } from '@/components/ascii-art/ascii-lamp'
 
 // =============================================================================
 // STATUS BADGE VARIANTS
@@ -107,14 +108,14 @@ export const columns: ColumnDef<DispatchDomain>[] = [
       const config = zoneStatusConfig[status]
       return (
         <div className="flex items-center gap-2">
-          <span
+          <AsciiLamp
+            show={config.variant === 'neutral' ? 'dark' : config.variant === 'info' ? 'info' : 'lit'}
             className={cn(
-              'size-2 rounded-full',
-              config.variant === 'success' && 'bg-status-success shadow-glow-sm',
-              config.variant === 'warning' && 'bg-status-warning',
-              config.variant === 'error' && 'bg-status-error',
-              config.variant === 'info' && 'bg-status-info animate-pulse',
-              config.variant === 'neutral' && 'bg-status-neutral'
+              config.variant === 'success' && 'text-status-success',
+              config.variant === 'warning' && 'text-status-warning',
+              config.variant === 'error' && 'text-status-error',
+              config.variant === 'info' && 'text-status-info',
+              config.variant === 'neutral' && 'text-status-neutral'
             )}
           />
           <span className="text-sm text-muted-foreground">{config.label}</span>

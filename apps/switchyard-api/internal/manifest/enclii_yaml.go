@@ -32,6 +32,11 @@ type EncliiYAMLMeta struct {
 // EncliiYAMLSpec contains the service configuration
 type EncliiYAMLSpec struct {
 	Domains []EncliiYAMLDomain `yaml:"domains,omitempty"`
+
+	// UnnamedDomains are the `domains` items that declare no hostname. The
+	// parser sets them aside so nothing reading Domains meets an empty name.
+	UnnamedDomains []UnnamedDomain `yaml:"-" json:"-"`
+
 	Runtime EncliiYAMLRuntime  `yaml:"runtime,omitempty"`
 	Headers map[string]string  `yaml:"headers,omitempty"`
 	Network *EncliiYAMLNetwork `yaml:"network,omitempty"`
@@ -65,8 +70,25 @@ type EncliiYAMLCustomRule struct {
 
 // EncliiYAMLStatus declares status page registration entries for a project.
 type EncliiYAMLStatus struct {
-	Enabled bool                    `yaml:"enabled,omitempty"` // default: true
+	// Enabled is a pointer because the two ways of not saying `true` mean
+	// different things. An explicit `false` is final: nothing is published. An
+	// omitted key keeps publishing the entries that are written out. A plain
+	// bool read both as false, so the readers could not honour either one
+	// without breaking the other, and an explicit `false` was ignored.
+	Enabled *bool                   `yaml:"enabled,omitempty"`
 	Entries []EncliiYAMLStatusEntry `yaml:"entries,omitempty"`
+}
+
+// IsDisabled reports an explicit `enabled: false`. An omitted key and a missing
+// `status:` block are not disabled.
+func (s *EncliiYAMLStatus) IsDisabled() bool {
+	return s != nil && s.Enabled != nil && !*s.Enabled
+}
+
+// IsExplicitlyEnabled reports a written `enabled: true`, which is what asks for
+// entries to be derived from the domains when none are written out.
+func (s *EncliiYAMLStatus) IsExplicitlyEnabled() bool {
+	return s != nil && s.Enabled != nil && *s.Enabled
 }
 
 // EncliiYAMLStatusEntry represents a single service entry on the status page.
@@ -376,6 +398,7 @@ func parseEncliiYAMLDocument(node *yaml.Node) (*EncliiYAML, error) {
 		}
 		normalizeProjectSpec(&config, projectSpec)
 		applyEncliiYAMLDefaults(&config)
+		setAsideUnnamedDomains(&config, &header.Spec)
 		return &config, nil
 	}
 
@@ -383,6 +406,7 @@ func parseEncliiYAMLDocument(node *yaml.Node) (*EncliiYAML, error) {
 		return nil, fmt.Errorf("failed to parse Service spec: %w", err)
 	}
 	applyEncliiYAMLDefaults(&config)
+	setAsideUnnamedDomains(&config, &header.Spec)
 	return &config, nil
 }
 

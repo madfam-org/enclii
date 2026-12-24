@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { CircularGauge } from '@/components/ui/circular-gauge';
+import { Gauge } from '@/components/ui/gauge';
 import { Badge } from "@enclii/ui-components/badge";
 import {
   ChevronRight,
@@ -162,23 +162,21 @@ function ServiceNode({ service, showMetrics, onClick, isLast }: ServiceNodeProps
       {/* Metrics gauges */}
       {showMetrics && service.metrics && (
         <div className="flex gap-2">
-          <CircularGauge
+          <Gauge
             value={service.metrics.cpu}
             max={service.metrics.cpuLimit}
-            size={36}
-            strokeWidth={3}
+            cells={5}
+            valueClassName="text-xs"
             variant="auto"
             showPercentage
-            animationDuration={300}
           />
-          <CircularGauge
+          <Gauge
             value={service.metrics.memory}
             max={service.metrics.memoryLimit}
-            size={36}
-            strokeWidth={3}
+            cells={5}
+            valueClassName="text-xs"
             variant="auto"
             showPercentage
-            animationDuration={300}
           />
         </div>
       )}

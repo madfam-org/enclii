@@ -12,7 +12,6 @@ import { Button } from "@enclii/ui-components/button";
 import { cn } from '@/lib/utils';
 import {
   Plus,
-  Rocket,
   FolderKanban,
   Boxes,
   CheckCircle2,
@@ -45,6 +44,7 @@ import {
 } from '@/lib/project-process-feed';
 import { fetchProjectCards } from '@/lib/project-card-api';
 import { stripGithubRemoteUrl } from '@/lib/github-repo';
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 // /projects is the dedicated projects-only surface — distinct from the home
 // dashboard at /. Home shows the ecosystem context (usage, system health,
@@ -532,7 +532,7 @@ export default function ProjectsPage() {
         {filteredProjects.length === 0 ? (
           projects.length === 0 ? (
             <div className="border-border rounded-lg border border-dashed py-16 text-center">
-              <Rocket className="text-muted-foreground mx-auto mb-3 h-10 w-10" />
+              <AsciiScene show="end" className="mb-6" />
               <h3 className="text-foreground text-lg font-medium">No projects found</h3>
               <p className="text-muted-foreground mb-4 mt-1">
                 Get started by creating your first project.

@@ -14,7 +14,7 @@ How to add a new repository to the Enclii platform for auto-deploy, deployment t
 
 ## Prerequisites
 
-- GitHub repository under `madfam-org` (or with webhook access)
+- GitHub repository whose pushes reach Enclii through a [GitHub webhook](./WEBHOOK_SETUP_GUIDE.md), on the organisation or on the repository. Onboarding does not create it; the `github_push_delivery` step warns when no push has arrived
 - `ENCLII_CALLBACK_TOKEN` secret configured in the repo's GitHub Actions
 - `MADFAM_BOT_PAT` secret for GHCR image push
 - **Automation team access** — the `automation` team (which includes `madfam-bot`) must have `write` (push) access to the repo for CI digest commits. The org default is `read`, so new repos do NOT inherit write access automatically. Grant it with:
@@ -112,6 +112,11 @@ spec:
         group: My Project
 ```
 
+To keep a project off the public status page, write `status: {enabled: false}`.
+Leaving the `status` block out does not do that: without it, every declared
+domain gets an entry. See
+[Take a project off the page](../runbooks/STATUS_REGENERATE.md#take-a-project-off-the-page).
+
 ### Network Section Reference
 
 The `network.services` section auto-generates Kubernetes NetworkPolicies during onboarding:
@@ -132,6 +137,25 @@ needs inference, not isolated application kernels. This network permission
 does not grant inference authority: use an independent organization-bound
 Janua machine edge with audience `selva-office` and scope `selva:infer`.
 Never forward a person's application/resource token to inference.
+
+### Domain Items
+
+The key that holds the hostname depends on the document:
+
+| Document | Where | Key |
+|----------|-------|-----|
+| `kind: Service` | `spec.domains[]` | `name` |
+| `kind: Project` | `spec.services[].domains[]` | `host` |
+
+An item written with another key (`- domain: app.example.com`, for example)
+declares no hostname. Enclii does not guess: nothing is provisioned for the item
+and it gets no status page entry. Onboarding and `enclii onboard ensure` fail
+the `manifest_domains` step and name each item, and
+`enclii ops domains reconcile` lists it as skipped with the reason.
+
+Correcting the key is what puts the hostname under Enclii. From the next push,
+its DNS record and tunnel route are managed from the manifest, so check first
+how a hostname that is already live is served.
 
 `janua` similarly permits its internal API pods on TCP 8080; the service
 transport is `http://janua-api.janua.svc.cluster.local:80`. Browser authorization
@@ -242,8 +266,10 @@ The onboarding pipeline executes a multi-step provisioning workflow:
 
 **Status reporting**: The response includes `step_results` and an overall `status`:
 - `completed` — all steps succeeded
-- `partial` — non-critical steps failed (domain provisioning, secrets, R2, postgres)
+- `partial` — non-critical steps failed (domain items without a hostname, domain provisioning, secrets, R2, postgres)
 - `failed` — a critical step failed (namespace creation or ArgoCD config commit)
+
+A step can also be a `warning`, which leaves the overall status alone. `github_push_delivery` is one when no push from the repository has reached Enclii; see the [webhook guide](./WEBHOOK_SETUP_GUIDE.md#is-a-repository-covered).
 
 ### Preflight Validation
 

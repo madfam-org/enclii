@@ -35,12 +35,20 @@ once the server-side provider adapter supports the operation.`,
 		{name: "zones", short: "Inspect the account's Cloudflare zone inventory", readOnly: true},
 		{name: "zone-add-apply", short: "Create the Cloudflare zone for an apex domain", readOnly: false},
 		{name: "zone-settings-apply", short: "Apply Enclii's HTTPS posture to a zone", readOnly: false},
+		{name: "web-analytics-apply", short: "Turn Cloudflare's automatic Web Analytics beacon injection on or off for a zone", readOnly: false},
 		{name: "dns", short: "Inspect or plan DNS record changes", readOnly: true},
 		{name: "dns-apply", short: "Apply DNS record changes", readOnly: false},
+		{name: "redirects", short: "Inspect a zone's Redirect Rules and forwarding Page Rules", readOnly: true},
+		{name: "redirect-apply", short: "Create or replace the Redirect Rule for one host", readOnly: false},
 		{name: "tunnels", short: "Inspect tunnel route inventory", readOnly: true},
+		// tunnel, r2-bucket and access are the estate pages (tenant zero only):
+		// with no argument each lists the account's resources of its kind.
+		{name: "tunnel", short: "List the account's tunnels, or read one by UUID: connectors, configuration, routes (tenant zero only)", readOnly: true},
 		{name: "tunnels-apply", short: "Reconcile junction tunnel routes to correct K8s backends", readOnly: false},
-		{name: "access", short: "Inspect or plan Access policy changes", readOnly: true},
-		{name: "r2", short: "Inspect or plan R2 bucket changes", readOnly: true},
+		{name: "route-delete", short: "Retire one hostname: remove its platform tunnel route and its tunnel DNS record", readOnly: false},
+		{name: "access", short: "List Access applications, or read one by id: policies and the hostnames it secures (tenant zero only)", readOnly: true},
+		{name: "r2", short: "Read R2 usage: operations by call type and class, hourly shape, storage", readOnly: true},
+		{name: "r2-bucket", short: "List R2 buckets, or read one by name: public access, month-to-date usage, what uses it (tenant zero only)", readOnly: true},
 		{name: "hostnames", short: "Inspect custom hostname verification", readOnly: true},
 		{name: "credentials", short: "Inspect Cloudflare provider credential readiness", readOnly: true},
 	}))
@@ -70,11 +78,18 @@ once the server-side provider adapter supports the operation.`,
 		{name: "domain-dns-apply", short: "Apply Resend DNS records via Cloudflare", readOnly: false},
 		{name: "send-test-apply", short: "Send a test email via Resend", readOnly: false},
 	}))
-	cmd.AddCommand(newProviderCommand(cfg, "hetzner", "Hetzner Robot/Cloud nodes, LB, vSwitch, and storage", []providerAction{
+	// The hetzner provider is the operating organization's own estate: the
+	// server answers it to tenant zero only (platform rank and membership of
+	// the operating team).
+	cmd.AddCommand(newProviderCommand(cfg, "hetzner", "Hetzner Robot/Cloud nodes, LB, vSwitch, and Storage Boxes (tenant zero only)", []providerAction{
 		{name: "nodes", short: "Inspect server inventory, labels, taints, and capacity", readOnly: true},
 		{name: "lb", short: "Inspect or plan DR load balancer fallback", readOnly: true},
 		{name: "vswitch", short: "Inspect or plan vSwitch/private network changes", readOnly: true},
-		{name: "storage", short: "Inspect Storage Box state and backup targets", readOnly: true},
+		{name: "storage", short: "List Storage Boxes, or read one by id: usage, snapshots, subaccounts, folders, backup streams", readOnly: true},
+		{name: "storage-snapshot-apply", short: "Take a manual snapshot of a Storage Box", readOnly: false},
+		{name: "storage-protection-apply", short: "Turn a Storage Box's delete protection on or off", readOnly: false},
+		{name: "storage-snapshot-plan-apply", short: "Enable or change a Storage Box's automatic snapshot plan", readOnly: false},
+		{name: "storage-writer-apply", short: "Give a backup stream its own Storage Box subaccount and in-cluster writer", readOnly: false},
 		{name: "firewall", short: "Inspect or plan firewall changes", readOnly: true},
 	}))
 	return cmd
@@ -105,6 +120,10 @@ func newProviderCommand(cfg *config.Config, provider, short string, actions []pr
 		Short: short,
 	}
 	for _, action := range actions {
+		if provider == "cloudflare" && action.name == "r2" {
+			cmd.AddCommand(newProviderCloudflareR2Command(cfg))
+			continue
+		}
 		if action.readOnly {
 			cmd.AddCommand(newProviderReadCommand(cfg, provider, action.name, action.short))
 		} else {
@@ -151,6 +170,18 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 	var recipient string
 	var allowRepoint []string
 	var expectPlan string
+	var allowPendingZone bool
+	var redirectTo string
+	var redirectStatus string
+	var preservePath bool
+	var preserveQuery bool
+	var includeSubdomains bool
+	var allowLiveRecords bool
+	var snapshotDescription string
+	var deleteProtection string
+	var injection string
+	var snapshotPlan snapshotPlanFlags
+	var stream string
 	cmd := &cobra.Command{
 		Use:   action + " [target]",
 		Short: short,
@@ -196,6 +227,57 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 			if strings.TrimSpace(expectPlan) != "" {
 				extra["expect_plan"] = strings.TrimSpace(expectPlan)
 			}
+			if allowPendingZone {
+				extra["allow_pending_zone"] = "true"
+			}
+			if provider == "cloudflare" && action == "redirect-apply" {
+				if strings.TrimSpace(redirectTo) == "" {
+					return &exitcodes.ValidationError{Err: fmt.Errorf("--to is required: redirect-apply needs the URL the host redirects to, e.g. https://new.example.com")}
+				}
+				extra["to"] = strings.TrimSpace(redirectTo)
+				if redirectStatus != "" {
+					extra["status"] = redirectStatus
+				}
+				// Always sent, so the server never has to guess what an
+				// absent value meant for a rule that changes where visitors go.
+				extra["preserve_path"] = fmt.Sprintf("%t", preservePath)
+				extra["preserve_query"] = fmt.Sprintf("%t", preserveQuery)
+				extra["include_subdomains"] = fmt.Sprintf("%t", includeSubdomains)
+				if allowLiveRecords {
+					extra["allow_live_records"] = "true"
+				}
+			}
+			if provider == "hetzner" && action == "storage-snapshot-apply" && strings.TrimSpace(snapshotDescription) != "" {
+				extra["description"] = strings.TrimSpace(snapshotDescription)
+			}
+			if provider == "cloudflare" && action == "web-analytics-apply" {
+				switch strings.ToLower(strings.TrimSpace(injection)) {
+				case "on", "off":
+					extra["injection"] = strings.ToLower(strings.TrimSpace(injection))
+				default:
+					return &exitcodes.ValidationError{Err: fmt.Errorf("--injection must be on or off")}
+				}
+			}
+			if provider == "hetzner" && action == "storage-protection-apply" {
+				switch strings.ToLower(strings.TrimSpace(deleteProtection)) {
+				case "on", "off":
+					extra["delete_protection"] = strings.ToLower(strings.TrimSpace(deleteProtection))
+				default:
+					return &exitcodes.ValidationError{Err: fmt.Errorf("--delete-protection must be on or off")}
+				}
+			}
+			if provider == "hetzner" && action == "storage-snapshot-plan-apply" {
+				if err := snapshotPlan.addArgs(cmd, extra); err != nil {
+					return err
+				}
+			}
+			if provider == "hetzner" && action == "storage-writer-apply" {
+				value, err := validateWriterStream(stream)
+				if err != nil {
+					return err
+				}
+				extra["stream"] = value
+			}
 			if provider == "resend" && action == "send-test-apply" {
 				to, err := validateSendTestRecipient(recipient)
 				if err != nil {
@@ -222,6 +304,24 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 		// explicit, auditable way to overwrite one instead.
 		cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite an existing record of this type at this name instead of adding another (TXT/MX/NS/SRV)")
 	}
+	if provider == "cloudflare" && (action == "dns-apply" || action == "redirect-apply") {
+		// The server has always accepted allow_pending_zone; without a flag
+		// the only way to send it was a hand-written API request. Staging
+		// ahead of a nameserver move is the case that needs it.
+		cmd.Flags().BoolVar(&allowPendingZone, "allow-pending-zone", false,
+			"Stage the change in a zone the registrar has not delegated yet; it stays inert until the nameservers move")
+	}
+	if provider == "cloudflare" && action == "redirect-apply" {
+		cmd.Long = redirectApplyLong
+		cmd.Flags().StringVar(&redirectTo, "to", "", "URL the host redirects to, e.g. https://new.example.com (required)")
+		cmd.Flags().StringVar(&redirectStatus, "status", "", "Redirect status: 301 (default) or 302")
+		cmd.Flags().BoolVar(&preservePath, "preserve-path", true, "Append the request path to the destination")
+		cmd.Flags().BoolVar(&preserveQuery, "preserve-query", true, "Carry the request query string onto the destination")
+		cmd.Flags().BoolVar(&includeSubdomains, "include-subdomains", false, "Also redirect every name under the host (www and the rest)")
+		cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite the Redirect Rule this operation wrote for this host (never a rule in another form)")
+		cmd.Flags().BoolVar(&allowLiveRecords, "allow-live-records", false,
+			"Allow a rule that captures DNS records which are not placeholders (names that may serve something today)")
+	}
 	if provider == "cloudflare" && action == "tunnels-apply" {
 		cmd.Long = tunnelsApplyLong
 		// Repeatable and per hostname on purpose: there is no project-wide
@@ -230,6 +330,35 @@ func newProviderActionCommand(cfg *config.Config, provider, action, short string
 			"Permit repointing this hostname away from the backend serving it now (repeat per hostname)")
 		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
 			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run)")
+	}
+	if provider == "cloudflare" && action == "route-delete" {
+		cmd.Long = routeDeleteLong
+		// The apply executes only the reviewed plan: it is refused without --expect-plan.
+		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
+			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run; required to apply)")
+	}
+	if provider == "hetzner" && strings.HasPrefix(action, "storage-") && strings.HasSuffix(action, "-apply") {
+		// Every Storage Box apply takes the box id as the target and executes
+		// only the reviewed plan: the apply is refused without --expect-plan.
+		cmd.Flags().StringVar(&expectPlan, "expect-plan", "",
+			"Refuse the apply unless the current plan's fingerprint matches this one (from the dry run; required to apply)")
+	}
+	if provider == "hetzner" && action == "storage-snapshot-apply" {
+		cmd.Flags().StringVar(&snapshotDescription, "description", "", "Snapshot description (default: Enclii manual snapshot)")
+	}
+	if provider == "hetzner" && action == "storage-protection-apply" {
+		cmd.Flags().StringVar(&deleteProtection, "delete-protection", "", "Desired delete protection: on or off (required)")
+	}
+	if provider == "cloudflare" && action == "web-analytics-apply" {
+		cmd.Flags().StringVar(&injection, "injection", "", "Cloudflare's automatic Web Analytics beacon injection: on or off (required)")
+	}
+	if provider == "hetzner" && action == "storage-snapshot-plan-apply" {
+		cmd.Long = snapshotPlanApplyLong
+		snapshotPlan.register(cmd)
+	}
+	if provider == "hetzner" && action == "storage-writer-apply" {
+		cmd.Long = writerApplyLong
+		cmd.Flags().StringVar(&stream, "stream", "", "Backup stream to enroll: "+strings.Join(writerStreams, " or ")+" (required)")
 	}
 	if provider == "porkbun" && action == "dns-apply" {
 		cmd.Flags().StringVar(&recordType, "type", "", "DNS record type (default: CNAME)")
@@ -295,6 +424,67 @@ Examples:
 
   # Plan for one hostname (dry run)
   enclii providers cloudflare tunnels-apply app.example.com --project my-project`
+
+const routeDeleteLong = `Retire one public hostname from the platform tunnel.
+
+Removes every ingress rule for the hostname from the tunnel switchyard-api
+routes through, and deletes the hostname's DNS records that point at that
+tunnel. The catch-all rule is never touched; TXT, MX and other record types at
+the name are not read or changed. Needs the platform operator rank, for the dry
+run too.
+
+The dry run (the default) prints the plan: the rules it would remove, the
+records it would delete and a plan_fingerprint. The apply re-reads the same
+state and executes only that plan:
+
+  - a hostname an Enclii service or junction declares is refused: retire it
+    there instead;
+  - an A, AAAA or CNAME record at the name that does not point at the platform
+    tunnel is refused (it serves something this operation does not own);
+  - a tunnel configuration without a catch-all rule last is refused;
+  - --expect-plan is required, and the apply is refused if the plan changed.
+
+Examples:
+  # Plan (dry run)
+  enclii providers cloudflare route-delete old.example.com
+
+  # Apply the reviewed plan
+  enclii providers cloudflare route-delete old.example.com --apply \
+    --expect-plan <plan_fingerprint> --reason "retired with the product"`
+
+const redirectApplyLong = `Create or replace the Redirect Rule that answers for one host.
+
+The target is the host that should redirect. The rule answers at the edge, so
+the host must keep a proxied DNS record; no origin is contacted. Needs the
+platform operator rank, for the dry run too.
+
+The dry run (the default) reads the zone once and prints the plan: every
+Redirect Rule already in the zone, where the new rule would land in that
+ordered list, any Page Rule that already forwards the host, and the DNS
+records the rule would capture. The apply executes that same plan.
+
+  - A hostname an Enclii service declares (the host, or with
+    --include-subdomains any name under it) is refused. No flag overrides it.
+  - A captured A, AAAA or CNAME record that is not a placeholder (an A/AAAA
+    in a documentation range or the discard prefix) is refused unless
+    --allow-live-records is given.
+  - The destination must be https, with a hostname (no port, no IP address)
+    in a zone the platform manages.
+  - The same redirect already in place is a noop, whether it is a Redirect Rule
+    or a Page Rule: a second rule is never stacked on the first.
+  - A different Redirect Rule for the same host is refused unless --replace is
+    given, and the refusal names what would be overwritten. --replace only
+    overwrites a rule in one of the two forms this operation writes; any other
+    rule that names the host is refused.
+  - A Page Rule that forwards the host somewhere else blocks the plan. Redirect
+    Rules are evaluated first, so a new one would take the host over.
+
+Examples:
+  # Plan a redirect for one host (dry run)
+  enclii providers cloudflare redirect-apply old.example.com --to https://new.example.com
+
+  # Plan a redirect for a whole alias domain: the apex and every subdomain
+  enclii providers cloudflare redirect-apply alias.example --to https://canonical.example --include-subdomains`
 
 func providerPath(provider, action string) string {
 	return fmt.Sprintf("/v1/providers/%s/%s", provider, strings.ReplaceAll(action, "_", "-"))

@@ -1,0 +1,11 @@
+The track, as three patterns that are each repeated across the window: the
+rail, the sleepers under it, and the grass and flowers along the ballast.
+
+glyphs
+|=
+|_|__|_
+|  ,   .;.    ,,   *   ,;   ,    v;,   ,.   *   ,
+paint
+|s
+|dddddd
+|  m   mmm    mm   v   mm   m    mmm   mm   b   m

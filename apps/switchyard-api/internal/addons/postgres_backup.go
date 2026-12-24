@@ -235,6 +235,12 @@ func buildBackupEgressPolicy(namespace, resourceName string) *networkingv1.Netwo
 	}
 }
 
+// unrenderedTemplateValue is what External Secrets 0.9.11 writes for a
+// template key whose Vault property is missing: its v2 template engine does
+// not set missingkey=error. A Secret holding it was created from a credential
+// that does not exist, so it counts as missing.
+const unrenderedTemplateValue = "<no value>"
+
 // backupCredentialsReady checks that the source credential Secret exists and
 // carries both keys with a value. No value is returned or logged.
 func (p *PostgresProvisioner) backupCredentialsReady(ctx context.Context) error {
@@ -261,6 +267,9 @@ func (p *PostgresProvisioner) backupCredentialVersion(ctx context.Context) (stri
 	for _, key := range backupCredentialKeys {
 		if len(secret.Data[key]) == 0 {
 			return "", fmt.Errorf("%w (key %s absent or empty)", ErrBackupCredentialsMissing, key)
+		}
+		if strings.Contains(string(secret.Data[key]), unrenderedTemplateValue) {
+			return "", fmt.Errorf("%w (key %s holds an unrendered template value: its Vault property is missing)", ErrBackupCredentialsMissing, key)
 		}
 		sum.Write([]byte(key))
 		sum.Write([]byte{0})

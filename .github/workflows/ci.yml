@@ -24,7 +24,7 @@ on:
         type: string
 
 env:
-  GO_VERSION: '1.26.11'
+  GO_VERSION: '1.26.12'
   NODE_VERSION: '22'
 
 # Keep only the newest proof for a PR. Non-PR runs have distinct groups so
@@ -67,6 +67,9 @@ jobs:
           PGPASSWORD: synthetic-proof # pragma: allowlist secret (disposable loopback fixture)
           ENCLII_RUNTIME_POSTGRES_PROOF_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
         run: go test -count=1 -run '^TestRuntimeBootstrapOnNativePostgres$' ./internal/addons
+      - name: Prove Depot member reads with PostgreSQL 16 and native PostgREST
+        working-directory: apps/switchyard-api
+        run: go test -tags depot_native -count=1 -run '^TestNativeMemberReads$' ./internal/depotidentity
 
   blueprint-publisher-contract:
     name: Blueprint publisher gates
@@ -292,11 +295,16 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install PyYAML
-        run: pip install pyyaml
+      - name: Install PyYAML and pytest
+        run: pip install pyyaml pytest
 
       - name: Run NetworkPolicy port lint
         run: python3 scripts/check-networkpolicy-ports.py infra/k8s/
+
+      # The lint's own tests. No workflow ran them until 2026-12: a checker
+      # that stops detecting passes the step above on a clean tree.
+      - name: Run NetworkPolicy port lint tests
+        run: pytest tests/scripts/test_check_networkpolicy_ports.py -v
 
   dependabot-secret-trap-lint:
     name: Dependabot secret-trap lint
@@ -322,6 +330,10 @@ jobs:
 
       - name: Run Dependabot secret-trap lint
         run: python3 scripts/check-dependabot-secret-traps.py .github/workflows/
+
+      # The lint's own tests, including the real regression it was written for.
+      - name: Run Dependabot secret-trap lint tests
+        run: pytest tests/scripts/test_check_dependabot_secret_traps.py -v
 
       # The label merge train runs its github-script body under node against an
       # in-memory GitHub. It must merge with the App token (or the legacy PAT),
@@ -456,6 +468,13 @@ jobs:
       - name: Run pgBackRest restore drill tests
         run: pytest tests/scripts/test_pgbackrest_restore_drill.py tests/scripts/test_pgbackrest_version_parity.py -v
 
+      # The Storage Box writers (RFC 0102 IR-7/IR-10): no repo2 option in the
+      # shared pgbackrest.conf, writer Secrets only from explicit Vault
+      # properties (ESO 0.9.11 renders a missing template key as "<no value>"),
+      # never the subaccount password, and the labels the Storage Box page reads.
+      - name: Run Storage Box writer guards
+        run: pytest tests/scripts/test_storage_box_writers.py -v
+
       # switchyard-api and roundhouse both build cosign from source and raise
       # its vulnerable dependencies with `go get` floors. The two copies must
       # stay identical and every floor must meet its advisory's fixed version
@@ -470,6 +489,13 @@ jobs:
       # --expect-plan binding, run in restore-drill-lint.
       - name: Run addon backup wiring tests
         run: pytest tests/scripts/test_addon_backup_wiring.py -v
+
+      # ESO 0.9.11 renders a template key missing from the provider data as
+      # "<no value>" and creates the Secret anyway, so every ExternalSecret
+      # template must read only explicit `data` entries (a missing property
+      # then fails the sync), never a `dataFrom` extract.
+      - name: Run ExternalSecret template source guard
+        run: pytest tests/scripts/test_externalsecret_template_sources.py -v
 
       # The Redpanda chart renders a limit and no request, so the request
       # defaulted to a full core per broker (3000m reserved, 80m used). The
@@ -1658,10 +1684,11 @@ jobs:
   detect-changes:
     name: Detect Changes (Conservation Law)
     runs-on: ubuntu-24.04
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     outputs:
       matrix: ${{ steps.build-matrix.outputs.matrix }}
       has_changes: ${{ steps.build-matrix.outputs.has_changes }}
+      targeted_dispatch: ${{ steps.build-matrix.outputs.targeted_dispatch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1669,6 +1696,9 @@ jobs:
 
       - name: Build service matrix from services.json
         id: build-matrix
+        env:
+          REQUESTED_SERVICES: ${{ inputs.services }}
+          FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           echo "🔍 Conservation Law - Building change matrix from services.json..."
 
@@ -1678,25 +1708,34 @@ jobs:
           echo "$CHANGED_FILES"
           echo ""
 
-          # Drain each matcher input instead of grep -q: an early match can
-          # SIGPIPE its writer under pipefail and silently skip a required build
-          # when the changed-file/request list exceeds a pipe buffer.
-          # Build matrix of changed services
+          # Drain changed-file matcher input instead of grep -q to avoid
+          # SIGPIPE under pipefail when the list exceeds a pipe buffer.
           SERVICES_JSON=$(cat services.json)
           MATRIX_INCLUDE="[]"
+          REQUESTED_NAMES="[]"
+          TARGETED_DISPATCH=false
           FORCE_ALL=false
-          REQUESTED_SERVICES="${{ github.event.inputs.services || '' }}"
 
-          if printf '%s\n' "$CHANGED_FILES" | grep -Fx 'services.json' >/dev/null; then
-            echo "services.json changed; rebuilding every registered service"
-            FORCE_ALL=true
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$REQUESTED_SERVICES" ]; then
+            # Treat the workflow input as data. An invalid token refuses the
+            # entire selection before the matrix or pin intent is emitted.
+            REQUESTED_NAMES=$(jq -ce --arg requested "$REQUESTED_SERVICES" '
+              ($requested | split(",") | map(gsub("^[ \t]+|[ \t]+$"; ""))) as $names |
+              [.services[].name] as $registered |
+              if any($names[]; . as $name | ($registered | index($name)) == null) then
+                error("services must be a comma-separated list of exact registered service names")
+              else $names end
+            ' <<< "$SERVICES_JSON")
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force_build || 'false' }}" = "true" ]; then
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_BUILD" = "true" ]; then
             echo "workflow_dispatch force_build=true; rebuilding every registered service"
             FORCE_ALL=true
-          fi
-          if [ -n "$REQUESTED_SERVICES" ]; then
-            echo "workflow_dispatch requested services: $REQUESTED_SERVICES"
+          elif [ "$REQUESTED_NAMES" != "[]" ]; then
+            TARGETED_DISPATCH=true
+          elif printf '%s\n' "$CHANGED_FILES" | grep -Fx 'services.json' >/dev/null; then
+            echo "services.json changed; rebuilding every registered service"
+            FORCE_ALL=true
           fi
 
           while IFS= read -r line; do
@@ -1740,8 +1779,8 @@ jobs:
             CHANGED=false
             if [ "$FORCE_ALL" == "true" ]; then
               CHANGED=true
-            elif [ -n "$REQUESTED_SERVICES" ]; then
-              if printf '%s\n' "$REQUESTED_SERVICES" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -Fx "$NAME" >/dev/null; then
+            elif [ "$TARGETED_DISPATCH" = "true" ]; then
+              if jq -e --arg name "$NAME" 'index($name) != null' <<< "$REQUESTED_NAMES" >/dev/null; then
                 CHANGED=true
               fi
             else
@@ -1796,6 +1835,7 @@ jobs:
             echo "has_changes=true" >> $GITHUB_OUTPUT
             echo "matrix=$(echo "{\"include\":$MATRIX_INCLUDE}" | jq -c '.')" >> $GITHUB_OUTPUT
           fi
+          echo "targeted_dispatch=$TARGETED_DISPATCH" >> "$GITHUB_OUTPUT"
 
   # =============================================================================
   # MATRIX DOCKER BUILD: Single template builds any service from services.json
@@ -1810,7 +1850,8 @@ jobs:
       (needs.ui-tests.result == 'success') &&
       (needs.ecosystem-e2e.result == 'success' || needs.ecosystem-e2e.result == 'skipped') &&
       needs.detect-changes.outputs.has_changes == 'true' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
       packages: write
@@ -2114,7 +2155,8 @@ jobs:
       contains(fromJSON('["success", "failure"]'), needs.docker-build.result) &&
       github.ref == 'refs/heads/main' &&
       needs.detect-changes.outputs.has_changes == 'true' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.force_build == 'true'))
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
+        (inputs.force_build == true || needs.detect-changes.outputs.targeted_dispatch == 'true')))
     permissions:
       contents: write
       packages: read
@@ -2187,9 +2229,9 @@ jobs:
           MATRIX: ${{ needs.detect-changes.outputs.matrix }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          UPDATED=0
-          MODIFIED_FILES=""
-          PINNED_NAMES=""
+          set -o pipefail
+          declare -a VERIFIED_NAMES=()
+          declare -A PIN_DIR PIN_ALIAS PIN_REF PIN_DIGEST PIN_BASELINE BLOCKED_PINS
           UNPINNED_FILE=/tmp/unpinned.tsv
           : > "$UNPINNED_FILE"
 
@@ -2197,6 +2239,21 @@ jobs:
           unpinned() {
             printf '%s\t%s\n' "$1" "$2" >> "$UNPINNED_FILE"
             echo "::error title=Built but NOT pinned: $1::$2. The image was built but its digest is not pinned, so it does not deploy. Sibling services still pin."
+          }
+
+          # The runner checks out the latest main for publication, which can
+          # already include another build's pins. Take baselines from this
+          # run's actual build commit even when the checkout is shallow.
+          if ! git cat-file -e "${GITHUB_SHA:?}^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          fi
+
+          image_entry() {
+            yq -o=json '.' - | jq -cS -s --arg alias "$1" '
+              if length != 1 or (.[0] | type) != "object" then error("expected one kustomization") else .[0] end |
+              if .images == null or (.images | type) == "array" then (.images // []) else error("expected images array") end |
+              [.[] | select(.name == $alias)] |
+              if length > 1 then error("duplicate image alias") else .[0] end'
           }
 
           # Get list of services that were actually built (from the matrix)
@@ -2275,35 +2332,24 @@ jobs:
               continue
             fi
 
-            echo "Updating ${NAME} in ${KUSTOMIZATION}: signed digest=${DIGEST}"
-            (cd "${KUSTOMIZATION}" && kustomize edit set image "${KUSTOMIZE_IMAGE}=ghcr.io/${REPOSITORY}/${IMAGE}@${DIGEST}")
-            UPDATED=$((UPDATED + 1))
-            PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
             KUST_FILE="${KUSTOMIZATION}/kustomization.yaml"
-            if ! echo "$MODIFIED_FILES" | grep -q "$KUST_FILE"; then
-              MODIFIED_FILES="$MODIFIED_FILES $KUST_FILE"
+            if ! BASELINE=$(git show "${GITHUB_SHA}:${KUST_FILE}" | image_entry "$KUSTOMIZE_IMAGE"); then
+              unpinned "$NAME" "could not verify the build source's kustomization image entry"
+            else
+              VERIFIED_NAMES+=("$NAME")
+              PIN_DIR["$NAME"]="$KUSTOMIZATION"
+              PIN_ALIAS["$NAME"]="$KUSTOMIZE_IMAGE"
+              PIN_REF["$NAME"]="ghcr.io/${REPOSITORY}/${IMAGE}"
+              PIN_DIGEST["$NAME"]="$DIGEST"
+              PIN_BASELINE["$NAME"]="$BASELINE"
             fi
           done
 
-          echo "Updated $UPDATED service digest(s)"
-          echo "UPDATED=$UPDATED" >> $GITHUB_ENV
-          echo "MODIFIED_FILES=$MODIFIED_FILES" >> $GITHUB_ENV
-
           EXPECTED=$(echo "$BUILT_NAMES" | wc -l | tr -d ' ')
-          if [ "$UPDATED" -lt "$EXPECTED" ]; then
-            echo "::warning::Only $UPDATED/$EXPECTED built service digests will be pinned; the job fails after pushing them (see the job summary)"
-          fi
-
-          if [ "$UPDATED" -eq 0 ]; then
+          if [ "${#VERIFIED_NAMES[@]}" -eq 0 ]; then
             echo "::error::No digests resolved despite $EXPECTED services built"
             exit 1
           fi
-
-          # Save modified kustomization files for retry
-          for f in $MODIFIED_FILES; do
-            BACKUP="/tmp/$(echo "$f" | tr '/' '_')"
-            cp "$f" "$BACKUP"
-          done
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -2315,13 +2361,35 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
 
-            # Re-apply our digest changes on top of latest remote
-            for f in $MODIFIED_FILES; do
-              BACKUP="/tmp/$(echo "$f" | tr '/' '_')"
-              cp "$BACKUP" "$f"
+            # Replay only verified aliases against the current tree. A
+            # different pin for the same alias has unknown ordering relative
+            # to this build. Hold that service and publish unaffected siblings.
+            PINNED_NAMES=""
+            UPDATED=0
+            for NAME in "${VERIFIED_NAMES[@]}"; do
+              if [ -n "${BLOCKED_PINS[$NAME]:-}" ]; then
+                continue
+              fi
+              KUST_FILE="${PIN_DIR[$NAME]}/kustomization.yaml"
+              if ! CURRENT=$(image_entry "${PIN_ALIAS[$NAME]}" < "$KUST_FILE"); then
+                unpinned "$NAME" "could not verify the current kustomization image entry"
+                BLOCKED_PINS["$NAME"]=1
+              elif jq -e --arg ref "${PIN_REF[$NAME]}" --arg digest "${PIN_DIGEST[$NAME]}" \
+                '.digest == $digest and (.newName // .name) == $ref and (.newTag // "") == "" and (.tagSuffix // "") == ""' \
+                <<< "$CURRENT" >/dev/null; then
+                PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
+              elif [ "$CURRENT" != "${PIN_BASELINE[$NAME]}" ]; then
+                unpinned "$NAME" "the same image entry changed after this build source; build from fresh main"
+                BLOCKED_PINS["$NAME"]=1
+              else
+                echo "Updating ${NAME} in ${PIN_DIR[$NAME]}: signed digest=${PIN_DIGEST[$NAME]}"
+                (cd "${PIN_DIR[$NAME]}" && kustomize edit set image "${PIN_ALIAS[$NAME]}=${PIN_REF[$NAME]}@${PIN_DIGEST[$NAME]}")
+                git add -- "$KUST_FILE"
+                PINNED_NAMES="${PINNED_NAMES:+$PINNED_NAMES }${NAME}"
+                UPDATED=$((UPDATED + 1))
+              fi
             done
 
-            git add $MODIFIED_FILES
             if git diff --staged --quiet; then
               echo "No changes to commit"
               PUSHED=1
@@ -2339,6 +2407,10 @@ jobs:
           done
           if [ "$PUSHED" -ne 1 ]; then
             echo "::error::Failed to push digest pins after 3 attempts; nothing from this run is pinned"
+            exit 1
+          fi
+          if [ -z "$PINNED_NAMES" ]; then
+            echo "::error::No verified digest was safe to pin on current main"
             exit 1
           fi
           # Only services whose pin is on main. report-lifecycle reads this.
@@ -2384,75 +2456,41 @@ jobs:
           echo "All ${BUILT} built service(s) pinned."
 
   # =============================================================================
-  # DEPLOYMENT VERIFICATION: Validate ArgoCD sync and smoke test production
+  # DEPLOYMENT VERIFICATION: is what was just pinned the thing that answers?
   # =============================================================================
+  # Runs after the pin, because the pin is what deploys. No cluster credential:
+  # the API reports the commit its image was built from, so the rollout is read
+  # from outside. A pinned service that reports no commit is named as not
+  # verified rather than counted as deployed.
   verify-deployment:
-    name: Verify Deployment Trigger
+    name: Verify Deployment
     runs-on: ubuntu-24.04
-    needs: [docker-build, detect-changes]
+    timeout-minutes: 20
+    needs: [commit-digests]
+    # commit-digests fails when one built service was not pinned, with its
+    # siblings' pins already on main: those are still verified.
     if: |
       always() &&
-      needs.docker-build.result == 'success' &&
+      needs.commit-digests.outputs.pinned != '' &&
       github.ref == 'refs/heads/main'
-
+    permissions:
+      contents: read
+    env:
+      PINNED: ${{ needs.commit-digests.outputs.pinned }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup and Validate kubectl
-        id: kubectl-setup
-        run: |
-          # Check if KUBECONFIG_PRODUCTION secret is configured
-          KUBECONFIG_B64="${{ secrets.KUBECONFIG_PRODUCTION }}"
-
-          if [ -z "$KUBECONFIG_B64" ]; then
-            echo "⚠️  KUBECONFIG_PRODUCTION secret not configured"
-            echo "   Deployment verification will be skipped"
-            echo "   To enable: Add KUBECONFIG_PRODUCTION secret with base64-encoded kubeconfig"
-            echo "has_cluster_access=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          # Setup kubeconfig
-          mkdir -p ~/.kube
-          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
-          chmod 600 ~/.kube/config
-
-          # Validate cluster connectivity (5s timeout)
-          if kubectl cluster-info --request-timeout=5s &>/dev/null; then
-            echo "✅ Cluster access verified"
-            echo "has_cluster_access=true" >> $GITHUB_OUTPUT
-          else
-            echo "⚠️  Cannot connect to cluster (kubeconfig may be invalid or cluster unreachable)"
-            echo "   Deployment verification will be skipped"
-            echo "has_cluster_access=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Wait for ArgoCD sync
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "⏳ Waiting 30s for ArgoCD to detect digest changes..."
-          sleep 30
-
-      - name: Check ArgoCD Application Status
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "🔍 Checking ArgoCD applications..."
-          kubectl get applications -n argocd -o wide
-
-      - name: Check Image Updates (dynamic from services.json)
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "📋 Checking current images in deployments..."
-          SERVICES_JSON=$(cat services.json)
-          echo "$SERVICES_JSON" | jq -r '.services[] | select(.deploy_check != null) | .deploy_check' | while read deploy; do
-            IMAGE=$(kubectl get deployment "$deploy" -n enclii -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || echo "not found")
-            echo "  $deploy: $IMAGE"
-          done
+      - name: Wait for the API to run this build
+        if: contains(format(' {0} ', needs.commit-digests.outputs.pinned), ' switchyard-api ')
+        env:
+          WANT_COMMIT: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/verify-api-rollout.sh
 
       - name: Production smoke test
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
+        if: always()
         run: |
-          echo "🏥 Running production smoke tests..."
+          echo "Running production smoke tests..."
           FAILED=0
           for url in https://api.enclii.dev/health https://app.enclii.dev https://auth.madfam.io/health; do
             echo "Checking $url..."
@@ -2462,40 +2500,29 @@ jobs:
                 SUCCESS=1
                 break
               fi
-              echo "  ⏳ Attempt $attempt failed, retrying in 10s..."
+              echo "  Attempt $attempt failed, retrying in 10s..."
               sleep 10
             done
             if [ $SUCCESS -eq 1 ]; then
-              echo "  ✅ $url"
+              echo "  ok: $url"
             else
-              echo "  ❌ FAILED: $url (after 3 attempts)"
+              echo "::error::smoke test failed after 3 attempts: $url"
               FAILED=1
             fi
           done
-          if [ $FAILED -eq 1 ]; then
-            echo "❌ Smoke tests failed!"
-            exit 1
+          exit $FAILED
+
+      - name: Name the services whose rollout was not verified
+        if: always()
+        run: |
+          UNVERIFIED=""
+          for name in $PINNED; do
+            [ "$name" = "switchyard-api" ] || UNVERIFIED="${UNVERIFIED:+$UNVERIFIED }$name"
+          done
+          if [ -n "$UNVERIFIED" ]; then
+            echo "::warning title=Rollout not verified::pinned, and not checked to be running: ${UNVERIFIED}"
+            echo "Pinned, rollout not verified: ${UNVERIFIED}" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "✅ All smoke tests passed"
-
-      - name: Validate NetworkPolicy Port Consistency
-        if: steps.kubectl-setup.outputs.has_cluster_access == 'true'
-        run: |
-          echo "🔍 Validating NetworkPolicy port consistency..."
-          ./scripts/validate-network-ports.sh || echo "⚠️  Port mismatches detected (non-blocking)"
-        continue-on-error: true
-
-      - name: Skip Notice
-        if: steps.kubectl-setup.outputs.has_cluster_access != 'true'
-        run: |
-          echo "ℹ️  Deployment verification skipped (no cluster access)"
-          echo ""
-          echo "To enable deployment verification:"
-          echo "  1. Generate kubeconfig with cluster access"
-          echo "  2. Base64 encode: cat kubeconfig | base64 -w0"
-          echo "  3. Add as repository secret: KUBECONFIG_PRODUCTION"
-          echo ""
-          echo "This job will pass but deployment status was not verified."
 
   # =============================================================================
   # LIFECYCLE EVENTS: Report build status to Enclii deployment tracking
@@ -2745,5 +2772,12 @@ jobs:
       - name: Run descheduler policy guard
         run: pytest tests/scripts/test_descheduler_policy.py -v
 
+      # infra/k8s/cross-namespace-rbac: Janua's inert inventory grants stay
+      # namespaced and bound to the Switchyard identity, and the directory's
+      # resource list is exact. This file ran in no workflow and was red on
+      # main through three merges (#1037, #1039, #1040) before anyone saw it.
+      - name: Run cross-namespace RBAC guard
+        run: pytest tests/scripts/test_janua_staging_rbac.py -v
+
       - name: Run workflow contract tests
-        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py -v -rs
+        run: pytest tests/scripts/test_digest_pin_push_retry.py tests/scripts/test_arc_runner_image_promotion.py tests/scripts/test_commit_digests_unpinned_gate.py tests/scripts/test_verify_api_rollout.py tests/scripts/test_arc_control_scheduling.py tests/scripts/test_arc_runner_requests.py tests/scripts/test_check_arc_runner_render_env.py tests/scripts/test_conservation_root_dependencies.py tests/scripts/test_build_publish_scan_gate.py tests/scripts/test_build_publish_pin_mode.py tests/scripts/test_gitops_argo_sync.py tests/scripts/test_script_tests_run_in_ci.py -v -rs

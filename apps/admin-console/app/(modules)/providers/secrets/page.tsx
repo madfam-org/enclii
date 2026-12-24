@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { opsApi } from '@/lib/provider-api'
 import { OperationPlanDialog } from '@/components/providers/operation-plan-dialog'
 import { Button } from '@enclii/ui-components/button'
-import { RefreshCw, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import type { OperatorResponse } from '@/types/providers'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 export default function ProvidersSecretsPage() {
   const [external, setExternal] = useState<OperatorResponse | null>(null)
@@ -39,7 +40,7 @@ export default function ProvidersSecretsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
+          <div className="p-2">
             <Lock className="size-5 text-primary" />
           </div>
           <div>
@@ -49,7 +50,7 @@ export default function ProvidersSecretsPage() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
-            <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={loading} />
             Refresh
           </Button>
           <Button size="sm" onClick={() => setSyncOpen(true)}>

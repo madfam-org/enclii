@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -12,9 +12,10 @@ import {
 import { Button } from '@enclii/ui-components/button'
 import { Input } from '@enclii/ui-components/input'
 import { Label } from '@enclii/ui-components/label'
-import { Loader2, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { CheckCircle2, AlertTriangle } from 'lucide-react'
 import { providerApi, opsApi } from '@/lib/provider-api'
 import type { OperatorResponse } from '@/types/providers'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 type OperationPlanDialogProps = {
   open: boolean
@@ -27,6 +28,21 @@ type OperationPlanDialogProps = {
   contract?: 'providers' | 'ops'
   requestBody: Record<string, unknown>
   onSuccess?: (resp: OperatorResponse) => void
+  /**
+   * Fields the apply needs from the reviewed plan, merged over requestBody
+   * (for example its plan fingerprint). Omitted: the apply sends requestBody.
+   */
+  applyBodyFromPlan?: (plan: OperatorResponse) => Record<string, unknown>
+  /** Whether the reviewed plan can be applied. Omitted: always. */
+  canApply?: (plan: OperatorResponse) => boolean
+  /**
+   * Inputs the plan is built from (requestBody follows them). They are locked
+   * once a plan exists, so the apply sends exactly what was reviewed; "Edit
+   * inputs" discards the plan and unlocks them.
+   */
+  children?: ReactNode
+  /** Whether the inputs are complete enough to plan. Omitted: always. */
+  canPlan?: boolean
 }
 
 export function OperationPlanDialog({
@@ -39,6 +55,10 @@ export function OperationPlanDialog({
   contract = 'providers',
   requestBody,
   onSuccess,
+  applyBodyFromPlan,
+  canApply,
+  children,
+  canPlan = true,
 }: OperationPlanDialogProps) {
   const [phase, setPhase] = useState<'idle' | 'planning' | 'planned' | 'applying' | 'done'>('idle')
   const [plan, setPlan] = useState<OperatorResponse | null>(null)
@@ -50,6 +70,13 @@ export function OperationPlanDialog({
     setPhase('idle')
     setPlan(null)
     setResult(null)
+    setReason('')
+    setError(null)
+  }
+
+  const editInputs = () => {
+    setPhase('idle')
+    setPlan(null)
     setReason('')
     setError(null)
   }
@@ -92,6 +119,7 @@ export function OperationPlanDialog({
         dry_run: false,
         reason: reason.trim(),
         ...requestBody,
+        ...(plan && applyBodyFromPlan ? applyBodyFromPlan(plan) : {}),
       })
       setResult(resp)
       setPhase('done')
@@ -101,6 +129,8 @@ export function OperationPlanDialog({
       setPhase('planned')
     }
   }
+
+  const applicable = !plan || !canApply || canApply(plan)
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -116,7 +146,17 @@ export function OperationPlanDialog({
           </div>
         )}
 
-        {phase === 'idle' && (
+        {children && (
+          <fieldset
+            disabled={phase !== 'idle'}
+            aria-label="Inputs"
+            className="min-w-0 space-y-4 disabled:opacity-70"
+          >
+            {children}
+          </fieldset>
+        )}
+
+        {phase === 'idle' && !children && (
           <p className="text-sm text-muted-foreground">
             Run a dry-run plan first. Review steps, then apply with an audit reason.
           </p>
@@ -153,7 +193,7 @@ export function OperationPlanDialog({
           </div>
         )}
 
-        {(phase === 'planned' || phase === 'applying') && (
+        {(phase === 'planned' || phase === 'applying') && applicable && (
           <div className="space-y-2">
             <Label htmlFor="reason">Audit reason</Label>
             <Input
@@ -167,13 +207,23 @@ export function OperationPlanDialog({
 
         <DialogFooter className="gap-2">
           {phase === 'idle' && (
-            <Button onClick={runPlan} className="gap-2">
+            <Button onClick={runPlan} disabled={!canPlan} className="gap-2">
               Dry-run plan
             </Button>
           )}
-          {(phase === 'planned' || phase === 'applying') && (
+          {phase === 'planned' && children && (
+            <Button variant="ghost" onClick={editInputs}>
+              Edit inputs
+            </Button>
+          )}
+          {phase === 'planned' && !applicable && (
+            <Button variant="outline" onClick={() => handleOpenChange(false)}>
+              Close
+            </Button>
+          )}
+          {(phase === 'planned' || phase === 'applying') && applicable && (
             <Button onClick={runApply} disabled={phase === 'applying' || !reason.trim()} className="gap-2">
-              {phase === 'applying' && <Loader2 className="size-4 animate-spin" />}
+              {phase === 'applying' && <Spinner size="sm" className="text-current" />}
               Apply
             </Button>
           )}

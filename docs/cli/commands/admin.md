@@ -12,6 +12,8 @@ enclii admin <subcommand> [flags]
 
 The `admin` subtree exposes operator-only commands that mirror the **admin-console** web portal at `admin.enclii.dev`. **These subcommands require the `platform_admin` rank (ADR-003), not the `admin` role.** The rank is held by principals an operator has named in the API's `ENCLII_PLATFORM_ADMIN_EMAILS` allow-list; it cannot be granted by a role claim or an API-token scope. A tenant administrator is scoped to its own tenant and is refused here with `403 Forbidden`.
 
+**Tenant zero (RFC 0102 IR-3).** These routes, `/v1/ops/*` and `/v1/providers/*` also answer to tenant zero: the platform rank **and** membership of the team the API names in `ENCLII_TENANT_ZERO_TEAM`. The guard enforces where `ENCLII_TENANT_ZERO_ENFORCE=true` (production) and is report-only elsewhere. A refusal from it is explained as `answers to tenant zero only`, with the missing half as its reason. See [Tenant zero](#tenant-zero).
+
 Subcommands are read-only by default; mutations require `--force` so they cannot be executed by accident in CI scripts that pass through every flag. Read subcommands accept `--json` for stable machine-readable output.
 
 The tree:
@@ -27,6 +29,7 @@ The tree:
 | `costs` | Inspect platform-level cost allocations and summaries |
 | `vclusters` | Manage virtual clusters (storage/infrastructure tab) |
 | `tenants` | Master-admin "acting as <tenant>" sessions (white-glove) |
+| `tenant-zero` | Whether you are tenant zero, and the dry run of who loses Dispatch's surfaces (RFC 0102 IR-3) |
 | `ga-verify` | GA Wave 0 verification (security and schema checks) |
 | `provision` | Provision operator-managed infrastructure (`provision secrets`) |
 | `status` | Operate the public status page source of truth (`status regenerate`) |
@@ -117,10 +120,12 @@ enclii admin clusters deregister <id> [--force]
 ### `admin drift list` / `get` / `resolve`
 
 ```bash
-enclii admin drift list [--status <s>] [--json]
+enclii admin drift list [--status open|resolved] [--json]
 enclii admin drift get <id>
 enclii admin drift resolve <id> --reason <text> --force
 ```
+
+The list maps `open` to `resolved=false` and `resolved` to `resolved=true`. It verifies resolution status locally and displays the resource type and name together. Omit the filter for all events. An unfiltered row without status evidence is unknown. A filtered read fails if the answer cannot be established. The list omits raw drift details.
 
 `resolve` requires a free-text `--reason` for the audit trail.
 
@@ -181,6 +186,33 @@ enclii admin vclusters kubeconfig <id> [--out <path>]
 ```
 
 `kubeconfig` writes raw YAML to stdout, or to `--out <path>` (mode `0600`).
+
+## Tenant zero
+
+### `admin tenant-zero whoami`
+
+```bash
+enclii admin tenant-zero whoami [--json]
+```
+
+Whether the current credential is tenant zero, whether the API enforces it,
+and, when it is not, the reason (`no_platform_rank`, `not_a_tenant_zero_member`,
+`tenant_zero_not_configured`, `membership_lookup_failed`). Any signed-in
+principal may ask about itself (`GET /v1/tenant-zero/caller`).
+
+### `admin tenant-zero dry-run`
+
+```bash
+enclii admin tenant-zero dry-run [--json]
+```
+
+Read-only (`GET /v1/admin/tenant-zero/dry-run`). Lists every principal that
+reaches `/v1/admin/*`, `/v1/ops/*` or `/v1/providers/*` today, every Janua
+service account and every member of the tenant-zero team, with the live API
+tokens each one owns, and marks what each loses once enforcement is on. It also
+lists the refusals the guard made or would have made, as seen by the API pod
+that answered. Procedure:
+[`TENANT_ZERO_DISPATCH_ROLLOUT.md`](../../runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md).
 
 ## Examples
 
@@ -263,7 +295,7 @@ Creates or updates a Kubernetes Secret through Enclii's audited provisioning API
 enclii admin status regenerate --force
 ```
 
-Regenerates the public status page configmaps from the Enclii source of truth: core platform services plus every onboarded project's `enclii.yaml` `status.entries[]`. The Switchyard API commits any resulting diff to the Enclii repository for ArgoCD reconciliation. `--force` confirms the regeneration.
+Regenerates the public status page configmaps from the Enclii source of truth: core platform services plus every onboarded project's `enclii.yaml` `status.entries[]`, except the ones a project turned off with `status.enabled: false`. The Switchyard API commits any resulting diff to the Enclii repository for ArgoCD reconciliation. `--force` confirms the regeneration.
 
 ## Tenants (master-admin acting-as)
 

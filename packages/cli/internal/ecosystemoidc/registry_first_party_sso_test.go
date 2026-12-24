@@ -28,6 +28,7 @@ var firstPartyBrowserClients = []string{
 	"converge-dash-web",
 	"cotiza-web",
 	"crea-map",
+	"crea-portal",
 	"crea-sim",
 	"creator-census-web",
 	"cv-app",
@@ -38,6 +39,7 @@ var firstPartyBrowserClients = []string{
 	"lexidrop",
 	"nauta",
 	"nauta-portal",
+	"nuit-one",
 	"phynd-crm",
 	"telesia",
 }

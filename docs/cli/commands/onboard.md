@@ -81,6 +81,38 @@ Authentication provisioning is intentionally not hardcoded in Enclii. The produc
 - `partial` — non-critical steps failed (e.g., domain provisioning, R2)
 - `failed` — a critical step failed (namespace creation or legacy ArgoCD registration)
 
+**Pushes that never arrive.** Enclii learns about a push from a GitHub webhook it
+does not create. The `github_push_delivery` step is `ok` with the time of the
+last push received, or a `warning` when none has arrived, which leaves the
+overall status alone. While it is a warning, hostnames added to `enclii.yaml`
+are not recorded on push. See the
+[webhook guide](../../guides/WEBHOOK_SETUP_GUIDE.md).
+
+**Declared hostnames.** Hostnames are registered only once a workload serves
+the name the manifest declares. On a first `enclii onboard` nothing is live
+yet, so the step refuses them and the result is `partial`; `enclii onboard
+ensure`, run after the first rollout, registers them. When they are registered,
+each hostname's domain record is settled before the command answers and its
+DNS record and tunnel route follow in the background. A project with no
+`production` environment yet gets one at that point, so no separate step is
+needed first. The `domain_provisioning` step is `ok` only when every declared
+hostname has a record. Otherwise it is `failed` (overall `partial`) and its
+detail names each hostname left out with the reason; a hostname that reached
+registration and was left out is also marked `(not provisioned: <reason>)` in
+the `Domains:` list. A hostname whose existing record belongs to another
+project counts as left out: it is marked the same way, with the refusal as its
+reason, and nothing is routed for it.
+
+A hostname that two services of one manifest declare is provisioned for
+neither, and is listed with both; declare it under one. A route it already has
+is left as it is.
+
+An item that declares no hostname at all (`domain:` written where a Service
+document reads `name:`, for example) is not in that count. It fails a step of
+its own, `manifest_domains`, whose detail gives the item's position and what it
+says. See
+[Domain Items](../../guides/ONBOARDING_GUIDE.md#domain-items).
+
 If `--preflight` is set, manifest validation runs first via `POST /v1/admin/onboard/preflight`. Violations (Kyverno policy failures, YAML parse errors) are printed and the command exits without onboarding.
 
 Notes are printed under `Preflight note(s):` and do not stop onboarding. On a first onboarding the project namespace does not exist yet, so the admission dry run of namespaced objects is skipped and reported as a note; static checks and cluster-scoped objects are still validated. See [Preflight Validation](../../guides/ONBOARDING_GUIDE.md#preflight-validation) for how to run the full check after onboarding.

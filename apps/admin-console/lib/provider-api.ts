@@ -10,7 +10,7 @@ async function providerFetch<T>(path: string, options?: RequestInit): Promise<T>
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
-    throw new Error(body.error || body.summary || `Provider API error: ${res.status}`)
+    throw new Error(body.message || body.error || body.summary || `Provider API error: ${res.status}`)
   }
   return body as T
 }
@@ -45,6 +45,16 @@ async function adminFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return body as T
 }
 
+function estateRead(provider: string, action: string, target?: string) {
+  return providerFetch<OperatorResponse>(`/${provider}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      dry_run: true,
+      args: target === undefined ? undefined : { target },
+    }),
+  })
+}
+
 export const providerApi = {
   catalog: () => adminFetch<ProviderCatalogResponse>('/providers/catalog'),
 
@@ -62,6 +72,23 @@ export const providerApi = {
         scope: tenant ? { tenant } : undefined,
       }),
     }),
+
+  // Tenant zero only: the server refuses every other caller.
+  hetznerStorage: (target?: number | string) =>
+    providerFetch<OperatorResponse>('/hetzner/storage', {
+      method: 'POST',
+      body: JSON.stringify({
+        dry_run: true,
+        args: target === undefined ? undefined : { target: String(target) },
+      }),
+    }),
+
+  // The Cloudflare estate reads, tenant zero only. Without a target each lists
+  // the account's resources of its kind; with one it reads that resource:
+  // a tunnel UUID, a bucket name, an Access application id.
+  cloudflareTunnel: (target?: string) => estateRead('cloudflare', 'tunnel', target),
+  cloudflareR2Bucket: (target?: string) => estateRead('cloudflare', 'r2-bucket', target),
+  cloudflareAccess: (target?: string) => estateRead('cloudflare', 'access', target),
 
   cloudflareZones: () =>
     providerFetch<OperatorResponse>('/cloudflare/zones', {

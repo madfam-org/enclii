@@ -150,6 +150,8 @@ func TestOIDCExternalFirstUseStillProvisionsDeveloper(t *testing.T) {
 	manager, middleware, mock := externalIdentityFixture(t, "oidc")
 	manager.adminEmails = map[string]bool{}
 	middleware.(*OIDCManager).adminEmails = manager.adminEmails
+	// First use provisions only when the issuer confirms the email as verified.
+	middleware.(*OIDCManager).emailVerifiedByIssuer = issuerAnswers(true, nil)
 	subject := "new-provider-subject"
 	token := signedExternalIdentity(t, manager, subject)
 	mock.ExpectQuery(identityQuery).WithArgs(fixtureIssuer, subject).WillReturnError(sql.ErrNoRows)
@@ -181,7 +183,7 @@ func TestOIDCExternalDoesNotLinkInactiveEmailOrProvisionOnLookupFailure(t *testi
 			} else {
 				emailLookup.WillReturnError(errors.New("lookup unavailable"))
 			}
-			user, created, err := manager.(*OIDCManager).getOrCreateUserFromExternalTokenWithStatus(context.Background(), &ExternalClaims{Email: "operator@example.org", RegisteredClaims: jwt.RegisteredClaims{Subject: subject, Issuer: fixtureIssuer}})
+			user, created, err := manager.(*OIDCManager).getOrCreateUserFromExternalTokenWithStatus(context.Background(), "raw-token", &ExternalClaims{Email: "operator@example.org", RegisteredClaims: jwt.RegisteredClaims{Subject: subject, Issuer: fixtureIssuer}})
 			require.Nil(t, user)
 			require.False(t, created)
 			require.Error(t, err)

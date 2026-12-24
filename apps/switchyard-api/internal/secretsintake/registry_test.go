@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 161)
+	assert.Len(t, reg, 190)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 161)
+	require.Len(t, list, 190)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -52,12 +52,16 @@ func TestListTargetsSorted(t *testing.T) {
 		"angelia/courier-database-url",
 		"angelia/courier-producer-keys",
 		"angelia/courier-webhook-signing-keys",
+		"avala/api-runtime",
+		"avala/nauta-panal-client",
+		"avala/nauta-panal-pilot",
 		"avala/oidc-janua",
 		"ceq/cpu-worker-oauth",
 		"ceq/janua-client-secret",
 		"ceq/vast-api-key",
 		"converge-dash/dhanam-token",
 		"converge-dash/enclii-token",
+		"converge-dash/github-app",
 		"converge-dash/internal-read",
 		"converge-dash/phynd-crm-token",
 		"converge-dash/selva-client",
@@ -68,9 +72,12 @@ func TestListTargetsSorted(t *testing.T) {
 		"crea-map/janua-mail-client",
 		"crea-map/kalya-feeds",
 		"crea-map/mcp-pseudonym-key",
+		"crea-map/padlet-api-key",
 		"crea-map/rls-por-caso",
 		"crea-map/selva-api-key",
 		"crea-map/web-oidc",
+		"crea-portal/session",
+		"crea-portal/ui-oidc",
 		"crea/porkbun-registrar",
 		"creator-census/web-oidc",
 		"creator-census/web-session",
@@ -82,8 +89,13 @@ func TestListTargetsSorted(t *testing.T) {
 		"dhanam/app-infra",
 		"dhanam/banxico",
 		"dhanam/billing-webhook-secret",
+		"dhanam/brand-fetcher-extra-refused-cidrs",
+		"dhanam/brand-fetcher-token",
+		"dhanam/brand-fetcher-token-sha256",
 		"dhanam/convergence",
 		"dhanam/karafiel-callback-secret",
+		"dhanam/nauta-panal-client",
+		"dhanam/nauta-panal-pilot",
 		"dhanam/oidc-janua",
 		"dhanam/referral-webhook-secret",
 		"dhanam/session-auth",
@@ -93,13 +105,18 @@ func TestListTargetsSorted(t *testing.T) {
 		"digifab-quoting/web-oidc",
 		"digifab-quoting/web-session",
 		"enclii/addon-db-backups",
+		"enclii/cloudflare-analytics-read",
+		"enclii/hetzner-storage-read",
+		"enclii/hetzner-storage-write",
 		"enclii/internal-api-key",
+		"enclii/waybill-internal-api-key",
 		"family-history/api-access",
 		"family-history/web-oidc",
 		"family-history/web-session",
 		"fashion-cabinet/asset-shells-publisher",
 		"forj/pravara-intake",
 		"forj/web-oidc",
+		"fortuna/github-app",
 		"janua/internal-api-key",
 		"kalya/internal-api-key",
 		"kalya/phynd-crm-lead-intake",
@@ -114,6 +131,9 @@ func TestListTargetsSorted(t *testing.T) {
 		"karafiel/dhanam-scheduled-payments-client",
 		"karafiel/dhanam-webhook-secret",
 		"karafiel/hcm-signing-bindings",
+		"karafiel/nauta-panal-client",
+		"karafiel/nauta-panal-pilot",
+		"karafiel/pac-test-key",
 		"karafiel/web-oidc-janua",
 		"lexidrop/oidc-janua",
 		"lexidrop/selva-inference",
@@ -126,16 +146,24 @@ func TestListTargetsSorted(t *testing.T) {
 		"madfam-site/phynd-crm-lead-intake",
 		"monitoring/alertmanager-smtp",
 		"monitoring/grafana-admin",
+		"nauta/converge-dash-cogs-client",
+		"nauta/converge-dash-estate-client",
+		"nauta/dhanam-cogs-client",
+		"nauta/erp-notification-producers",
 		"nauta/internal-probe-key",
+		"nauta/international-bank-details",
 		"nauta/kalya-feed-tokens",
+		"nauta/karafiel-cogs-client",
 		"nauta/oidc-janua",
 		"nauta/oidc-janua-portal",
 		"nauta/phynd-crm-oauth",
 		"nauta/symbiosis-hcm-oauth",
 		"nauta/symbiosis-hcm-token",
+		"nuit-one/web-oidc",
 		"ops-agents/converge-dash-cogs-client",
 		"ops-agents/dhanam-cogs-client",
 		"ops-agents/enclii-cogs-client",
+		"ops-agents/kalya-premises-client",
 		"ops-agents/karafiel-cogs-client",
 		"ops-agents/nauta-cogs-client",
 		"ops-agents/phynd-crm-pipeline-client",
@@ -160,6 +188,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"selva/nauta-cogs-client",
 		"selva/pravara-cogs-client",
 		"selva/pravara-mes-client",
+		"selva/provider-grants",
 		"selva/yantra4d-client",
 		"symbiosis-hcm/dhanam-cost-events-client",
 		"symbiosis-hcm/dhanam-writer-client",
@@ -342,6 +371,27 @@ func TestCreaMap303Targets(t *testing.T) {
 			assert.Nil(t, tgt.Generate)
 		})
 	}
+}
+
+// The crea-map Padlet API key (2026-12-08). Supplied-only: the centre's paid
+// Padlet account mints it, so --generate must be refused. Unlike the #303
+// batch it names its own ExternalSecret, crea-map-padlet: crea-map-secrets is
+// written by the provisioning API from request values and no ExternalSecret
+// owns it, so naming it here would leave the Vault property unread and the
+// intake force-sync aimed at an object that does not exist. Pinned so a rename
+// is a test failure, not a silent write to a path nothing reads.
+func TestCreaMapPadletApiKeyTarget(t *testing.T) {
+	tgt, err := GetTarget("crea-map/padlet-api-key")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/crea-map", tgt.VaultPath)
+	assert.Equal(t, "crea-map", tgt.Namespace)
+	assert.Equal(t, "crea-map-padlet", tgt.ExternalSecret)
+	assert.Equal(t, []string{"padlet_api_key"}, tgt.Keys)
+	assert.NotEmpty(t, tgt.Label)
+	require.NotNil(t, tgt.Generate)
+	assert.True(t, tgt.Generate.Disabled, "the Padlet key is minted by Padlet, never by Switchyard")
+	assert.Empty(t, tgt.Generate.Profile)
+	assert.Empty(t, tgt.Generate.Group)
 }
 
 // The MAP MCP pseudonym key (crea-map #866, 2026-10-07): the HMAC key behind
@@ -662,6 +712,24 @@ func TestSelvaYantra4dClientTarget(t *testing.T) {
 	assert.Nil(t, tgt.Generate, "the provisioner writes Janua's pair; nothing is generated here")
 }
 
+// avala-api's Redis URL (2026-12-23). Pinned end to end because each link fails
+// silently: a wrong Vault path is a write nothing reads, and a wrong
+// ExternalSecret name means intake never force-syncs the Secret the pod reads.
+// It never routes to avala-secrets, which no ExternalSecret writes.
+// Generation stays off: a random value is not a Redis URL.
+func TestAvalaAPIRuntimeTarget(t *testing.T) {
+	tgt, err := GetTarget("avala/api-runtime")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/avala", tgt.VaultPath)
+	assert.Equal(t, "avala", tgt.Namespace)
+	assert.Equal(t, "avala-api-runtime", tgt.ExternalSecret)
+	assert.Equal(t, []string{"redis_url"}, tgt.Keys)
+	require.NotNil(t, tgt.Generate)
+	assert.True(t, tgt.Generate.Disabled)
+	assert.NotEmpty(t, tgt.Label)
+	assert.NotEmpty(t, tgt.Description)
+}
+
 // Voxa web session and API runtime (2026-10-04), production and staging.
 // voxa-secrets is the onboarding Secret, not an ESO target, so each value gets
 // a DEDICATED planned ExternalSecret and exactly one write route: web-session
@@ -919,6 +987,39 @@ func TestEncliiAddonDBBackupsTarget(t *testing.T) {
 	assert.Contains(t, tgt.Description, "enclii ops addons backup-credential", "the provisioned path, not a human, supplies it")
 }
 
+// Read-only Cloudflare analytics token (RFC 0049 D5, built 2026-12-05). The
+// mint operation and the R2 reader share this path and these two key names,
+// in this order: the id first (the non-secret revocation handle), the value
+// second. Nothing projects it, so there is no ExternalSecret to force-sync.
+func TestEncliiCloudflareAnalyticsReadTarget(t *testing.T) {
+	tgt, err := GetTarget("enclii/cloudflare-analytics-read")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/enclii", tgt.VaultPath, "an existing writer-policy path; the merge keeps the other enclii properties")
+	assert.Equal(t, "enclii", tgt.Namespace)
+	assert.Empty(t, tgt.ExternalSecret, "Switchyard reads it from Vault at request time; nothing is projected")
+	assert.Equal(t, []string{"cloudflare_analytics_read_token_id", "cloudflare_analytics_read_token"}, tgt.Keys)
+	require.NotNil(t, tgt.Generate)
+	assert.True(t, tgt.Generate.Disabled, "a Cloudflare token is minted by Cloudflare, never generated")
+	assert.Contains(t, tgt.Description, "only Account Analytics Read")
+	assert.Contains(t, tgt.Description, "enclii ops secrets provision-cloudflare-analytics", "the provisioned path, not a human, supplies it")
+}
+
+// Waybill service key (2026-11-03). Waybill verifies it and every caller reads
+// the same property: the enclii ExternalSecret (force-synced by the submit,
+// merged into enclii-secrets) and monitoring/weighbridge-waybill-key. A rename
+// of the key or the ExternalSecret here is a silent 401 for every caller.
+func TestEncliiWaybillInternalAPIKeyTarget(t *testing.T) {
+	tgt, err := GetTarget("enclii/waybill-internal-api-key")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/enclii", tgt.VaultPath, "an existing writer-policy path; the merge keeps the other enclii properties")
+	assert.Equal(t, "enclii", tgt.Namespace)
+	assert.Equal(t, "waybill-internal-api-key", tgt.ExternalSecret)
+	assert.Equal(t, []string{"waybill_internal_api_key"}, tgt.Keys, "lowercase: the intake API lowercases keys before the Vault merge")
+	assert.Nil(t, tgt.Generate, "no human needs the value: --generate must stay available")
+	assert.Equal(t, DefaultGenerateBytes, tgt.GenerateBytes())
+	assert.Contains(t, tgt.Description, "--generate waybill_internal_api_key")
+}
+
 // S-Gate 1 synthetic buyer (2026-10-14). The journeys CronJob reads exactly
 // these two properties through journeys-dhanam-staging-synthetic
 // (infra/k8s/production/synthetics/journeys-identity.externalsecret.yaml); ESO syncs all of an
@@ -1074,6 +1175,52 @@ func TestDhanamKarafielWebhookSigningTargets(t *testing.T) {
 	assert.Len(t, seen, 2, "each direction has its own property")
 }
 
+// RFC 0083 L1b (2026-12-12): the Dhanam brand fetcher's bearer, its hash and
+// the cluster's own public ranges. Pinned end to end because each link fails
+// silently: a wrong property is a key the ExternalSecret never syncs (the
+// fetcher's then stops on config_error, the API's fetcher routes stay 404),
+// and a wrong ExternalSecret name means intake never force-syncs it. All three
+// are supplied-only: the hash must be computed from the very token filed, which
+// a server-minted value would not allow without reading it back.
+func TestDhanamBrandFetcherTargets(t *testing.T) {
+	cases := []struct {
+		id, externalSecret, key string
+	}{
+		{"dhanam/brand-fetcher-token", "dhanam-brand-fetcher-secrets", "brand_fetcher_token"},
+		{"dhanam/brand-fetcher-token-sha256", "dhanam-secrets-brand-fetcher", "brand_fetcher_token_sha256"},
+		{"dhanam/brand-fetcher-extra-refused-cidrs", "dhanam-brand-fetcher-secrets", "brand_fetcher_extra_refused_cidrs"},
+	}
+	seen := map[string]bool{}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			tgt, err := GetTarget(tc.id)
+			require.NoError(t, err)
+			assert.Equal(t, "secret/dhanam", tgt.VaultPath)
+			assert.Equal(t, "dhanam", tgt.Namespace)
+			assert.Equal(t, tc.externalSecret, tgt.ExternalSecret,
+				"intake force-syncs the ExternalSecret that projects this property")
+			assert.NotEqual(t, "dhanam-secrets", tgt.ExternalSecret,
+				"never the main ExternalSecret: one missing property would freeze it")
+			assert.Equal(t, []string{tc.key}, tgt.Keys, "one key per target")
+			assert.Equal(t, strings.ToLower(tc.key), tc.key,
+				"Vault stores lowercase; an upper-case key would never match the ExternalSecret property")
+			require.NotNil(t, tgt.Generate)
+			assert.True(t, tgt.Generate.Disabled, "supplied-only")
+			assert.Contains(t, tgt.Description, "Supplied-only")
+			assert.NotEmpty(t, tgt.Label)
+		})
+		assert.False(t, seen[tc.key], "each target has its own property")
+		seen[tc.key] = true
+	}
+	// The API keeps only the hash: the token and its hash never share an
+	// ExternalSecret, so the API's Secret cannot carry the fetcher's bearer.
+	token, err := GetTarget("dhanam/brand-fetcher-token")
+	require.NoError(t, err)
+	hash, err := GetTarget("dhanam/brand-fetcher-token-sha256")
+	require.NoError(t, err)
+	assert.NotEqual(t, token.ExternalSecret, hash.ExternalSecret)
+}
+
 // Keep the historical inventory exact while the new isolated targets have their
 // own explicit routing assertions. No old target may be silently removed.
 func legacyTargetIDs(ids []string) []string {
@@ -1226,6 +1373,9 @@ func TestKarafielDhanamCostEventsClientTarget(t *testing.T) {
 		"karafiel/dhanam-scheduled-payments-client",
 		"karafiel/dhanam-webhook-secret",
 		"karafiel/hcm-signing-bindings",
+		"karafiel/nauta-panal-client",
+		"karafiel/nauta-panal-pilot",
+		"karafiel/pac-test-key",
 		"karafiel/web-oidc-janua",
 	}, onKarafiel)
 	for _, name := range onKarafiel {
@@ -1329,12 +1479,14 @@ func TestCogsMCPConsumerClientTargets(t *testing.T) {
 		"selva/nauta-cogs-client",
 		"selva/pravara-cogs-client",
 		"selva/pravara-mes-client",
+		"selva/provider-grants",
 		"selva/yantra4d-client",
 	}, onPath["secret/selva"])
 	assert.Equal(t, []string{
 		"ops-agents/converge-dash-cogs-client",
 		"ops-agents/dhanam-cogs-client",
 		"ops-agents/enclii-cogs-client",
+		"ops-agents/kalya-premises-client",
 		"ops-agents/karafiel-cogs-client",
 		"ops-agents/nauta-cogs-client",
 		"ops-agents/phynd-crm-pipeline-client",

@@ -35,6 +35,12 @@ ENCLII_PLATFORM_ADMIN_EMAILS allow-list; it cannot be granted by a role claim
 or an API-token scope. A tenant administrator is scoped to its own tenant and
 will be refused here.
 
+RFC 0102 IR-3: these routes, and /v1/ops/* and /v1/providers/*, also answer
+to tenant zero (the platform rank AND membership of the team the API names in
+ENCLII_TENANT_ZERO_TEAM) once the owner sets ENCLII_TENANT_ZERO_ENFORCE=true.
+Until then the API only reports who it would refuse; see
+` + "`enclii admin tenant-zero dry-run`" + `.
+
 Read subcommands accept --json for machine-readable output. Mutating
 subcommands always require --force; without it, the CLI prompts for
 interactive confirmation (or errors in non-interactive contexts).
@@ -55,6 +61,7 @@ Examples:
 	cmd.AddCommand(newAdminCostsCommand(cfg))
 	cmd.AddCommand(newAdminVClustersCommand(cfg))
 	cmd.AddCommand(newAdminTenantsCommand(cfg))
+	cmd.AddCommand(newAdminTenantZeroCommand(cfg))
 	cmd.AddCommand(newAdminStatusCommand(cfg))
 	cmd.AddCommand(newAdminProvisionCommand(cfg))
 	cmd.AddCommand(newAdminGAVerifyCommand(cfg))

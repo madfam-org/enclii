@@ -42,7 +42,7 @@ func (j *JWTManager) ValidateExternalToken(tokenString string) (*ExternalClaims,
 	}
 
 	// Get public key from cache or fetch
-	publicKey, err := j.getExternalPublicKey(kid)
+	publicKey, err := j.getExternalPublicKey(kid, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get external public key: %w", err)
 	}
@@ -97,7 +97,7 @@ func (j *JWTManager) ValidateExternalToken(tokenString string) (*ExternalClaims,
 }
 
 // getExternalPublicKey retrieves the public key for the given kid from cache or fetches from JWKS
-func (j *JWTManager) getExternalPublicKey(kid string) (*rsa.PublicKey, error) {
+func (j *JWTManager) getExternalPublicKey(kid string, allowFallback bool) (*rsa.PublicKey, error) {
 	j.externalJWKSCache.mu.RLock()
 	if time.Now().Before(j.externalJWKSCache.expiresAt) {
 		if key, ok := j.externalJWKSCache.keys[kid]; ok {
@@ -105,7 +105,7 @@ func (j *JWTManager) getExternalPublicKey(kid string) (*rsa.PublicKey, error) {
 			return key, nil
 		}
 		// If no kid specified, try first key
-		if kid == "" && len(j.externalJWKSCache.keys) > 0 {
+		if allowFallback && kid == "" && len(j.externalJWKSCache.keys) > 0 {
 			for _, key := range j.externalJWKSCache.keys {
 				j.externalJWKSCache.mu.RUnlock()
 				return key, nil
@@ -126,7 +126,7 @@ func (j *JWTManager) getExternalPublicKey(kid string) (*rsa.PublicKey, error) {
 		return key, nil
 	}
 	// If no kid specified or not found, try first key
-	if len(j.externalJWKSCache.keys) > 0 {
+	if allowFallback && len(j.externalJWKSCache.keys) > 0 {
 		for _, key := range j.externalJWKSCache.keys {
 			return key, nil
 		}

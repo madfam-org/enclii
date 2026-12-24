@@ -44,6 +44,14 @@ keeps the old behaviour and raises `cloudflared_probe_service_check_unavailable`
 so the blind spot is itself visible. Requires `get`/`list` on `services`
 (see the ClusterRole in infra/k8s/production/cloudflared-probe.yaml).
 
+ON-DEMAND CHECKS (reach.py)
+---------------------------
+With CHECK_PORT set, the probe also serves POST /v1/reach: Enclii's control
+plane asks, after writing a tunnel rule, whether the new backend answers from
+here, cloudflared's network identity. Callers are verified with a TokenReview
+for CHECK_TOKEN_AUDIENCE and must be listed in CHECK_ALLOWED_SUBJECTS; with no
+allow-list the server does not start. Needs `create` on `tokenreviews`.
+
 Logs structured JSON. Run interval: PROBE_INTERVAL_SECONDS (default 60).
 """
 
@@ -66,6 +74,8 @@ from prometheus_client import (
     Histogram,
     start_http_server,
 )
+
+import reach
 
 LOG = logging.getLogger("cloudflared-probe")
 
@@ -554,6 +564,67 @@ def run_once(
     return results
 
 
+def start_on_demand_checks(registry: CollectorRegistry) -> Any:
+    """Start POST /v1/reach when CHECK_PORT is set; return the server or None.
+
+    Refuses to start without an allow-list: an unauthenticated "dial any
+    Service from cloudflared's namespace" endpoint would widen every tenant's
+    NetworkPolicy to whoever can reach this pod. A server that fails to bind
+    is logged and skipped; the metrics loop keeps running either way, and the
+    control plane reads a refused connection as "could not check".
+    """
+    raw_port = os.environ.get("CHECK_PORT", "").strip()
+    if not raw_port or raw_port == "0":
+        return None
+    try:
+        port = int(raw_port)
+    except ValueError:
+        LOG.error(json.dumps({"event": "reach_disabled", "reason": f"CHECK_PORT {raw_port!r} is not a port"}))
+        return None
+
+    allowed = reach.parse_allowed_subjects(os.environ.get("CHECK_ALLOWED_SUBJECTS", ""))
+    if not allowed:
+        LOG.error(
+            json.dumps(
+                {
+                    "event": "reach_disabled",
+                    "reason": "CHECK_ALLOWED_SUBJECTS is empty; refusing to serve unauthenticated checks",
+                }
+            )
+        )
+        return None
+
+    audience = os.environ.get("CHECK_TOKEN_AUDIENCE", "").strip() or reach.DEFAULT_TOKEN_AUDIENCE
+    reviewer = reach.TokenReviewer(
+        audience=audience,
+        allowed_subjects=allowed,
+        api_host=os.environ.get("KUBERNETES_SERVICE_HOST", ""),
+        api_port=os.environ.get("KUBERNETES_SERVICE_PORT", "443"),
+    )
+    service = reach.ReachService(
+        reviewer=reviewer,
+        vantage=reach.own_namespace(),
+        registry=registry,
+    )
+    try:
+        server = reach.start_reach_server(service, port)
+    except OSError as exc:
+        LOG.error(json.dumps({"event": "reach_disabled", "reason": f"could not bind :{port}: {exc}"}))
+        return None
+    LOG.info(
+        json.dumps(
+            {
+                "event": "reach_start",
+                "port": port,
+                "audience": audience,
+                "allowed_subjects": sorted(allowed),
+                "vantage": service.vantage,
+            }
+        )
+    )
+    return server
+
+
 def main() -> int:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
@@ -603,6 +674,8 @@ def main() -> int:
         if service_port_check
         else None
     )
+
+    start_on_demand_checks(metrics.registry)
 
     while True:
         loop_start = time.monotonic()

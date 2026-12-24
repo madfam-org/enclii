@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>{{.Title}} · Enclii CLI</title>
+<link rel="icon" href="{{.Favicon}}">
+<style>
+:root {
+  color-scheme: light dark;
+  --ground: #f2f7f4;
+  --sky: #d9ecf2;
+  --wash: #e5efe9;
+  --rule: #c3d3ca;
+  --ink: #0b1a14;
+  --soft: #41534a;
+  /* Text colours: at least 4.5:1 on the ground. */
+  --green: #00794f;
+  --amber: #a35200;
+  --red: #c9283a;
+  /* Drawing colours: the art is decorative and hidden from screen readers,
+     so in daylight it is brighter than text could be, but never under 3:1.
+     They are the palette of package asciiart; a test keeps the two equal. */
+  --dim: #7f9288;
+  --steel: #51635b;
+  --cyan: #008fa6;
+  --blue: #1668f2;
+  --violet: #7a45e6;
+  --moss: #3f8f52;
+  --gold: #ad8200;
+  --lamp-green: #009c62;
+  --lamp-amber: #d67400;
+  --lamp-red: #e5283f;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
+  /* One art column is about 0.6em wide in every font of the stack, so 50
+     columns fill the text column at full size and shrink with a narrow window. */
+  --art: min(1.125rem, calc((100vw - 2.5rem) / 30.5));
+  --column: min(100% - 2.5rem, 34rem);
+}
+@supports (width: 1cqi) {
+  /* Measured from the page's own width, which leaves out a scrollbar. */
+  body { container-type: inline-size; }
+  :root { --art: min(1.125rem, calc((100cqi - 2.5rem) / 30.5)); }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0b0e13;
+    --sky: #101b2b;
+    --wash: #121821;
+    --rule: #26313a;
+    --ink: #e4efe9;
+    --soft: #9fb2a9;
+    --green: #00ff9d;
+    --amber: #ffb347;
+    --red: #ff5c5c;
+    --dim: #5b6b74;
+    --steel: #8a9ca6;
+    --cyan: #39e0e0;
+    --blue: #5cabff;
+    --violet: #b792ff;
+    --moss: #4fae6b;
+    --gold: #ffd166;
+    --lamp-green: #00ff9d;
+    --lamp-amber: #ffb347;
+    --lamp-red: #ff5c5c;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 1rem/1.6 var(--mono);
+}
+::selection { background: var(--green); color: var(--ground); }
+
+.column { width: var(--column); margin-inline: auto; }
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.nb { white-space: nowrap; }
+
+/* ASCII art: painted spans inside <pre>. */
+pre { margin: 0; font: inherit; }
+.art { font-size: var(--art); font-weight: 700; line-height: 1.2; white-space: pre; }
+.s { color: var(--steel); }
+.d { color: var(--dim); }
+.c { color: var(--cyan); }
+.b { color: var(--blue); }
+.v { color: var(--violet); }
+.m { color: var(--moss); }
+.y { color: var(--gold); }
+.g { color: var(--lamp-green); }
+.a { color: var(--lamp-amber); }
+.r { color: var(--lamp-red); }
+/* The lit lamp is a filled cell, the one drawing brighter than what is around
+   it. In the dark scheme it also glows. */
+.lit { background: currentColor; -webkit-text-fill-color: var(--ground); }
+
+.brand { padding-top: 1.25rem; }
+.brand .art { font-size: clamp(0.625rem, calc(var(--art) * 0.7), 0.8125rem); }
+
+/* The sky behind the scene takes a tint of the lamp, down to the rail. */
+.scene {
+  --tint: var(--sky);
+  margin-top: 0.75rem;
+  overflow: hidden;
+  background: linear-gradient(to bottom, var(--ground), var(--tint) calc(100% - var(--art) * 3.6), var(--ground) calc(100% - var(--art) * 3.6));
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  .tone-g { --tint: color-mix(in srgb, var(--lamp-green) 20%, var(--ground)); }
+  .tone-a { --tint: color-mix(in srgb, var(--lamp-amber) 22%, var(--ground)); }
+  .tone-r { --tint: color-mix(in srgb, var(--lamp-red) 20%, var(--ground)); }
+}
+.stage { display: grid; }
+.stage > .art { grid-area: 1 / 1; }
+.night { display: none; }
+.track { overflow: hidden; }
+
+@media (prefers-color-scheme: dark) {
+  .night { display: block; }
+  .day { display: none; }
+  .lit { box-shadow: 0 0 0.6em currentColor, 0 0 1.8em currentColor; }
+}
+
+h1 {
+  margin: 1.5rem 0 0.75rem;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+p { margin: 0 0 1rem; text-wrap: pretty; }
+.next { margin-bottom: 0.5rem; }
+
+.command, .said pre {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.command code { font: inherit; font-weight: 700; -webkit-user-select: all; user-select: all; }
+.prompt { color: var(--green); -webkit-user-select: none; user-select: none; }
+.said p:first-child { margin-bottom: 0.5rem; }
+.said pre { color: var(--red); }
+
+h2 {
+  margin: 2rem 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--soft);
+}
+.checks { margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.checks li { display: flex; align-items: baseline; gap: 1ch; }
+.checks .dots { flex: 1; min-width: 2ch; overflow: hidden; white-space: nowrap; color: var(--dim); }
+.checks .state { white-space: pre; font-weight: 700; }
+.ok .state { color: var(--green); }
+.failed .state { color: var(--red); }
+.waiting .state { color: var(--amber); }
+.skipped, .skipped .state { color: var(--soft); font-weight: 400; }
+
+/* The page is anchored to the top, so the track sits at the same height on
+   every page; the footer takes whatever room is left. */
+.foot { margin-top: auto; padding-block: 2rem 1.5rem; font-size: 0.8125rem; color: var(--soft); }
+.foot p { margin: 0; }
+
+@media (max-width: 26rem) {
+  h1 { font-size: 1.375rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .train { animation: arrive 1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .lit { animation: light 0.5s 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes arrive { from { transform: translateX(-18ch); opacity: 0; } }
+  @keyframes light { from { opacity: 0.25; box-shadow: none; } }
+}
+</style>
+</head>
+<body>
+<header class="brand column">
+<pre class="art" aria-hidden="true">{{.Mark}}</pre>
+<p class="sr">Enclii CLI</p>
+</header>
+<main>
+<div class="scene{{if .Tone}} tone-{{.Tone}}{{end}}" aria-hidden="true">
+<div class="stage column">
+<pre class="art night">{{.Scene.Night}}</pre>
+<pre class="art day">{{.Scene.Day}}</pre>
+<pre class="art">{{.Scene.Still}}</pre>
+{{- if .Scene.Train}}
+<pre class="art train">{{.Scene.Train}}</pre>
+{{- end}}
+</div>
+<pre class="art track">{{.Track}}</pre>
+</div>
+<div class="column">
+<h1>{{nobreak .Heading}}</h1>
+<p>{{nobreak .Body}}</p>
+{{- if .Next}}
+<p class="next">{{nobreak .Next}}</p>
+<p class="command"><span class="prompt" aria-hidden="true">$ </span><code>{{.Command}}</code></p>
+{{- end}}
+{{- if .Reported}}
+<div class="said">
+<p>{{nobreak "The sign-in service said:"}}</p>
+<pre>{{.Reported}}</pre>
+{{- if .After}}
+<p>{{nobreak .After}}</p>
+{{- end}}
+</div>
+{{- end}}
+{{- if .Checks}}
+<h2>What the CLI checked</h2>
+<ol class="checks" role="list">
+{{- range .Checks}}
+<li class="{{.Class}}"><span>{{nobreak .Label}}</span><span class="dots" aria-hidden="true">{{$.Leaders}}</span><span class="state"><span aria-hidden="true">{{.Token}}</span><span class="sr">{{.Spoken}}</span></span></li>
+{{- end}}
+</ol>
+{{- end}}
+</div>
+</main>
+<footer class="foot column">
+<p>Served from your own computer by the Enclii CLI. This page loads nothing from the internet.</p>
+</footer>
+</body>
+</html>

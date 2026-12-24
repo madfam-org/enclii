@@ -31,6 +31,10 @@ const (
 	EventExternalTokenValidated AuthEvent = "auth.external.validated" // #nosec G101 -- event name, not a credential
 	EventExternalUserCreated    AuthEvent = "auth.external.user_created"
 	EventExternalUserLinked     AuthEvent = "auth.external.user_linked"
+	// A validated bearer token that was not tied to any account: the email
+	// matched nothing it may claim. Repeated refusals for one address deserve
+	// a look.
+	EventExternalIdentityRefused AuthEvent = "auth.external.identity_refused"
 
 	// OIDC events
 	EventOIDCLoginInitiated AuthEvent = "auth.oidc.login_initiated"
@@ -151,7 +155,7 @@ func (a *AuthAuditor) LogJSON(log *AuthAuditLog) {
 // isFailureEvent checks if the event represents a failure
 func isFailureEvent(event AuthEvent) bool {
 	switch event {
-	case EventLoginFailure, EventTokenRefreshFail, EventOIDCCallbackFail:
+	case EventLoginFailure, EventTokenRefreshFail, EventOIDCCallbackFail, EventExternalIdentityRefused:
 		return true
 	default:
 		return false
@@ -272,6 +276,17 @@ func LogExternalUserLinked(userID uuid.UUID, email, issuer string) {
 		UserID: userID.String(),
 		Email:  email,
 		Issuer: issuer,
+	})
+}
+
+// LogExternalIdentityRefused logs a validated external token that was not
+// tied to an account, and why.
+func LogExternalIdentityRefused(email, issuer, reason string) {
+	defaultAuditor.Log(&AuthAuditLog{
+		Event:  EventExternalIdentityRefused,
+		Email:  email,
+		Issuer: issuer,
+		Reason: reason,
 	})
 }
 
