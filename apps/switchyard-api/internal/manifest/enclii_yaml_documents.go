@@ -232,6 +232,34 @@ func HasStatusDeclaration(documents []*EncliiYAML) bool {
 	return false
 }
 
+// SplitStatusDocuments separates the documents that may publish on the status
+// page from the ones an explicit `enabled: false` turned off.
+//
+// The setting belongs to the document that carries it, so a landing can be off
+// while the API next to it stays listed. A Project document describes the whole
+// project, so there it turns every document off, a Service document that says
+// `enabled: true` included: when a manifest contradicts itself, publishing is
+// the answer that cannot be taken back.
+func SplitStatusDocuments(documents []*EncliiYAML) (publishing, disabled []*EncliiYAML) {
+	projectDisabled := false
+	for _, doc := range documents {
+		if doc != nil && doc.Kind == KindProject && doc.Spec.Status.IsDisabled() {
+			projectDisabled = true
+			break
+		}
+	}
+	for _, doc := range documents {
+		switch {
+		case doc == nil:
+		case projectDisabled || doc.Spec.Status.IsDisabled():
+			disabled = append(disabled, doc)
+		default:
+			publishing = append(publishing, doc)
+		}
+	}
+	return publishing, disabled
+}
+
 // FetchAndParseDocuments fetches enclii.yaml from a GitHub repo and parses every
 // document in it. Returns nil (not an error) when the file does not exist or
 // cannot be read — it is optional, and the caller decides what that costs.
@@ -280,7 +308,34 @@ func FetchAndParseDocuments(ctx context.Context, logger logging.Logger, githubTo
 			logging.String("documents", strings.Join(DocumentNames(documents), ", ")))
 	}
 
+	// A push and a status regenerate have nowhere else to say this. Onboarding
+	// also fails a step for it.
+	if problems := UnnamedDomainProblems(documents); len(problems) > 0 {
+		logger.Warn(ctx, "enclii.yaml has domain items that declare no hostname; nothing is provisioned or listed for them",
+			logging.String("repo", repoFullName),
+			logging.String("git_sha", gitSHA),
+			logging.Int("item_count", len(problems)),
+			logging.String("detail", strings.Join(problems, "; ")))
+	}
+
 	return documents
+}
+
+// ReadDocuments reads the same documents as FetchAndParseDocuments, for a
+// caller that must tell "there is no enclii.yaml" (nil, nil) from "it could not
+// be read" (an error). GitHub answers "not found" for a private repository the
+// token cannot see, so such a caller must have read something else from the
+// repository first.
+func ReadDocuments(ctx context.Context, githubToken, repoFullName, gitSHA string) ([]*EncliiYAML, error) {
+	owner, repo, ok := strings.Cut(repoFullName, "/")
+	if !ok {
+		return nil, fmt.Errorf("invalid repository full name %q", repoFullName)
+	}
+	content, err := fetchGitHubRawFile(ctx, githubToken, owner, repo, "enclii.yaml", gitSHA)
+	if err != nil || content == nil {
+		return nil, err
+	}
+	return ParseEncliiYAMLDocuments(content)
 }
 
 // FetchAndParseForService fetches enclii.yaml and returns the document that

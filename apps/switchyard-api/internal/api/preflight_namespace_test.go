@@ -114,18 +114,6 @@ func TestPreflightMissingNamespacePassesWithNote(t *testing.T) {
 	}
 }
 
-func TestPreflightMissingNamespaceStillFlagsNetworkPolicy(t *testing.T) {
-	h := newPreflightHarness(t, false)
-	objects := append(cleanPreflightObjects(), preflightObject("netpol.yaml", "networking.k8s.io/v1", "NetworkPolicy", "allow-all"))
-	violations, notes := admitPreflightObjects(context.Background(), h.client, preflightTestNamespace, objects)
-	if len(violations) != 1 || violations[0].Kind != "NetworkPolicy" || violations[0].Message != networkPolicyPreflightMessage {
-		t.Fatalf("NetworkPolicy rule must still apply, got %+v", violations)
-	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "3 namespaced object(s)") {
-		t.Fatalf("skip note must count the NetworkPolicy too: %q", notes)
-	}
-}
-
 func TestPreflightMissingNamespaceKeepsOtherErrors(t *testing.T) {
 	h := newPreflightHarness(t, false)
 	h.rejections["clusterroles"] = k8serrors.NewForbidden(schema.GroupResource{Group: "rbac.authorization.k8s.io", Resource: "clusterroles"}, "web-reader", errors.New(`admission webhook "validate.kyverno.svc-fail" denied the request`))

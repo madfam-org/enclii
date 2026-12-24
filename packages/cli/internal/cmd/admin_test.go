@@ -26,7 +26,7 @@ func TestNewAdminCommand_Subcommands(t *testing.T) {
 	cmd := newTestAdminCommand(t)
 	assert.Equal(t, "admin", cmd.Use)
 
-	expected := []string{"fleet", "topology", "clusters", "drift", "propagation", "governance", "costs", "vclusters", "tenants", "status", "provision", "ga-verify"}
+	expected := []string{"fleet", "topology", "clusters", "drift", "propagation", "governance", "costs", "vclusters", "tenants", "tenant-zero", "status", "provision", "ga-verify"}
 	for _, name := range expected {
 		assert.NotNil(t, findSubcommand(cmd, name), "missing top-level admin subcommand: %s", name)
 	}
@@ -293,5 +293,24 @@ func TestForbiddenReason_NamesTheRankNotARole(t *testing.T) {
 	tenant := forbiddenReason("/v1/projects/acme")
 	if strings.Contains(tenant, "platform_admin") {
 		t.Errorf("a tenant-scoped 403 must not be explained as a rank problem, got: %s", tenant)
+	}
+}
+
+// RFC 0102 IR-3: a refusal by the tenant-zero gate is explained as such, not
+// as a missing rank: the caller may hold the rank and lack the team.
+func TestForbiddenReasonFor_TenantZero(t *testing.T) {
+	body := []byte(`{"error":"Forbidden","message":"Dispatch's surfaces answer to tenant zero only (RFC 0102 IR-3): ...","reason":"not_a_tenant_zero_member"}`)
+	got := forbiddenReasonFor("/v1/admin/fleet", body)
+	for _, want := range []string{"tenant zero only", "ENCLII_TENANT_ZERO_TEAM", "not_a_tenant_zero_member", "tenant-zero whoami"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("tenant-zero 403 must mention %q, got: %s", want, got)
+		}
+	}
+	rank := forbiddenReasonFor("/v1/admin/fleet", []byte(`{"error":"Forbidden","message":"platform_admin rank required (ADR-003)"}`))
+	if !strings.Contains(rank, "ENCLII_PLATFORM_ADMIN_EMAILS") {
+		t.Errorf("a rank 403 keeps the rank explanation, got: %s", rank)
+	}
+	if forbiddenReasonFor("/v1/projects/acme", []byte("not json")) != forbiddenReason("/v1/projects/acme") {
+		t.Error("an unreadable body falls back to the path-based explanation")
 	}
 }

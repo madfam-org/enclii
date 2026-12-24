@@ -3,70 +3,46 @@
 import { cn } from '@/lib/utils'
 import type { ServiceStatus } from '@/lib/types'
 import { STATUS_CONFIG } from '@/lib/status-config'
+import { AsciiLamp } from './ascii-art/ascii-lamp'
+import { AsciiScene } from './ascii-art/ascii-scene'
 
 interface StatusBadgeProps {
   status: ServiceStatus
   showLabel?: boolean
   size?: 'sm' | 'md' | 'lg'
-  pulse?: boolean
 }
 
-const sizeConfig = {
-  sm: {
-    dot: 'size-2',
-    text: 'text-xs',
-    padding: 'px-2 py-0.5',
-  },
-  md: {
-    dot: 'size-2.5',
-    text: 'text-sm',
-    padding: 'px-2.5 py-1',
-  },
-  lg: {
-    dot: 'size-3',
-    text: 'text-base',
-    padding: 'px-3 py-1.5',
-  },
-}
+const sizeConfig = { sm: 'text-xs', md: 'text-sm', lg: 'text-base' }
 
-export function StatusBadge({
-  status,
-  showLabel = true,
-  size = 'md',
-  pulse = false,
-}: StatusBadgeProps) {
+/** A status: a lamp, lit or dark, and its name. */
+export function StatusBadge({ status, showLabel = true, size = 'md' }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status]
-  const sizes = sizeConfig[size]
 
   return (
     <div
       role="status"
       aria-label={`Status: ${config.label}`}
       className={cn(
-        'inline-flex items-center gap-2 rounded-full font-medium',
-        showLabel && sizes.padding,
-        showLabel && config.bgClass,
-        showLabel && sizes.text
+        'inline-flex items-center gap-[0.5ch] whitespace-nowrap font-medium',
+        config.textClass,
+        sizeConfig[size]
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'rounded-full',
-          sizes.dot,
-          config.dotClass,
-          pulse && status === 'operational' && 'animate-pulse-slow'
-        )}
-        style={{
-          boxShadow: status === 'operational' ? '0 0 8px hsl(var(--status-operational))' : undefined,
-        }}
-      />
-      {showLabel && (
-        <span className={config.textClass}>{config.label}</span>
-      )}
+      <AsciiLamp show={status === 'unknown' ? 'dark' : 'lit'} />
+      {showLabel && <span>{config.label}</span>}
     </div>
   )
 }
+
+// What the signal over the page shows: clear, wait or stop. Nothing is lit
+// when nothing is known.
+const SIGNALS = {
+  operational: 'green',
+  maintenance: 'amber',
+  degraded: 'amber',
+  outage: 'red',
+  unknown: 'dark',
+} as const satisfies Record<ServiceStatus, string>
 
 interface OverallStatusBadgeProps {
   status: ServiceStatus
@@ -100,34 +76,13 @@ export function OverallStatusBadge({ status, totalServices, affectedServices }: 
   const hasContext = totalServices !== undefined && affectedServices !== undefined && affectedServices > 0 && status !== 'operational'
 
   return (
-    <div
-      role="status"
-      aria-label={`Overall status: ${label}`}
-      className={cn(
-        'inline-flex flex-col items-center gap-1 rounded-lg px-4 py-3',
-        config.bgClass
-      )}
-    >
-      <div className="inline-flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className={cn(
-            'size-4 rounded-full',
-            config.dotClass,
-            status === 'operational' && 'animate-pulse-slow'
-          )}
-          style={{
-            boxShadow: `0 0 12px hsl(var(--status-${status}))`,
-          }}
-        />
-        <span className={cn('text-lg font-semibold', config.textClass)}>
-          {label}
-        </span>
-      </div>
+    <div role="status" aria-label={`Overall status: ${label}`}>
+      <AsciiScene show={SIGNALS[status]} train className="mb-6" />
+      <p className={cn('text-2xl font-bold', config.textClass)}>{label}</p>
       {hasContext && (
-        <span className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           ({affectedServices} of {totalServices} affected)
-        </span>
+        </p>
       )}
     </div>
   )

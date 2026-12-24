@@ -73,6 +73,15 @@ kubectl scale deploy switchyard-api -n enclii --replicas=1
 curl -s https://api.enclii.dev/health | jq .
 ```
 
+### If R2 itself is unavailable
+
+The Storage Box holds a second, off-R2 copy once its writers are enrolled
+(internal-devops RFC 0102, IR-10): pgBackRest repo2 (WAL and backups) and
+each day's k3s datastore archive under `/cluster-state`. Its Storage Box page
+(`enclii providers hetzner storage <box>`) shows how fresh each stream is.
+Restore paths and their Vault dependency:
+[`docs/runbooks/STORAGE_BOX_WRITERS.md`](../runbooks/STORAGE_BOX_WRITERS.md).
+
 ### If backup CronJob hasn't run recently
 ```bash
 # Trigger manual backup before any destructive operation

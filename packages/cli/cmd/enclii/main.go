@@ -12,7 +12,7 @@ import (
 
 func main() {
 	// Load configuration
-	cfg, err := config.Load()
+	cfg, err := config.LoadSettings()
 	if err != nil {
 		logrus.Fatal("Failed to load configuration:", err)
 	}
@@ -24,7 +24,7 @@ func main() {
 	}
 
 	// Create root command
-	rootCmd := cmd.NewRootCommand(cfg)
+	rootCmd := cmd.NewRootForArgs(cfg, os.Args[1:])
 
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(exitcodes.FromError(err))

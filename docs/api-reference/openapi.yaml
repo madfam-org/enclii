@@ -3887,7 +3887,8 @@ paths:
       summary: Onboard a new repository
       description: |
         Multi-step onboarding: validates enclii.yaml, creates project/services,
-        sets up webhook, generates ArgoCD app YAML, provisions domains.
+        generates ArgoCD app YAML, provisions domains, and reports whether GitHub
+        delivers the repository's pushes to Enclii. It does not create a webhook.
       tags: [onboarding]
       operationId: onboardRepo
       requestBody:
@@ -3915,7 +3916,8 @@ paths:
                     description: |
                       Per-step outcome details. Steps include: namespace, argocd_config,
                       network_policies, status_registration, registry_credentials,
-                      domain_provisioning, postgres, secrets, r2.
+                      domain_provisioning, postgres, secrets, r2, github_push_delivery.
+                      A warning needs attention but does not change the overall status.
                     items:
                       type: object
                       properties:
@@ -3923,7 +3925,7 @@ paths:
                           type: string
                         status:
                           type: string
-                          enum: [ok, failed, skipped]
+                          enum: [ok, failed, skipped, warning]
                         detail:
                           type: string
                   argocd_yaml:
@@ -8379,8 +8381,9 @@ components:
         Request body for repository onboarding. The onboarding pipeline executes
         these steps in order: namespace, argocd_config, network_policies,
         status_registration, registry_credentials, domain_provisioning,
-        postgres, app_role, generated_secrets, secrets, r2. Each step reports
-        ok/failed/skipped in step_results. Generated credentials are summarised
+        postgres, app_role, generated_secrets, secrets, r2,
+        github_push_delivery. Each step reports ok/failed/skipped/warning in
+        step_results. Generated credentials are summarised
         in the response's generated_credentials (names and actions, never values).
       required: [repo_full_name, project_name]
       properties:

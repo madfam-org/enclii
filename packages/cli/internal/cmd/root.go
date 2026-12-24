@@ -1,12 +1,27 @@
 package cmd
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
 	"github.com/madfam-org/enclii/packages/cli/internal/config"
 	"github.com/madfam-org/enclii/packages/cli/internal/exitcodes"
 )
+
+// NewRootForArgs resolves the actual command before loading stored credentials.
+// Credential refresh can contact an issuer and rewrite the profile on disk.
+func NewRootForArgs(cfg *config.Config, args []string) *cobra.Command {
+	root := NewRootCommand(cfg)
+	root.SetArgs(args)
+	target, _, err := root.Find(args)
+	if err != nil || target.Annotations["offline"] != "true" {
+		cfg.ReloadCredentials()
+	}
+	return root
+}
 
 func NewRootCommand(cfg *config.Config) *cobra.Command {
 	rootCmd := &cobra.Command{
@@ -17,6 +32,14 @@ scale, and operate containerized services with guardrails.
 
 Learn more at https://enclii.dev`,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Annotations["offline"] == "true" {
+				for _, flag := range []string{"profile", "api-token", "api-endpoint"} {
+					if cmd.Flags().Changed(flag) {
+						return &exitcodes.ValidationError{Err: fmt.Errorf("--%s is unavailable offline", flag)}
+					}
+				}
+				return nil
+			}
 			// A --profile switch reloads that profile's stored credentials
 			// first, so an explicit --api-token below still wins over them.
 			if cmd.Flags().Changed("profile") {
@@ -171,6 +194,9 @@ func NewVersionCommand() *cobra.Command {
 				))
 				return
 			}
+			// On a terminal the wordmark comes first; anywhere else the
+			// output is these three lines and nothing more.
+			cmd.Print(banner(cmd.OutOrStderr(), os.Getenv))
 			cmd.Printf("enclii version %s\n", Version)
 			cmd.Printf("Commit:     %s\n", Commit)
 			cmd.Printf("Build date: %s\n", BuildDate)

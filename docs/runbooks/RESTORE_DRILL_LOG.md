@@ -10,7 +10,7 @@
 
 **Owner:** Platform Team
 **Cadence:** Monthly (1st of each month, 5 AM UTC)
-**Last Updated:** 2026-10-18
+**Last Updated:** 2026-12-22
 
 > **Boundary checkpoint (2026-09-24, platform on-call):** Public-safe runbook:
 > drill procedure and pass/fail semantics only, no node identity, secrets or
@@ -110,6 +110,7 @@ pgBackRest version that writes it (2.59.1 since #785, enforced by
 | 2026-05-30 | R2 latest pg_dumpall (`backup-verify-ga-0529-2046`) | 1135 | ~64s | **PASS** | platform-ops | Ephemeral postgres restore; 59 projects in `enclii` DB. `postgres-restore-drill` CronJob fixed (initContainer + ephemeral cluster; prior single-DB restore incompatible with pg_dumpall). |
 | 2026-10-01 | pgBackRest `main`: newest backup + archived WAL (`pgbackrest-restore-drill`) | none | ~20m (exit 1) | **FAIL** | cron | First scheduled run after #627. The container log was gone before anyone read it, so the exact line is unknown. Two defects, each enough to fail every run: no egress policy (DNS and R2 refused under `default-deny-egress`), and `pg_ctl -w` returning when the replay starts (`hot_standby=off`), so the next query was refused. Both fixed in #705, with a test; next: an on-demand run. |
 | 2026-10-21 | pgBackRest `main`: set `20261018-000013F_20261021-000006D` (10-18 full + 10-21 diff) + archived WAL (`pgbackrest-restore-drill`) | 1790 (47 databases) | 1512s | **PASS** | on-demand (owner go), `enclii ops jobs trigger … --apply`, operation `op_1792574619475843700` | First pass of this drill, on demand after #705 and #791. 695 WAL segments replayed; last replayed transaction 2026-10-21 09:48:25Z, written during the drill (`replay_age=-1458s`). `RESTORE CLEANUP PASSED: server_stopped=true scratch_empty=true`. Four databases warn of a collation version mismatch (created under glibc 2.41, the image provides 2.36). The drill uses the production image, so production has the same mismatch: their text indexes need `REINDEX` and `ALTER DATABASE … REFRESH COLLATION VERSION`. |
+| 2026-12-22 | `20261222_020001.sql.gz` | 2043 (48 databases) | 216s | **PASS** | on-demand (owner go), `enclii ops jobs trigger postgres-restore-drill … --apply` | First pass of the logical drill since 2026-11-01, and the first run since #1013 (streamed download). Compressed dump 1.2G, 6h old. Restored cluster 8.7G, over the 8Gi `temp-data` limit: it most likely passed because it ended before the kubelet acted on the overrun. Limits raised: `temp-data` to 16Gi, and the download volume from 2Gi to 8Gi. |
 | _template_ | `YYYYMMDD_HHMMSS.sql.gz` | _N_ | _Xm Ys_ | PASS/FAIL | _initials_ | _any observations_ |
 
 > **Instructions:** After each drill (automated or manual), add a row to the table above with the results from the job log output. The job prints the backup filename, table count, and timestamps.

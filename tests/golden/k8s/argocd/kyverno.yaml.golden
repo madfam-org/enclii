@@ -22,22 +22,76 @@ spec:
     helm:
       values: |
         # Kyverno configuration for Enclii
-        # Note: Kyverno only supports 1 (standalone) or 3 (HA) replicas
-        # Using 1 for single-node cluster, change to 3 for multi-node
-        replicaCount: 1
+        #
+        # Chart 3.1.4 reads replicas, resources, PDB, affinity and tolerations
+        # per controller (admissionController.*, backgroundController.*, ...).
+        # Until 2026-12-07 this file also set top-level `replicaCount`,
+        # `resources`, `podDisruptionBudget`, `tolerations` and `affinity`.
+        # The chart reads none of them, so they had no effect: the admission
+        # controller ran 1 replica on the chart's default resources (384Mi
+        # limit) with no PDB. They were removed, and the settings that matter
+        # now live under admissionController below. Diagnosis: internal-devops
+        # decisions/2026-12-07-kyverno-webhook-timeouts-diagnosis.md (KV-1,
+        # KV-3).
 
-        # Resource limits
-        resources:
-          limits:
-            memory: 512Mi
-            cpu: 500m
-          requests:
-            memory: 256Mi
-            cpu: 100m
+        # The chart picks the PDB apiVersion from the render's capabilities
+        # and falls back to policy/v1beta1 (removed in Kubernetes 1.25) when
+        # the renderer does not report policy/v1. Pin it, so the new PDB
+        # never depends on what the renderer was told.
+        apiVersionOverride:
+          podDisruptionBudget: policy/v1
 
         # Admission controller configuration
         admissionController:
-          replicas: 1
+          # KV-3: high availability. The webhooks fail closed, so with one
+          # replica a crash, eviction or node drain refuses pod creates
+          # cluster-wide until a pod is Ready again. Kyverno supports 1 or 3
+          # (never 2). With replicas > 1 the chart renders a PDB by itself;
+          # it is also enabled explicitly so the intent survives a change of
+          # the replica count.
+          replicas: 3
+          podDisruptionBudget:
+            enabled: true
+            minAvailable: 1
+          # Spread the replicas across nodes. Preferred, not required, so a
+          # cluster with fewer schedulable nodes still runs all three. The
+          # chart default is the same term at weight 1, which other
+          # scheduler scores easily outweigh.
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchExpressions:
+                      - key: app.kubernetes.io/component
+                        operator: In
+                        values:
+                          - admission-controller
+                  topologyKey: kubernetes.io/hostname
+          container:
+            # KV-3: the requests and memory limit the old top-level block
+            # declared, now where the chart reads them. No CPU limit, on
+            # purpose: signature verification runs inside the admission
+            # request, and CFS throttling there adds latency to a webhook
+            # whose timeouts are the problem being fixed. The chart default
+            # sets no CPU limit either.
+            resources:
+              limits:
+                memory: 512Mi
+              requests:
+                memory: 256Mi
+                cpu: 100m
+            # KV-1: keep verified images in the cache for 24h instead of the
+            # 60m default, so hourly CronJobs no longer re-verify against
+            # ghcr.io at every hh:00 (both their Job and their Pod rule miss
+            # a 60m entry). A keyless signature is bound to the digest, so a
+            # longer TTL trusts nothing new. Size 2000 (default 1000): the
+            # cluster runs about 231 distinct ghcr.io/madfam-org images, and
+            # each image takes a cache key per rule (Job, Pod, ...).
+            # Flags exist in Kyverno v1.11.4 (cmd/internal/flag.go).
+            extraArgs:
+              imageVerifyCacheTTLDuration: 24h
+              imageVerifyCacheMaxSize: "2000"
           # ServiceMonitor disabled - requires Prometheus Operator
           serviceMonitor:
             enabled: false
@@ -99,28 +153,6 @@ spec:
                       - kyverno
                       - argocd
                       - longhorn-system
-
-        # Pod disruption budget
-        podDisruptionBudget:
-          enabled: true
-          minAvailable: 1
-
-        # Tolerate GPU nodes (don't schedule on them)
-        tolerations:
-          - key: "nvidia.com/gpu"
-            operator: "Exists"
-            effect: "NoSchedule"
-
-        # Anti-affinity for HA
-        affinity:
-          podAntiAffinity:
-            preferredDuringSchedulingIgnoredDuringExecution:
-              - weight: 100
-                podAffinityTerm:
-                  labelSelector:
-                    matchLabels:
-                      app.kubernetes.io/name: kyverno
-                  topologyKey: kubernetes.io/hostname
 
   destination:
     server: https://kubernetes.default.svc

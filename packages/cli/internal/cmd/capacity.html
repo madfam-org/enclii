@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Capacity &amp; recovery · Enclii Dispatch</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        /* The night scheme of DESIGN.md; a test keeps the art colours equal to
+           the palette of package asciiart. */
+        --ground: #0b0e13;
+        --base: #121821;
+        --fg: #e4efe9;
+        --muted: #9fb2a9;
+        --line: #26313a;
+        --steel: #8a9ca6;
+        --dim: #5b6b74;
+        --cyan: #39e0e0;
+        --blue: #5cabff;
+        --violet: #b792ff;
+        --accent: #00ff9d;
+        --warn: #ffb347;
+        --loss: #ff5c5c;
+        --data: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
+        accent-color: var(--accent);
+        scrollbar-color: var(--dim) var(--ground);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--fg);
+        background: var(--ground);
+        font:
+          15px/1.5 var(--data);
+        font-variant-numeric: tabular-nums;
+      }
+      ::selection {
+        color: var(--ground);
+        background: var(--accent);
+      }
+      main,
+      header {
+        max-width: 1170px;
+        padding: 0 40px;
+        margin: auto;
+      }
+      header,
+      .row,
+      .brand,
+      .legend,
+      label.range {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        min-height: 69px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .brand {
+        font-weight: 650;
+        font-size: 16px;
+        color: var(--fg);
+        gap: 9px;
+      }
+      /* The wordmark, drawn by package asciiart and scaled as a whole. */
+      .mark {
+        margin: 0;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: pre;
+        zoom: 0.5;
+      }
+      .mark .g {
+        color: var(--accent);
+      }
+      .mark .c {
+        color: var(--cyan);
+      }
+      .mark .b {
+        color: var(--blue);
+      }
+      .mark .v {
+        color: var(--violet);
+      }
+      .brand > span {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 450;
+        margin-left: 9px;
+        padding-left: 16px;
+        border-left: 1px solid var(--line);
+      }
+      .top {
+        border-bottom: 1px solid var(--line);
+        background: var(--ground);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 30px;
+        letter-spacing: -0.025em;
+        font-weight: 630;
+      }
+      h2 {
+        font-size: 21px;
+        letter-spacing: -0.01em;
+        font-weight: 620;
+      }
+      h3 {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      p {
+        max-width: 75ch;
+        color: var(--muted);
+      }
+      main {
+        padding-top: 30px;
+        padding-bottom: 52px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: var(--fg);
+        background: var(--base);
+        border: 1px solid var(--dim);
+        padding: 9px 11px;
+        min-height: 44px;
+        width: 100%;
+        caret-color: var(--accent);
+      }
+      select,
+      button,
+      input[type="range"],
+      summary {
+        cursor: pointer;
+      }
+      button {
+        width: auto;
+        background: transparent;
+        color: var(--muted);
+        font-size: 14px;
+        min-width: 74px;
+      }
+      button:hover,
+      select:hover,
+      input:hover {
+        border-color: var(--accent);
+        color: var(--fg);
+      }
+      button:active {
+        background: var(--line);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+      }
+      input[type="number"],
+      output,
+      .measure b,
+      .hostnums,
+      .balance strong,
+      .fit {
+        font-family: var(--data);
+        font-variant-numeric: tabular-nums;
+      }
+      input:invalid {
+        border-color: var(--loss);
+      }
+      .controls {
+        display: grid;
+        grid-template-columns: 1.55fr 1fr 1fr 0.8fr 1.7fr;
+        gap: 18px;
+        padding: 22px 0 24px;
+      }
+      label,
+      .legend,
+      .note,
+      .sub {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      label input,
+      label select {
+        display: block;
+        margin-top: 7px;
+        font-size: 16px;
+      }
+      .range {
+        height: 20px;
+      }
+      output {
+        color: var(--accent);
+        font-size: 15px;
+      }
+      input[type="range"] {
+        margin: 7px 0 0;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        display: block;
+      }
+      .answer {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+        background: var(--base);
+        padding: 15px 20px;
+        border: 1px solid var(--line);
+      }
+      .answer strong {
+        font-size: 20px;
+        color: var(--accent);
+        font-weight: 630;
+      }
+      .answer span {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .answer.blocked {
+        border-color: var(--loss);
+      }
+      .answer.blocked strong,
+      .neg {
+        color: var(--loss);
+      }
+      .ledger {
+        margin-top: 23px;
+      }
+      .worker {
+        display: grid;
+        grid-template-columns: 1.2fr repeat(3, 1fr) 0.68fr;
+        align-items: center;
+        gap: 26px;
+        padding: 19px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .worker small {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .fit {
+        text-align: right;
+        color: var(--accent);
+        font-size: 23px;
+      }
+      .measure .row {
+        gap: 6px;
+        align-items: baseline;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .measure b {
+        font-weight: 500;
+        color: var(--fg);
+        font-size: 14px;
+      }
+      /* A bar of characters: [#####.......|...] */
+      .measure {
+        container-type: inline-size;
+      }
+      .bar {
+        overflow: hidden;
+        /* 21 columns of about 0.6em, so the whole bar always fits. */
+        font-size: min(13px, 7.8cqi);
+        margin-top: 4px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: pre;
+      }
+      .bar,
+      .free {
+        color: var(--dim);
+      }
+      .used {
+        color: var(--cyan);
+      }
+      .line {
+        color: var(--violet);
+      }
+      .legend {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+        gap: 7px 20px;
+      }
+      .legend b {
+        margin-right: 1ch;
+      }
+      .note {
+        margin-top: 12px;
+      }
+      .note strong {
+        color: var(--warn);
+        font-weight: 550;
+      }
+      section {
+        margin-top: 40px;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: 1.08fr 1fr;
+        gap: 36px;
+        margin-top: 18px;
+      }
+      .impact {
+        background: var(--base);
+        border: 1px solid var(--line);
+        padding: 19px 22px;
+      }
+      .impact p {
+        font-size: 14px;
+        padding-top: 12px;
+      }
+      .impact h3 {
+        font-size: 18px;
+      }
+      .balance {
+        margin-top: 17px;
+        border-block: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 13px 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .balance strong {
+        display: block;
+        font-size: 17px;
+        margin-top: 3px;
+        letter-spacing: -0.02em;
+      }
+      .host,
+      .head {
+        display: grid;
+        grid-template-columns: 1.25fr 1fr 1fr 0.8fr;
+        align-items: center;
+        text-align: right;
+        gap: 8px;
+        border: none;
+        width: 100%;
+        padding: 11px 12px;
+      }
+      .head {
+        font-size: 13px;
+        color: var(--muted);
+        padding-top: 0;
+      }
+      .head span:first-child,
+      .host span:first-child {
+        text-align: left;
+      }
+      .host {
+        font-size: 14px;
+        border-bottom: 1px solid var(--line);
+        color: var(--fg);
+        min-height: 47px;
+      }
+      .host:hover {
+        background: var(--base);
+      }
+      .host[aria-pressed="true"] {
+        color: var(--accent);
+        background: var(--line);
+      }
+      .hostnums {
+        font-size: 14px;
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .host[aria-pressed="true"] span:first-child {
+        font-weight: 650;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        margin-top: 24px;
+        padding-top: 9px;
+      }
+      summary {
+        padding: 12px 0;
+        font-weight: 550;
+      }
+      summary:hover {
+        color: var(--accent);
+      }
+      details p {
+        margin: 5px 0 14px;
+        font-size: 14px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 23px;
+        padding-top: 16px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      @media (max-width: 970px) {
+        header,
+        main {
+          padding-inline: 24px;
+        }
+        .worker {
+          gap: 14px;
+        }
+        .measure .row {
+          display: block;
+        }
+        .measure b {
+          display: block;
+        }
+        .split {
+          gap: 18px;
+          grid-template-columns: 1fr 1fr;
+        }
+        .host,
+        .head {
+          padding-inline: 6px;
+        }
+        .impact {
+          padding: 14px;
+        }
+        .balance strong {
+          font-size: 15px;
+        }
+        .controls {
+          gap: 13px;
+        }
+      }
+      @media (max-width: 790px) {
+        .split {
+          grid-template-columns: 1fr;
+        }
+        .controls {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .controls label:first-child {
+          grid-column: span 3;
+        }
+        .reserve {
+          grid-column: span 3;
+        }
+        .answer {
+          gap: 4px;
+        }
+        .brand > span {
+          display: none;
+        }
+        .worker {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .worker > div:first-child {
+          grid-column: span 2;
+        }
+        .fit {
+          grid-column: 3;
+          grid-row: 1;
+        }
+        .measure .row {
+          display: flex;
+        }
+        .measure b {
+          display: inline;
+        }
+        h1 {
+          font-size: 25px;
+        }
+      }
+      @media (max-width: 560px) {
+        main,
+        header {
+          padding-inline: 16px;
+        }
+        header {
+          font-size: 12px;
+          min-height: 58px;
+        }
+        .brand {
+          font-size: 15px;
+        }
+        main {
+          padding-top: 22px;
+        }
+        h1 {
+          font-size: 22px;
+          line-height: 1.2;
+        }
+        h2 {
+          font-size: 19px;
+        }
+        .controls {
+          gap: 12px;
+          padding: 15px 0 8px;
+        }
+        .controls label {
+          font-size: 12px;
+        }
+        .answer {
+          padding: 12px;
+        }
+        .answer strong {
+          font-size: 17px;
+        }
+        .answer span {
+          font-size: 13px;
+        }
+        .worker {
+          gap: 10px;
+          padding: 15px 0;
+        }
+        .legend {
+          gap: 8px 14px;
+          font-size: 12px;
+        }
+        .measure .row {
+          display: block;
+        }
+        .measure b {
+          display: block;
+          font-size: 14px;
+        }
+        .ledger {
+          margin-top: 18px;
+        }
+        .host,
+        .head {
+          grid-template-columns: 1.4fr 1fr 1fr 0.83fr;
+          gap: 4px;
+        }
+        .head {
+          font-size: 12px;
+        }
+        .host {
+          font-size: 13px;
+        }
+        .fit {
+          font-size: 19px;
+        }
+        section {
+          margin-top: 30px;
+        }
+        .impact {
+          padding: 14px;
+        }
+        .balance strong {
+          font-size: 14px;
+        }
+        .balance {
+          flex-wrap: wrap;
+        }
+        .sub {
+          margin-top: 7px;
+        }
+        time {
+          text-align: right;
+        }
+        input,
+        select {
+          padding-inline: 7px;
+        }
+      }
+      @media (max-width: 365px) {
+        .head {
+          font-size: 11px;
+        }
+        .host,
+        .head {
+          padding-inline: 2px;
+        }
+        .host {
+          font-size: 12px;
+        }
+        main,
+        header {
+          padding-inline: 12px;
+        }
+        .measure b {
+          font-size: 12px;
+        }
+        .controls {
+          gap: 8px;
+        }
+      }
+      @media print {
+        body {
+          print-color-adjust: exact;
+        }
+        main,
+        header {
+          padding-inline: 10px;
+        }
+        section,
+        .worker {
+          break-inside: avoid;
+        }
+      }
+      h3,
+      .host span,
+      time,
+      .measure b,
+      .balance strong {
+        overflow-wrap: anywhere;
+      }
+      .worker > div,
+      .host span,
+      .balance > div {
+        min-width: 0;
+      }
+      .balance {
+        flex-wrap: wrap;
+      }
+      #disk {
+        margin-top: 10px;
+      }
+      #excluded:empty {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top">
+      <header>
+        <div class="brand">
+          <pre class="mark" aria-hidden="true">__WORDMARK__</pre
+          >Dispatch<span>Enclii / Private worksheet</span>
+        </div>
+        <time id="snapshot"></time>
+      </header>
+    </div>
+    <main>
+      <div class="row">
+        <h1>Capacity &amp; recovery</h1>
+        <button type="button" id="reset">Reset</button>
+      </div>
+      <div class="controls">
+        <label
+          >Workload<select id="preset">
+            <option value="25,64">Static reader</option>
+            <option value="100,256">Small API</option>
+            <option value="500,1024">Batch job</option>
+            <option value="1000,2048">Background worker</option>
+            <option value="250,1024">Database process</option>
+            <option value="custom">Custom pod</option>
+          </select></label
+        >
+        <label>CPU (m)<input id="cpu" type="number" min="1" max="100000" required value="25" /></label>
+        <label>RAM (MiB)<input id="ram" type="number" min="1" max="1048576" required value="64" /></label>
+        <label>Surge pods<input id="surge" type="number" min="0" max="500" required value="1" /></label>
+        <div class="reserve">
+          <label class="range" for="reserve">Reserve per worker<output id="pct" for="reserve">25%</output></label
+          ><input type="range" id="reserve" min="0" max="100" value="25" />
+        </div>
+      </div>
+      <div class="answer" id="answer" role="status"><strong id="result"></strong><span id="reason"></span></div>
+      <noscript>Enable JavaScript to calculate pod estimates in this file.</noscript>
+      <div class="ledger">
+        <div class="legend">
+          <span><b class="used" aria-hidden="true">#</b>Requested</span
+          ><span><b class="free" aria-hidden="true">.</b>Available</span
+          ><span><b class="line" aria-hidden="true">|</b>Reserve boundary</span>
+        </div>
+        <div id="workers"></div>
+        <p class="note" id="demand"></p>
+        <p class="note" id="excluded"></p>
+      </div>
+      <section>
+        <h2>What if a host goes offline?</h2>
+        <p class="sub">Select a host to see its storage dependencies and the effect on current worker demand.</p>
+        <div class="split">
+          <div>
+            <div class="head" aria-hidden="true">
+              <span>Host</span><span>Attached</span><span>Detached</span><span>Isolated</span>
+            </div>
+            <div id="hosts"></div>
+          </div>
+          <div class="impact" role="status">
+            <h3 id="which"></h3>
+            <p id="effect"></p>
+            <div class="balance" id="balance"></div>
+            <p id="replicas"></p>
+            <p id="disk"></p>
+          </div>
+        </div>
+        <p class="note">
+          Attached volumes count running replicas. Detached volumes count assignments. A volume can appear on
+          several hosts. Isolated volumes lose their last observed host. <span id="missing"></span>
+        </p>
+      </section>
+      <details>
+        <summary>Evidence and limits</summary>
+        <p>
+          Each eligible worker contributes whole pods after reserve and effective requests. The lowest of CPU,
+          memory and slot counts sets its limit. Surge is deducted once across the pool. Negative balances indicate
+          a shortfall.
+        </p>
+        <p>
+          The loss model keeps all current worker demand including node-local agents. It excludes proposed pods and
+          surge. It cannot guarantee placement, control-plane recovery, readable replicas or room to rebuild.
+          Verify backups and physical disk before moving workloads.
+        </p>
+        <p id="basis"></p>
+        <p id="sources"></p>
+      </details>
+      <footer>Private snapshot · Local calculations only. No network requests or changes to the fleet.</footer>
+    </main>
+    <script>
+      "use strict";
+      const { Capacity: cap, Storage: storage } = __SNAPSHOT__;
+      const $ = (id) => document.getElementById(id),
+        put = (id, text) => ($(id).textContent = text);
+      const stamp = $("snapshot");
+      stamp.dateTime = cap.synced_at;
+      stamp.textContent =
+        "Snapshot · " + new Date(cap.synced_at).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+      put(
+        "sources",
+        "Topology " +
+          cap.synced_at +
+          ". Volumes " +
+          storage.synced_at +
+          ". Disk evidence " +
+          storage.disk_status +
+          ". " +
+          (storage.oldest_disk_sample_at ? "Oldest disk sample " + storage.oldest_disk_sample_at + "." : ""),
+      );
+      put("basis", cap.basis + " " + storage.basis);
+      put(
+        "missing",
+        storage.volumes +
+          " volumes total. Incomplete evidence for " +
+          storage.attached_unknown +
+          " attached and " +
+          storage.detached_unknown +
+          " detached. Other states excluded: " +
+          storage.other_states +
+          ".",
+      );
+      put(
+        "excluded",
+        cap.nodes
+          .filter((n) => n.excluded_reason)
+          .map((n) => n.name + " (" + n.excluded_reason + ")")
+          .join(" · "),
+      );
+      const num = ["cpu", "ram", "surge"].map($),
+        preset = $("preset"),
+        reserve = $("reserve");
+      const pool = cap.nodes.filter((n) => !n.excluded_reason);
+      const vec = (x) => [x.cpu_millicores, x.memory_bytes, x.pods];
+      const hostNames = new Set([...cap.nodes.map((n) => n.name), ...storage.host_loss.map((h) => h.host)]);
+      const hosts = [...hostNames].map((host) => ({
+        host,
+        node: cap.nodes.find((n) => n.name === host),
+        loss: storage.host_loss.find((h) => h.host === host),
+        disk: storage.recovery?.find((h) => h.host === host),
+      }));
+      hosts.sort((a, b) => Number(b.node?.role === "worker") - Number(a.node?.role === "worker"));
+      let lost = hosts[0];
+
+      const units = ["CPU", "RAM", "Slots"];
+      const mib = 1048576;
+      const value = (n, i) =>
+        i === 0
+          ? n + "m"
+          : i === 1
+            ? (n / mib).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " MiB"
+            : String(n);
+      const bound = (x, pct) => Math.floor(x / 100) * (100 - pct) + Math.floor(((x % 100) * (100 - pct)) / 100);
+      const gib = (n) => (n == null ? "unknown" : (n / (mib * 1024)).toFixed(2) + " GiB");
+      const pending = cap.unassigned_requests;
+      put(
+        "demand",
+        pool.length +
+          (pool.length === 1 ? " eligible worker. " : " eligible workers. ") +
+          cap.pending_pods +
+          (cap.pending_pods === 1 ? " pending pod. " : " pending pods. ") +
+          "Unassigned demand excluded from fit: " +
+          vec(pending).map(value).join(" / ") +
+          " pods. Placement and actual peaks remain unverified.",
+      );
+      function redraw() {
+        const pct = Number(reserve.value),
+          valid = num.every((el) => el.validity.valid);
+        put("pct", pct + "%");
+        const [cpu, ram, surge] = num.map((el) => Number(el.value)),
+          size = [cpu, ram * mib, 1];
+        let whole = 0;
+        $("workers").innerHTML = pool
+          .map((n) => {
+            const alloc = vec(n.allocatable),
+              demand = vec(n.requests),
+              left = alloc.map((a, i) => bound(a, pct) - demand[i]);
+            const fits = left.map((r, i) => Math.max(0, Math.floor(r / size[i]))),
+              fit = Math.min(...fits);
+            whole += fit;
+            const limit = units.filter((u, i) => fits[i] === fit).join(" + ");
+            return (
+              '<div class="worker"><div><h3></h3><small>' +
+              (valid ? "Limited by " + limit.toLowerCase() : "Check input") +
+              "</small></div>" +
+              left
+                .map((l, i) => {
+                  const cells = 18,
+                    used = Math.min(cells, Math.ceil((cells * demand[i]) / alloc[i] || 0)),
+                    edge = Math.round((cells * (100 - pct)) / 100);
+                  const part = (kind, glyph, from, to) =>
+                    '<span class="' + kind + '">' + glyph.repeat(Math.max(0, to - from)) + "</span>";
+                  const span = (from, to) =>
+                    part("used", "#", from, Math.min(used, to)) + part("free", ".", Math.max(used, from), to);
+                  return (
+                    '<div class="measure"><div class="row"><span>' +
+                    units[i] +
+                    '</span><b class="' +
+                    (l < 0 ? "neg" : "") +
+                    '">' +
+                    value(l, i) +
+                    '</b></div><div aria-hidden="true" class="bar">[' +
+                    span(0, edge) +
+                    '<span class="line">|</span>' +
+                    span(edge, cells) +
+                    "]</div></div>"
+                  );
+                })
+                .join("") +
+              '<div class="fit">' +
+              (valid ? fit + " <small>fit</small>" : "—") +
+              "</div></div>"
+            );
+          })
+          .join("");
+        document.querySelectorAll(".worker h3").forEach((heading, i) => (heading.textContent = pool[i].name));
+        const ceiling = Math.max(0, whole - surge);
+        $("answer").classList.toggle("blocked", !valid || ceiling === 0);
+        put(
+          "result",
+          !valid
+            ? "Check the workload inputs"
+            : ceiling + " additional " + (ceiling === 1 ? "pod" : "pods") + " at most",
+        );
+        put(
+          "reason",
+          !valid
+            ? "Enter whole numbers. CPU 1–100000, RAM 1–1048576, surge 0–500."
+            : whole +
+                (whole === 1 ? " fits" : " fit") +
+                " before rollout. " +
+                (surge > whole
+                  ? "Surge needs " + (surge - whole) + " more " + (surge - whole === 1 ? "slot." : "slots.")
+                  : surge
+                    ? surge + " reserved for surge."
+                    : "No surge allowance.") +
+                (preset.value === "250,1024" ? " Storage must be verified separately." : ""),
+        );
+        showLoss();
+      }
+      function showLoss() {
+        document.querySelectorAll(".host").forEach((el, i) => el.setAttribute("aria-pressed", hosts[i] === lost));
+        const { host, node, loss, disk } = lost,
+          pct = Number(reserve.value);
+        put("which", host + " offline");
+        const worker = node?.role === "worker";
+        $("balance").style.display = worker ? "flex" : "none";
+        if (worker) {
+          const keep = pool.filter((n) => n.name !== host);
+          const demand = cap.nodes.filter((n) => n.role === "worker");
+          const diff = units.map(
+            (_, i) =>
+              keep.reduce((t, n) => t + bound(vec(n.allocatable)[i], pct), 0) -
+              demand.reduce((t, n) => t + vec(n.requests)[i], 0),
+          );
+          const verdict = diff.some((n) => n < 0)
+            ? "Worker demand exceeds remaining capacity."
+            : "Aggregate demand fits. Placement remains unverified.";
+          put(
+            "effect",
+            verdict +
+              " Balance with " +
+              pct +
+              "% reserve and " +
+              keep.length +
+              (keep.length === 1 ? " eligible survivor." : " eligible survivors."),
+          );
+          $("balance").innerHTML = diff
+            .map(
+              (n, i) =>
+                "<div>" +
+                units[i] +
+                '<strong class="' +
+                (n < 0 ? "neg" : "") +
+                '">' +
+                (i === 1 ? gib(n) : value(n, i)) +
+                "</strong></div>",
+            )
+            .join("");
+        } else
+          put(
+            "effect",
+            node
+              ? "Outside the worker pool. Review this host’s role and recovery dependencies separately."
+              : "Host absent from topology. Worker impact unknown.",
+          );
+        put(
+          "replicas",
+          loss
+            ? "Last host lost for " +
+                loss.attached_without_running_host +
+                " attached and " +
+                loss.detached_without_assigned_host +
+                " detached volumes."
+            : "No replica dependency recorded here.",
+        );
+        put(
+          "disk",
+          disk
+            ? "Exposed logical size: " +
+                gib(disk.attached_logical_bytes) +
+                " attached, " +
+                gib(disk.detached_logical_bytes) +
+                " detached. Unknown sizes: " +
+                disk.unknown_sizes +
+                ". Raw free space elsewhere: " +
+                gib(disk.observed_free_bytes_elsewhere) +
+                ". Rebuild capacity is unverified."
+            : "No disk estimate for this host.",
+        );
+      }
+      hosts.forEach((h) => {
+        const b = document.createElement("button"),
+          loss = h.loss;
+        const total = loss ? loss.attached_without_running_host + loss.detached_without_assigned_host : 0;
+        const cells = [h.host, loss?.attached_running_here ?? 0, loss?.detached_assigned_here ?? 0, total];
+        b.className = "host";
+        b.setAttribute(
+          "aria-label",
+          h.host + ", " + cells[1] + " attached, " + cells[2] + " detached, " + total + " isolated",
+        );
+        cells.forEach((cell, i) => {
+          const el = document.createElement("span");
+          el.className = i === 0 ? "" : i === 3 && total ? "hostnums warn" : "hostnums";
+          el.textContent = cell;
+          b.append(el);
+        });
+        b.onclick = () => {
+          lost = h;
+          showLoss();
+        };
+        $("hosts").append(b);
+      });
+      preset.onchange = () => {
+        if (preset.value === "custom") {
+          num[0].focus();
+        } else {
+          const [c, r] = preset.value.split(",");
+          num[0].value = c;
+          num[1].value = r;
+        }
+        redraw();
+      };
+      num.forEach(
+        (n, i) =>
+          (n.oninput = () => {
+            if (i < 2) preset.value = "custom";
+            redraw();
+          }),
+      );
+      reserve.oninput = redraw;
+      $("reset").onclick = () => {
+        reserve.value = 25;
+        num[2].value = 1;
+        lost = hosts[0];
+        preset.selectedIndex = 0;
+        preset.onchange();
+      };
+      redraw();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+A lit signal lamp. It is the only drawing that uses '@'. Its paint key L is
+a placeholder: the page repaints it G, A or R for the aspect shown.
+
+glyphs
+|(@@@)
+paint
+|LLLLL

@@ -1,16 +1,17 @@
-import type { LucideIcon } from 'lucide-react'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
 
 interface EmptyStateProps {
-  icon: LucideIcon
   title: string
   description: string
+  /** Nothing here (a buffer stop), or the read failed (a signal at red). */
+  kind?: 'empty' | 'failed'
 }
 
-export function EmptyState({ icon: Icon, title, description }: EmptyStateProps) {
+export function EmptyState({ title, description, kind = 'empty' }: EmptyStateProps) {
   return (
-    <div className="rounded-lg border border-border bg-card/50 p-8 text-center">
-      <Icon className="size-12 mx-auto mb-4 text-muted-foreground" />
-      <h3 className="text-lg font-semibold mb-2">{title}</h3>
+    <div className="ascii-frame bg-card/50 p-6 sm:p-8">
+      <AsciiScene show={kind === 'failed' ? 'red' : 'end'} className="mb-6" />
+      <h3 className="mb-2 text-lg font-semibold">{title}</h3>
       <p className="text-muted-foreground">{description}</p>
     </div>
   )

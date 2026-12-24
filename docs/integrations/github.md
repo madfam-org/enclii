@@ -57,27 +57,27 @@ spec:
 
 ## Webhook Configuration
 
-If using self-hosted GitHub Enterprise or need manual webhook setup:
+Enclii learns about pushes from a GitHub webhook, and does not create it. Until one exists, pushes change nothing in Enclii: hostnames added to `enclii.yaml` are not recorded.
 
 ### 1. Create Webhook
 
-1. Go to your repository **Settings → Webhooks**
+1. Go to **Settings → Webhooks** of your organisation, which covers every repository in it, or of a single repository
 2. Click **Add webhook**
 3. Configure:
    - **Payload URL**: `https://api.enclii.dev/v1/webhooks/github`
    - **Content type**: `application/json`
-   - **Secret**: the GitHub webhook secret configured for your Enclii installation. No CLI command generates it; `enclii webhooks` manages outbound Enclii event subscriptions, not GitHub's inbound webhook.
-   - **Events**: Select `Push`, `Pull request`, `Check run`
+   - **Secret**: the GitHub webhook secret configured for your Enclii installation, the same one for every webhook. No CLI command generates it; `enclii webhooks` manages outbound Enclii event subscriptions, not GitHub's inbound webhook.
+   - **Events**: Select `Push`. Add `Pull request` only where you want [preview environments](#preview-environments)
 
 ### 2. Verify Webhook
 
-The CLI has no webhook verification command. Check **Settings → Webhooks → Recent Deliveries** in GitHub for a `2xx` response from Enclii, then confirm the push produced a build with `enclii releases <service>`.
+Check **Settings → Webhooks → Recent Deliveries** in GitHub for a `2xx` response from Enclii. The [webhook guide](../guides/WEBHOOK_SETUP_GUIDE.md) explains the other answers.
 
 ---
 
 ## Automatic Builds
 
-Every push triggers a build based on your configuration.
+When push builds are enabled on the Enclii installation (`ENCLII_GITHUB_WEBHOOK_BUILDS_ENABLED`, off by default), a push to the default branch triggers a build based on your configuration.
 
 ### Build Configuration
 
@@ -371,7 +371,7 @@ Enclii automatically prevents committing secrets in `enclii.yaml`:
 1. Check webhook delivery status in GitHub:
    - Go to **Settings → Webhooks → Recent Deliveries**
 
-2. Verify the webhook secret matches: a mismatch shows as a `401` response under **Recent Deliveries**. The CLI has no webhook verification command.
+2. No deliveries at all means no webhook covers the repository. A `401` means the webhook signs with a different secret.
 
 3. Check Enclii service status:
    - [status.enclii.dev](https://status.enclii.dev)

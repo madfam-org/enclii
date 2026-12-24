@@ -56,10 +56,13 @@ interface ServiceGroupProps {
   variant?: 'card' | 'compact'
   thresholds?: ResponseTimeThresholds
   maxResponseTime?: number
+  /** Inside a family, whose frame it shares. */
+  nested?: boolean
 }
 
 export function ServiceGroup({
   name,
+  nested = false,
   services,
   uptimeData,
   isExpanded,
@@ -73,12 +76,7 @@ export function ServiceGroup({
   const operationalPct = Math.round((operationalCount / services.length) * 100)
 
   return (
-    <div className={cn(
-      'border border-border rounded-lg bg-card/50 overflow-hidden',
-      !isExpanded && groupStatus === 'outage' && 'border-l-2 border-l-status-outage',
-      !isExpanded && groupStatus === 'degraded' && 'border-l-2 border-l-status-degraded',
-      !isExpanded && groupStatus === 'maintenance' && 'border-l-2 border-l-status-maintenance',
-    )}>
+    <div className={nested ? 'border-t border-dashed border-border first:border-t-0' : 'ascii-frame bg-card'}>
       {/* Group Header */}
       <button
         onClick={onToggle}
@@ -116,8 +114,8 @@ export function ServiceGroup({
       {/* Services */}
       {isExpanded && (
         <div className={cn(
-          'border-t border-border',
-          variant === 'card' ? 'p-4 grid gap-4' : 'px-4'
+          'border-t border-dashed border-border',
+          variant === 'card' ? 'p-4' : 'px-4'
         )}>
           {services.map((service) => (
             variant === 'card' ? (
@@ -183,12 +181,7 @@ export function ServiceFamily({
     : Math.round((operationalCount / allServices.length) * 100)
 
   return (
-    <div className={cn(
-      'border border-border rounded-lg bg-card/30 overflow-hidden',
-      !isExpanded && familyStatus === 'outage' && 'border-l-4 border-l-status-outage',
-      !isExpanded && familyStatus === 'degraded' && 'border-l-4 border-l-status-degraded',
-      !isExpanded && familyStatus === 'maintenance' && 'border-l-4 border-l-status-maintenance',
-    )}>
+    <div className="ascii-frame bg-card">
       <button
         onClick={onToggle}
         className={cn(
@@ -224,10 +217,11 @@ export function ServiceFamily({
       </button>
 
       {isExpanded && (
-        <div className="border-t border-border p-3 space-y-3">
+        <div className="border-t border-dashed border-border">
           {groupedServices.map(([groupName, groupServices]) => (
             <ServiceGroup
               key={groupName}
+              nested
               name={groupName}
               services={groupServices}
               uptimeData={uptimeData}
@@ -264,8 +258,8 @@ export function ServiceList({
     return (
       <div className={cn(
         variant === 'card'
-          ? 'grid gap-4 md:grid-cols-2'
-          : 'border border-border rounded-lg bg-card divide-y divide-border'
+          ? 'ascii-frame bg-card p-4'
+          : 'ascii-frame bg-card divide-y divide-border px-4'
       )}>
         {services.map((service) => (
           variant === 'card' ? (

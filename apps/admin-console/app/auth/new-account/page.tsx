@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect } from 'react'
-import { Radio, Loader2 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
+import { Brand } from '@/components/ascii-art/brand'
 
 /**
  * "Open account in a new tab" bootstrap (two-tab focus).
@@ -25,15 +26,13 @@ export default function NewAccountPage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="max-w-md w-full text-center space-y-6">
-        <div className="inline-flex p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Radio className="size-8 text-primary glow-effect" />
-        </div>
+        <Brand as="div" />
         <div className="space-y-4">
-          <Loader2 className="size-8 mx-auto text-primary animate-spin" />
+          <AsciiScene show="amber" train="waiting" />
           <div>
             <h2 className="text-lg font-medium text-foreground">Choose an account</h2>
             <p className="text-sm text-muted-foreground">
-              Opening the account chooser<span className="terminal-cursor" />
+              Opening the account chooser...
             </p>
           </div>
         </div>

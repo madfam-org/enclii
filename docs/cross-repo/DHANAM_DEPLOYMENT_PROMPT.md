@@ -94,5 +94,5 @@ Dhanam is managed by the `ecosystem-services` ArgoCD Application (`infra/argocd/
 Add a webhook to the dhanam repo:
 - URL: `https://api.enclii.dev/v1/webhooks/github`
 - Content type: `application/json`
-- Secret: (get from `kubectl get secret enclii-github-webhook -n enclii -o jsonpath='{.data.secret}' | base64 -d`)
+- Secret: Enclii's shared webhook secret; see [Setup](../guides/WEBHOOK_SETUP_GUIDE.md#setup)
 - Events: Push events only

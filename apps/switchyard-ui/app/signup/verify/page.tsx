@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetchResponse } from "@/lib/api";
 import { Spinner } from "@/components/ui/spinner";
+import { Brand } from "@/components/ascii-art/brand";
 
 export default function VerifyEmailPage() {
   const router = useRouter();
@@ -64,7 +65,7 @@ export default function VerifyEmailPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <div className="max-w-md w-full text-center space-y-4">
-        <h1 className="text-2xl font-bold text-enclii-blue">Enclii</h1>
+        <Brand />
         {state === "verifying" && (
           <>
             <Spinner size="lg" className="mx-auto" />

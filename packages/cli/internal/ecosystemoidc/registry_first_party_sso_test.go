@@ -28,8 +28,10 @@ var firstPartyBrowserClients = []string{
 	"converge-dash-web",
 	"cotiza-web",
 	"crea-map",
+	"crea-portal",
 	"crea-sim",
 	"creator-census-web",
+	"curata",
 	"cv-app",
 	"family-history-web",
 	"forj-web",
@@ -38,7 +40,10 @@ var firstPartyBrowserClients = []string{
 	"lexidrop",
 	"nauta",
 	"nauta-portal",
+	"nuit-one",
 	"phynd-crm",
+	"polygloss",
+	"telemetry-umami",
 	"telesia",
 }
 
@@ -229,6 +234,63 @@ func TestSSOWave1Clients(t *testing.T) {
 	}
 	// Selva's own declaration grants authorization_code alone.
 	assert.Equal(t, []string{"authorization_code"}, reg.Platforms["selva-office"].JanuaClient.GrantTypes)
+}
+
+// Polygloss serves several organizations and decides itself which may enter, so
+// binding its client to one would lock every other one out. It asks Janua for
+// `openid` alone and never refreshes; anything wider here is authority it has
+// no use for.
+func TestPolyglossClientIsUnboundAndMinimal(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["polygloss"]
+	require.True(t, ok)
+	jc := p.JanuaClient
+	assert.Empty(t, jc.OrganizationID)
+	assert.True(t, jc.confidential())
+	assert.Equal(t, "polygloss", jc.Audience, "JANUA_AUDIENCE in polygloss's manifests")
+	assert.Equal(t, []string{"https://pg.madfam.io/callback"}, jc.RedirectURIs, "the only page Janua may send a code to")
+	assert.Equal(t, []string{"openid", simSilentScope}, jc.AllowedScopes)
+	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
+	assert.Equal(t, "polygloss/oidc-janua", p.IntakeTarget)
+	assert.Equal(t, map[string]string{"janua_client_id": "client_id", "janua_client_secret": "client_secret"}, p.IntakeKeyMap)
+}
+
+// The staff sign-in for the analytics screens decides who enters by account id.
+// Its client asks for identity and address alone and never refreshes, so a
+// session cannot outlive the sign-in that made it.
+func TestTelemetryUmamiSigninClientIsMinimal(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["telemetry-umami"]
+	require.True(t, ok)
+	jc := p.JanuaClient
+	assert.Empty(t, jc.OrganizationID)
+	assert.True(t, jc.confidential())
+	assert.Equal(t, []string{"https://analytics.madfam.io/oauth2/callback"}, jc.RedirectURIs, "the only page Janua may send a code to")
+	assert.Equal(t, []string{"openid", "email", simSilentScope}, jc.AllowedScopes)
+	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
+	assert.Equal(t, "telemetry-umami/oidc-janua", p.IntakeTarget)
+	assert.Empty(t, p.SessionIntakeTarget, "a provision re-run must never re-mint the cookie key")
+	assert.Equal(t, map[string]string{"umami_signin_client_id": "client_id", "umami_signin_client_secret": "client_secret"}, p.IntakeKeyMap)
+}
+
+// Curata's client is bound to no organization, asks Janua for `openid` alone and
+// never refreshes; anything wider here is authority it has no use for.
+func TestCurataClientIsUnboundAndMinimal(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["curata"]
+	require.True(t, ok)
+	jc := p.JanuaClient
+	assert.Empty(t, jc.OrganizationID)
+	assert.True(t, jc.confidential())
+	assert.Equal(t, "curata", jc.Audience, "JANUA_AUDIENCE in curata's manifests")
+	assert.Equal(t, []string{"https://curata-app.madfam.io/callback"}, jc.RedirectURIs, "Janua matches callbacks byte for byte")
+	assert.Equal(t, []string{"openid", simSilentScope}, jc.AllowedScopes)
+	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
+	assert.Equal(t, "curata/oidc-janua", p.IntakeTarget)
+	assert.Equal(t, map[string]string{"janua_client_id": "client_id", "janua_client_secret": "client_secret"}, p.IntakeKeyMap)
 }
 
 func contains(values []string, want string) bool {

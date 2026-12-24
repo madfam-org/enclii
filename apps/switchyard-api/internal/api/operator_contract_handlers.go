@@ -148,13 +148,28 @@ func (h *Handler) handleOperatorOperation(c *gin.Context, prefix, domain, action
 		h.writeOperatorResult(c, status, resp)
 		return
 	}
+	if prefix == "ops" && domain == "secrets" && action == "provision-cloudflare-analytics" {
+		resp, status := h.handleOpsSecretsProvisionCloudflareAnalytics(c.Request.Context(), req, opsActorFromContext(c))
+		h.writeOperatorResult(c, status, resp)
+		return
+	}
 	if prefix == "ops" && domain == "addons" && action == "hibernate" {
 		resp, status := h.handleOpsAddonsHibernate(c.Request.Context(), req, opsActorFromContext(c))
 		h.writeOperatorResult(c, status, resp)
 		return
 	}
+	if prefix == "ops" && domain == "addons" && action == "delete-retired" {
+		resp, status := h.handleOpsAddonsDeleteRetired(c.Request.Context(), req, opsActorFromContext(c))
+		h.writeOperatorResult(c, status, resp)
+		return
+	}
 	if prefix == "ops" && domain == "addons" && action == "cpu-request" {
 		resp, status := h.handleOpsAddonsCPURequest(c.Request.Context(), req, opsActorFromContext(c))
+		h.writeOperatorResult(c, status, resp)
+		return
+	}
+	if prefix == "ops" && domain == "addons" && action == "memory" {
+		resp, status := h.handleOpsAddonsMemory(c.Request.Context(), req, opsActorFromContext(c))
 		h.writeOperatorResult(c, status, resp)
 		return
 	}
@@ -244,6 +259,9 @@ func (h *Handler) handleApplyOperatorDryRun(ctx context.Context, prefix, domain,
 		}
 		if domain == "resend" && action == "send-test-apply" {
 			return h.handleResendSendTestApplyDryRun(ctx, operation, req), true
+		}
+		if domain == "hetzner" && isHetznerStorageApply(action) {
+			return h.handleHetznerStorageApplyDryRun(ctx, action, operation, req), true
 		}
 		return operatorOperationResponse{}, false
 	}
@@ -390,6 +408,10 @@ func (h *Handler) handleApplyOperatorOperation(ctx context.Context, prefix, doma
 	}
 	if prefix == "providers" && domain == "resend" && action == "send-test-apply" {
 		resp, statusCode := h.handleResendSendTestApply(ctx, operation, req)
+		return resp, statusCode, true
+	}
+	if prefix == "providers" && domain == "hetzner" && isHetznerStorageApply(action) {
+		resp, statusCode := h.handleHetznerStorageApply(ctx, action, operation, req)
 		return resp, statusCode, true
 	}
 	if prefix == "ops" && domain == "apps" && action == "sync-sweep" && h.k8sClient != nil && h.k8sClient.DynamicClient != nil {

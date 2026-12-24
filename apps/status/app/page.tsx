@@ -10,7 +10,7 @@ import { getSiteConfig, getResponseTimeThresholds } from '@/lib/config'
 import { getActiveIncidents as fetchActiveIncidents, getActiveMaintenances } from '@/lib/incidents'
 import { calculateOverallStatus } from '@/lib/types'
 import type { HealthCheckResult, UptimeData } from '@/lib/types'
-import { RefreshCw, AlertCircle, Clock } from 'lucide-react'
+import { AlertCircle, Clock } from 'lucide-react'
 
 // Revalidate every 60 seconds
 export const revalidate = 60
@@ -43,11 +43,11 @@ async function getStatusData(): Promise<{
 function StatusSkeleton() {
   return (
     <div className="animate-pulse space-y-6">
-      <div className="h-14 bg-muted rounded-lg w-64" />
+      <div className="h-14 bg-muted w-64" />
       <div className="space-y-4">
-        <div className="h-32 bg-muted rounded-lg" />
-        <div className="h-32 bg-muted rounded-lg" />
-        <div className="h-32 bg-muted rounded-lg" />
+        <div className="h-32 bg-muted" />
+        <div className="h-32 bg-muted" />
+        <div className="h-32 bg-muted" />
       </div>
     </div>
   )
@@ -65,13 +65,13 @@ async function StatusContent() {
   return (
     <div className="space-y-8" aria-live="polite">
       {/* Overall Status */}
-      <section className="text-center">
+      <section>
         <OverallStatusBadge
           status={overallStatus}
           totalServices={services.length}
           affectedServices={affectedCount}
         />
-        <p className="text-sm text-muted-foreground mt-3 flex items-center justify-center gap-2">
+        <p className="text-sm text-muted-foreground mt-3 flex items-center gap-2">
           <Clock className="size-3.5" />
           Last updated: {new Date(lastUpdated).toLocaleTimeString()}
         </p>
@@ -128,8 +128,7 @@ async function StatusContent() {
       </section>
 
       {/* Auto-refresh indicator */}
-      <div className="text-center text-sm text-muted-foreground flex items-center justify-center gap-2">
-        <RefreshCw className="size-4 animate-spin-slow" />
+      <div className="text-center text-sm text-muted-foreground">
         <span>Auto-refreshes every 60 seconds</span>
       </div>
     </div>

@@ -25,6 +25,9 @@ resources:
   - pgbackrest-config.yaml
   - pgbackrest-cronjobs.yaml
   - pgbackrest-r2-credentials.externalsecret.yaml
+  # repo2, the Storage Box over SFTP (RFC 0102 IR-10): Secrets that exist only
+  # once Enclii has enrolled the pgbackrest writer. See the file header.
+  - pgbackrest-repo2.externalsecret.yaml
   # pgbackrest-r2-credentials.yaml.template is retained only as a break-glass
   # literal Secret reference; normal production sync is Vault-backed above.
   # Monthly DR drill: restores the latest backup + WAL to a side-channel

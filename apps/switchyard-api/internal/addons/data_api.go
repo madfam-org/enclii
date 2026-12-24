@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
 	"strings"
 
 	_ "github.com/lib/pq" // postgres driver for bootstrap SQL
@@ -89,10 +90,12 @@ func defaultBootstrapRunner(ctx context.Context, ownerURI, bootstrapSQL string) 
 // addon. The manifest builders are pure functions so they can be unit-tested
 // without a cluster (mirrors PostgresProvisioner.buildClusterManifest).
 type DataAPIProvisioner struct {
-	k8sClient    *k8s.Client
-	logger       *logrus.Logger
-	baseDomain   string // e.g. "data.enclii.dev"
-	runBootstrap BootstrapRunner
+	k8sClient     *k8s.Client
+	logger        *logrus.Logger
+	baseDomain    string // e.g. "data.enclii.dev"
+	runBootstrap  BootstrapRunner
+	depotIdentity depotidentity.Config
+	depotKeys     string
 }
 
 // NewDataAPIProvisioner constructs a provisioner. baseDomain defaults to
@@ -108,6 +111,9 @@ func NewDataAPIProvisioner(k8sClient *k8s.Client, logger *logrus.Logger, baseDom
 		runBootstrap: defaultBootstrapRunner,
 	}
 }
+
+// SetDepotIdentity installs bindings from the control plane, never from addon request bodies.
+func (p *DataAPIProvisioner) SetDepotIdentity(cfg depotidentity.Config) { p.depotIdentity = cfg }
 
 // SetBootstrapRunner overrides how the role-bootstrap SQL is executed. Its
 // production value opens a lib/pq connection to the addon; tests inject a fake
@@ -242,10 +248,19 @@ func (p *DataAPIProvisioner) buildConfigMap(addon *types.DatabaseAddon, api *typ
 // injected from Secrets (envFrom would leak them into `kubectl describe`); the
 // non-secret config comes from the ConfigMap via envFrom.
 func (p *DataAPIProvisioner) buildDeployment(addon *types.DatabaseAddon, resourceName, dbSecretName, jwtSecretName string) *appsv1.Deployment {
+	dep := p.buildMachineDeployment(addon, resourceName, dbSecretName, jwtSecretName)
+	if b, ok := p.depotIdentity.Bindings[addon.ID.String()]; ok && p.depotKeys != "" {
+		attachDepotListener(dep, b, p.depotIdentity, p.depotKeys, resourceName+dataAPIConfigSuffix)
+		p.markDepotBinding(dep, addon)
+	}
+	return dep
+}
+
+func (p *DataAPIProvisioner) buildMachineDeployment(addon *types.DatabaseAddon, resourceName, dbSecretName, jwtSecretName string) *appsv1.Deployment {
 	labels := dataAPILabels(addon, resourceName)
 	replicas := int32(1)
 
-	return &appsv1.Deployment{
+	dep := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      resourceName,
 			Namespace: addon.K8sNamespace,
@@ -330,6 +345,7 @@ func (p *DataAPIProvisioner) buildDeployment(addon *types.DatabaseAddon, resourc
 			},
 		},
 	}
+	return dep
 }
 
 // buildService is the ClusterIP fronting the PostgREST pod (:80 → :3000).
@@ -520,6 +536,10 @@ func (p *DataAPIProvisioner) Reconcile(ctx context.Context, addon *types.Databas
 	bootstrapSQL := buildBootstrapSQL(anon, authPass, schemas)
 	if err := p.runBootstrap(ctx, ownerURI, bootstrapSQL); err != nil {
 		return err
+	}
+
+	if err := p.EnsureDepotMemberGuard(ctx, addon, api); err != nil {
+		return fmt.Errorf("install Depot member read guard: %w", err)
 	}
 
 	// 4. Build the authenticator DB-URI and store it in the db-secret.

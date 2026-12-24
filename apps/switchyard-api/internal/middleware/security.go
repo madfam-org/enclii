@@ -40,11 +40,10 @@ type SecurityConfig struct {
 	RateWindowSize time.Duration // time window for rate limiting
 
 	// Security headers
-	EnableHSTS          bool
-	EnableCSP           bool
-	EnableXSSProtection bool
-	EnableNoSniff       bool
-	EnableFrameOptions  bool
+	EnableHSTS         bool
+	EnableCSP          bool
+	EnableNoSniff      bool
+	EnableFrameOptions bool
 
 	// Request validation
 	MaxRequestSize int64 // in bytes
@@ -141,19 +140,20 @@ func (s *SecurityMiddleware) RateLimitMiddleware() gin.HandlerFunc {
 	}
 }
 
+// APIContentSecurityPolicy is the policy of an API's answers. They are data:
+// a browser that opens one as a page loads nothing, runs nothing and shows it
+// in no frame. A handler that does serve a page replaces the header.
+const APIContentSecurityPolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 // Security headers middleware
 func (s *SecurityMiddleware) SecurityHeadersMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if s.config.EnableHSTS {
-			c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			c.Header("Strict-Transport-Security", "max-age=31536000")
 		}
 
 		if s.config.EnableCSP {
-			c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'")
-		}
-
-		if s.config.EnableXSSProtection {
-			c.Header("X-XSS-Protection", "1; mode=block")
+			c.Header("Content-Security-Policy", APIContentSecurityPolicy)
 		}
 
 		if s.config.EnableNoSniff {
@@ -665,17 +665,16 @@ func (s *SecurityMiddleware) Stop() {
 // Default security configuration
 func DefaultSecurityConfig() *SecurityConfig {
 	return &SecurityConfig{
-		RateLimit:           100, // 100 requests per second
-		RateBurst:           200, // 200 burst capacity
-		RateWindowSize:      time.Minute,
-		EnableHSTS:          true,
-		EnableCSP:           true,
-		EnableXSSProtection: true,
-		EnableNoSniff:       true,
-		EnableFrameOptions:  true,
-		MaxRequestSize:      10 << 20, // 10MB
-		ReadTimeout:         30 * time.Second,
-		WriteTimeout:        30 * time.Second,
+		RateLimit:          100, // 100 requests per second
+		RateBurst:          200, // 200 burst capacity
+		RateWindowSize:     time.Minute,
+		EnableHSTS:         true,
+		EnableCSP:          true,
+		EnableNoSniff:      true,
+		EnableFrameOptions: true,
+		MaxRequestSize:     10 << 20, // 10MB
+		ReadTimeout:        30 * time.Second,
+		WriteTimeout:       30 * time.Second,
 		// SECURITY FIX: Restrict CORS origins (was: "*" - CWE-942 vulnerability)
 		// Production: Set via ENCLII_ALLOWED_ORIGINS environment variable (comma-separated)
 		// Development: Defaults to localhost origins only

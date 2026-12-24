@@ -106,8 +106,8 @@ them from runtime health and project-card rollups.
 
 ## Domains (Custom Domain Auto-Provisioning)
 
-Declares custom domains that are automatically provisioned when the service is deployed.
-On each push to main, Enclii reads `enclii.yaml` and:
+Declares custom domains that Enclii provisions for the service.
+On each push to main that GitHub delivers, Enclii reads `enclii.yaml` and:
 
 1. Creates a `CustomDomain` record in the platform database
 2. Adds a Cloudflare tunnel route pointing to the service
@@ -132,6 +132,7 @@ spec:
 | `tlsEnabled` | boolean | No | `true` | Whether to enable TLS via cert-manager |
 
 **Requirements:**
+- A GitHub webhook, on the organisation or on the repository, sends `push` events to Enclii. Enclii does not create it; see the [webhook guide](../guides/WEBHOOK_SETUP_GUIDE.md)
 - The domain's zone (e.g., `qubic.quest`) must be managed by Cloudflare under the same account
 - The service must be registered (`enclii services-sync`, or a first `enclii deploy`) before the first push
 - DNS records are CNAME'd to `tunnel.enclii.dev` (the Cloudflare tunnel endpoint)
@@ -140,7 +141,7 @@ spec:
 When a service is deleted, its tunnel routes and DNS records are automatically removed.
 
 **How It Works:**
-On each push to main, the webhook handler fetches `enclii.yaml` from the repo (via the GitHub Contents API), parses the `spec.domains` section, and provisions each domain through three steps: DB record creation, Cloudflare tunnel route addition, and DNS CNAME creation. Errors in provisioning are logged but never block the deployment.
+On each push to main that GitHub delivers, the webhook handler fetches `enclii.yaml` from the repo (via the GitHub Contents API), parses the `spec.domains` section, and provisions each domain through three steps: DB record creation, Cloudflare tunnel route addition, and DNS CNAME creation. Errors in provisioning are logged but never block the deployment.
 
 **See Also:** [Cloudflare Integration](../infrastructure/CLOUDFLARE.md#self-service-domain-auto-provisioning) for infrastructure details.
 

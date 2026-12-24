@@ -2,9 +2,10 @@
 
 import { useEffect, useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Radio, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
 import { adoptSidFromLocation, withTabSessionHeader } from '@/lib/tab-session'
 import { clearOAuthState, consumeOAuthState } from '@/lib/oauth-state'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
+import { Brand } from '@/components/ascii-art/brand'
 
 /**
  * OAuth Callback Page
@@ -192,19 +193,17 @@ function AuthCallbackContent() {
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="max-w-md w-full text-center space-y-6">
         {/* Logo */}
-        <div className="inline-flex p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Radio className="size-8 text-primary glow-effect" />
-        </div>
+        <Brand as="div" />
 
         {/* Status */}
         <div className="space-y-4">
           {status === 'processing' && (
             <>
-              <Loader2 className="size-8 mx-auto text-primary animate-spin" />
+              <AsciiScene show="amber" train="waiting" />
               <div>
                 <h2 className="text-lg font-medium text-foreground">Authenticating</h2>
                 <p className="text-sm text-muted-foreground">
-                  Verifying your credentials<span className="terminal-cursor" />
+                  Verifying your credentials...
                 </p>
               </div>
             </>
@@ -212,7 +211,7 @@ function AuthCallbackContent() {
 
           {status === 'success' && (
             <>
-              <CheckCircle2 className="size-8 mx-auto text-status-success" />
+              <AsciiScene show="green" train />
               <div>
                 <h2 className="text-lg font-medium text-foreground">Welcome, Operator</h2>
                 <p className="text-sm text-muted-foreground">
@@ -224,7 +223,7 @@ function AuthCallbackContent() {
 
           {status === 'error' && (
             <>
-              <XCircle className="size-8 mx-auto text-destructive" />
+              <AsciiScene show="red" train />
               <div>
                 <h2 className="text-lg font-medium text-foreground">Authentication Failed</h2>
                 <p className="text-sm text-destructive">{error}</p>
@@ -244,15 +243,13 @@ function AuthCallbackFallback() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="max-w-md w-full text-center space-y-6">
-        <div className="inline-flex p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Radio className="size-8 text-primary glow-effect" />
-        </div>
+        <Brand as="div" />
         <div className="space-y-4">
-          <Loader2 className="size-8 mx-auto text-primary animate-spin" />
+          <AsciiScene show="amber" train="waiting" />
           <div>
             <h2 className="text-lg font-medium text-foreground">Loading</h2>
             <p className="text-sm text-muted-foreground">
-              Preparing authentication<span className="terminal-cursor" />
+              Preparing authentication...
             </p>
           </div>
         </div>

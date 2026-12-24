@@ -1,0 +1,19 @@
+An electric locomotive in Enclii livery, facing right. The body is filled so
+it reads as a solid shape: the '#' cells of the paint map take bands of blue
+and violet.
+
+fill # bbv 4
+glyphs
+|           __/\__
+|.=========/======\=========.__
+||##[  ][  ][  ]##|# enclii ###'=.
+||################|###############\
+||================|================)
+|'-(o)=(o)-----------------(o)=(o)-'
+paint
+|           ssssss
+|ssssssssssssssssssssssssssssss
+|s##c  cc  cc  c##s#        ###sss
+|s################s###############s
+|sccccccccccccccccsccccccccccccccccs
+|sssssssssssssssssssssssssssssssssss
