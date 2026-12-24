@@ -96,7 +96,7 @@ func (p *Plan) RefusalError() error {
 	for _, f := range p.Refusals {
 		fmt.Fprintf(&b, "\n  - %s", f.Message)
 	}
-	b.WriteString("\nDeclare the access in enclii.yaml (network.services[].egress/ingress or network.custom), or, after reviewing the diff, re-run with --allow-netpol-narrowing (request field allow_netpol_narrowing)")
+	b.WriteString("\nDeclare the access in enclii.yaml (network.services[].egress/ingress, network.custom or network.databases), or, after reviewing the diff, re-run with --allow-netpol-narrowing (request field allow_netpol_narrowing)")
 	return fmt.Errorf("%s", b.String())
 }
 

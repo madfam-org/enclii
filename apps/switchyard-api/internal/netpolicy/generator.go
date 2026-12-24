@@ -14,8 +14,9 @@ import (
 // NetworkSpec mirrors the enclii.yaml network section.
 // Passed in from the parsed EncliiYAMLNetwork to avoid a circular import.
 type NetworkSpec struct {
-	Services []ServiceSpec
-	Custom   []CustomRule
+	Services  []ServiceSpec
+	Custom    []CustomRule
+	Databases []DatabaseSpec
 }
 
 // ServiceSpec declares network requirements for a single pod/service.
@@ -25,6 +26,8 @@ type ServiceSpec struct {
 	Port    int      // container port for ingress
 	Ingress []string // e.g. ["cloudflare-tunnel"]
 	Egress  []string // e.g. ["dns","https","postgres","redis","http","janua","selva","pgbouncer","telemetry"]
+
+	databases []string // clusters of this project it is a client of (resolveDatabases)
 }
 
 // CustomRule declares a custom network policy rule.
@@ -71,6 +74,11 @@ func (s *ServiceSpec) hasEgress(egressType string) bool {
 func GeneratePolicies(namespace, projectName string, spec NetworkSpec) ([]byte, error) {
 	var buf bytes.Buffer
 
+	services, err := resolveDatabases(spec)
+	if err != nil {
+		return nil, err
+	}
+
 	labels := map[string]string{
 		"app.kubernetes.io/managed-by": "enclii",
 		"app.kubernetes.io/component":  "network-policy",
@@ -98,7 +106,7 @@ func GeneratePolicies(namespace, projectName string, spec NetworkSpec) ([]byte, 
 	}
 
 	// Per-service policies
-	for _, svc := range spec.Services {
+	for _, svc := range services {
 		// Ingress policy
 		if svc.hasIngress("cloudflare-tunnel") {
 			comment := fmt.Sprintf("\n# Allow Cloudflare tunnel → %s (port %d)\n---\n", svc.Name, svc.Port)
@@ -137,6 +145,16 @@ func GeneratePolicies(namespace, projectName string, spec NetworkSpec) ([]byte, 
 		}
 	}
 
+	// Databases the project brings
+	for _, db := range spec.Databases {
+		for _, policy := range databasePolicies(namespace, db, services) {
+			fmt.Fprintf(&buf, "\n# Database %s: %s\n---\n", db.Name, policy.Name)
+			if err := renderPolicy(&buf, policy, labels); err != nil {
+				return nil, fmt.Errorf("render %s: %w", policy.Name, err)
+			}
+		}
+	}
+
 	return buf.Bytes(), nil
 }
 
@@ -170,6 +188,9 @@ func egressCategories(svc ServiceSpec) []string {
 	if svc.hasEgress("telemetry") {
 		cats = append(cats, "Product telemetry gate")
 	}
+	for _, database := range svc.databases {
+		cats = append(cats, "database "+database)
+	}
 	return cats
 }
 
@@ -183,7 +204,7 @@ func buildEgressRules(svc ServiceSpec) []egressRule {
 	var rules []egressRule
 
 	// DNS is always included if any egress is declared
-	if svc.hasEgress("dns") || len(svc.Egress) > 0 {
+	if svc.hasEgress("dns") || len(svc.Egress) > 0 || len(svc.databases) > 0 {
 		rules = append(rules, egressRule{
 			Comment: "DNS resolution",
 			YAML: `    - to: []
@@ -310,6 +331,19 @@ func buildEgressRules(svc ServiceSpec) []egressRule {
       ports:
         - protocol: TCP
           port: 8080`,
+		})
+	}
+
+	for _, database := range svc.databases {
+		rules = append(rules, egressRule{
+			Comment: "The project's own database " + database,
+			YAML: fmt.Sprintf(`    - to:
+        - podSelector:
+            matchLabels:
+              %s: %q
+      ports:
+        - protocol: TCP
+          port: %d`, CNPGClusterLabel, database, postgresPort),
 		})
 	}
 

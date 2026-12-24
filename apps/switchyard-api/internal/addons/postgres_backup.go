@@ -10,14 +10,13 @@ import (
 	"strings"
 
 	"github.com/sirupsen/logrus"
-	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8stypes "k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/k8s"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/netpolicy"
 	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
 
@@ -202,37 +201,10 @@ func backupStanzaMatches(existing map[string]interface{}, desired map[string]int
 	return true
 }
 
-// buildBackupEgressPolicy lets one CNPG cluster's pods reach the object store:
-// TCP 443 to public addresses. The addon namespace's default-deny admits DNS
-// only and the control-plane policy opens 443 to 10.0.0.0/8 only, so without
-// this rule barman-cloud cannot connect and WAL archiving fails.
-//
-// Trade-off, stated: the object store is Cloudflare R2, served from anycast
-// ranges with no stable narrow CIDR, and NetworkPolicy has no FQDN peer. So
-// the rule opens HTTPS to every non-private address for this cluster's pods,
-// the same shape service namespaces already get (reconciler/namespace.go). It
-// is written only for a cluster whose backups are being wired.
+// buildBackupEgressPolicy: see netpolicy.CNPGBackupEgress. Written only for a
+// cluster whose backups are being wired.
 func buildBackupEgressPolicy(namespace, resourceName string) *networkingv1.NetworkPolicy {
-	https := intstr.FromInt(443)
-	tcp := corev1.ProtocolTCP
-	return &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      resourceName + "-backup-egress",
-			Namespace: namespace,
-			Labels:    map[string]string{"enclii.dev/managed-by": "onboarding-api"},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{cnpgClusterLabel: resourceName}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress: []networkingv1.NetworkPolicyEgressRule{{
-				To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{
-					CIDR:   "0.0.0.0/0",
-					Except: []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
-				}}},
-				Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &https}},
-			}},
-		},
-	}
+	return netpolicy.CNPGBackupEgress(namespace, resourceName)
 }
 
 // unrenderedTemplateValue is what External Secrets 0.9.11 writes for a

@@ -550,6 +550,13 @@ func convertNetworkSpec(n *manifest.EncliiYAMLNetwork) netpolicy.NetworkSpec {
 			Direction: c.Direction,
 		})
 	}
+	for _, d := range n.Databases {
+		spec.Databases = append(spec.Databases, netpolicy.DatabaseSpec{
+			Name:    d.Name,
+			Clients: d.Clients,
+			Backups: d.Backups,
+		})
+	}
 	return spec
 }
 

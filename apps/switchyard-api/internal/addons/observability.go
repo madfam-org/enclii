@@ -18,6 +18,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/netpolicy"
 	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
 
@@ -71,7 +72,7 @@ const (
 	// per-addon exporter publish metrics on. CNPG's own default is 9187 and
 	// the exporter's default is 9187; keeping them equal means ONE netpol port
 	// and one PodMonitor endpoint name across both.
-	AddonMetricsPort int32 = 9187
+	AddonMetricsPort = netpolicy.DatabaseMetricsPort
 
 	// AddonExporterAppLabel identifies the per-addon exporter pods. The addon
 	// id is carried in a separate label so a PodMonitor can select exactly one
@@ -86,7 +87,7 @@ const (
 	LabelAddonMetricsNamespace = "enclii.dev/addon-metrics"
 
 	// MonitoringNamespace is where both Prometheus instances run.
-	MonitoringNamespace = "monitoring"
+	MonitoringNamespace = netpolicy.MonitoringNamespace
 )
 
 var podMonitorGVR = schema.GroupVersionResource{
@@ -354,36 +355,9 @@ func buildExporterPodMonitor(req *ProvisionRequest, resourceName string) map[str
 	}
 }
 
-// buildMetricsScrapeIngressPolicy admits the monitoring namespace to the
-// metrics port of the selected pods, and nothing else.
-//
-// ONE SELECTOR SHAPE per `from:` item: k3s's netpol controller renders a
-// combined namespaceSelector+podSelector peer as deny-everything (angelia PR
-// #9, 2026-08-26; the same warning is written on alertmanager-egress in
-// infra/k8s/production/monitoring/network-policies.yaml). A namespace-wide
-// allow on one port is the shape that works.
+// buildMetricsScrapeIngressPolicy: see netpolicy.MetricsScrapeIngress.
 func buildMetricsScrapeIngressPolicy(namespace, policyName string, podSelectorLabels map[string]string) *networkingv1.NetworkPolicy {
-	port := intstr.FromInt(int(AddonMetricsPort))
-	tcp := corev1.ProtocolTCP
-	return &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      policyName,
-			Namespace: namespace,
-			Labels:    map[string]string{"enclii.dev/managed-by": "onboarding-api"},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: podSelectorLabels},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{{
-					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-						"kubernetes.io/metadata.name": MonitoringNamespace,
-					}},
-				}},
-				Ports: []networkingv1.NetworkPolicyPort{{Port: &port, Protocol: &tcp}},
-			}},
-		},
-	}
+	return netpolicy.MetricsScrapeIngress(namespace, policyName, podSelectorLabels)
 }
 
 // buildExporterEgressPolicy lets the exporter reach its own database and DNS,

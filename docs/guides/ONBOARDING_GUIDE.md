@@ -182,6 +182,41 @@ For intra-namespace communication (e.g., nginx proxy → backend), use `network.
         direction: both
 ```
 
+#### A database the project brings
+
+Most projects use the shared databases or a
+[managed addon](../cli/commands/addon.md), and declare nothing here. A project that
+runs its own CloudNativePG `Cluster` from its manifests declares it in
+`network.databases`, because the access such a cluster needs crosses namespaces
+and `network.custom` cannot express it:
+
+```yaml
+  network:
+    services:
+      - { name: my-api, label: app.kubernetes.io/name, port: 8080, ingress: [cloudflare-tunnel] }
+      - { name: my-jobs, label: app.kubernetes.io/name }
+    databases:
+      - name: my-db                  # name of the Cluster
+        clients: [my-api, my-jobs]   # names in network.services
+        backups: true                # it archives to an object store
+```
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `name` | Yes | - | Name of the `Cluster`, in the project's namespace |
+| `clients` | Yes | - | Entries of `network.services` that connect to it. A Job counts: list it there without a port |
+| `backups` | No | `false` | Lets the instances reach public addresses on TCP 443, for the object store |
+
+Enclii then generates what it already gives the clusters it creates itself: the
+operator reaches the instances' status port (TCP 8000), monitoring reaches their
+metrics (TCP 9187), and the instances reach DNS, the Kubernetes API and each
+other. Only the clients, and the instances themselves, reach TCP 5432. Each
+client also gets the matching egress; `postgres` in `egress` is not needed, it
+means the shared server in the `data` namespace.
+
+A name that is not in `network.services`, an empty `clients` or a repeated entry
+fails the `network_policies` step, and nothing is applied.
+
 ## Step 2: Onboard via CLI or API
 
 ### Option A: CLI (Recommended)

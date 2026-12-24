@@ -46,8 +46,9 @@ type EncliiYAMLSpec struct {
 // EncliiYAMLNetwork declares the network policy requirements for a project's services.
 // During onboarding, this is used to auto-generate Kubernetes NetworkPolicy resources.
 type EncliiYAMLNetwork struct {
-	Services []EncliiYAMLNetworkService `yaml:"services,omitempty"`
-	Custom   []EncliiYAMLCustomRule     `yaml:"custom,omitempty"`
+	Services  []EncliiYAMLNetworkService  `yaml:"services,omitempty"`
+	Custom    []EncliiYAMLCustomRule      `yaml:"custom,omitempty"`
+	Databases []EncliiYAMLNetworkDatabase `yaml:"databases,omitempty"`
 }
 
 // EncliiYAMLNetworkService declares network requirements for a single pod/service.
@@ -57,6 +58,15 @@ type EncliiYAMLNetworkService struct {
 	Port    int      `yaml:"port"`              // container port for ingress
 	Ingress []string `yaml:"ingress,omitempty"` // ["cloudflare-tunnel"]
 	Egress  []string `yaml:"egress,omitempty"`  // ["dns","https","postgres","redis","http","janua","selva","pgbouncer","telemetry"]
+}
+
+// EncliiYAMLNetworkDatabase declares a CloudNativePG cluster that the project
+// runs in its own namespace. The access every such cluster needs (its operator,
+// monitoring, the Kubernetes API) follows from the name.
+type EncliiYAMLNetworkDatabase struct {
+	Name    string   `yaml:"name"`              // name of the Cluster
+	Clients []string `yaml:"clients"`           // names in network.services that connect to it
+	Backups bool     `yaml:"backups,omitempty"` // it archives to an object store over HTTPS
 }
 
 // EncliiYAMLCustomRule declares a custom network policy rule (e.g., intra-namespace proxy).

@@ -192,6 +192,7 @@ func MergedNetwork(documents []*EncliiYAML) *EncliiYAMLNetwork {
 	declared := false
 	seenServices := make(map[string]bool)
 	seenCustom := make(map[string]bool)
+	seenDatabases := make(map[string]bool)
 
 	for _, doc := range documents {
 		if doc == nil || doc.Spec.Network == nil {
@@ -213,6 +214,14 @@ func MergedNetwork(documents []*EncliiYAML) *EncliiYAMLNetwork {
 			}
 			seenCustom[key] = true
 			merged.Custom = append(merged.Custom, rule)
+		}
+		for _, database := range doc.Spec.Network.Databases {
+			key := normalizeServiceName(database.Name)
+			if seenDatabases[key] {
+				continue
+			}
+			seenDatabases[key] = true
+			merged.Databases = append(merged.Databases, database)
 		}
 	}
 
