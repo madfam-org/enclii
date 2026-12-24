@@ -9,9 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Three Dhanam machine-client pairs declared 2026-11-11: Karafiel's bank-ledger
-// reader (karafiel#383), Karafiel's scheduled-payments writer (RFC 0055 Phase
-// 1.5) and Selva's cost-events writer (selva-office#363).
+// Dhanam machine-client pairs: Karafiel's bank-ledger reader (karafiel#383),
+// Karafiel's scheduled-payments writer (RFC 0055 Phase 1.5) and Selva's
+// cost-events writer (selva-office#363), declared 2026-11-11; Karafiel's
+// brand-directory reader (RFC 0083 lane L3), declared 2026-12-24.
 // Pinned end to end because each link fails silently: a wrong Vault path is a
 // write nothing reads, a wrong key is an ExternalSecret that syncs nothing, and
 // a shared ExternalSecret would hold another edge's Secret until this pair
@@ -32,6 +33,12 @@ func TestBankLedgerAndSelvaCostEventsClientTargets(t *testing.T) {
 			vaultPath: "secret/karafiel", namespace: "karafiel", externalSecret: "karafiel-dhanam-scheduled-payments",
 			scope: "dhanam-scheduled-payments:write",
 			keys:  []string{"dhanam_scheduled_payments_client_id", "dhanam_scheduled_payments_client_secret"},
+		},
+		{
+			id: "karafiel/dhanam-brands-client", platform: "karafiel-dhanam-brands",
+			vaultPath: "secret/karafiel", namespace: "karafiel", externalSecret: "karafiel-dhanam-brands",
+			scope: "dhanam-brands:read",
+			keys:  []string{"dhanam_brands_client_id", "dhanam_brands_client_secret"},
 		},
 		{
 			id: "selva/dhanam-cost-events-client", platform: "selva-dhanam-cost-events",

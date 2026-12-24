@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -151,6 +151,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `ops-agents/kalya-premises-client` | `secret/ops-agents` | `kalya_premises_client_id`, `kalya_premises_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-kalya-premises`; see [Physical-census readers](#physical-census-readers-2026-12-19)) |
 | `karafiel/dhanam-bank-ledger-client` | `secret/karafiel` | `dhanam_bank_ledger_client_id`, `dhanam_bank_ledger_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-bank-ledger`; see [Karafiel bank-ledger reader and Selva cost events](#karafiel-bank-ledger-reader-and-selva-cost-events-2026-11-11)) |
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
+| `karafiel/dhanam-brands-client` | `secret/karafiel` | `dhanam_brands_client_id`, `dhanam_brands_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-brands`; scope `dhanam-brands:read`, RFC 0083 lane L3; ExternalSecret `karafiel-dhanam-brands`, api only, optional) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
 | `tulana/dhanam-cogs-client` | `secret/tulana` | `dhanam_cogs_client_id`, `dhanam_cogs_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform tulana-dhanam-cogs`; see [Tulana → Dhanam COGS MCP reader](#tulana--dhanam-cogs-mcp-reader-2026-11-17)) |
 | `nauta/<platform>-cogs-client` (three: `dhanam`, `karafiel`, `converge-dash`) | `secret/nauta` | `<platform>_cogs_client_id`, `<platform>_cogs_client_secret` (`converge-dash` → `converge_dash_cogs_*`): **provisioned, never submitted** (`enclii secrets provision oidc --platform nauta-<platform>-cogs`; see [Nauta → COGS MCP readers for MADFAM's Lean Canvas](#nauta--cogs-mcp-readers-for-madfams-lean-canvas-2026-12-07)) |
