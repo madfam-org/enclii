@@ -1067,6 +1067,10 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 				// internal-devops RFC 0105 PHC-8 (2026-12-19): one more read, for totals of the equipment register.
 				scopes, only = append(scopes, "dhanam:equipment-read"), "dhanam-cogs:read and dhanam:equipment-read only"
 			}
+			if id == "ops-agents-karafiel-cogs" {
+				// internal-devops RFC 0104 INV-18 (2026-12-19): one more read, for totals of the contracts.
+				scopes, only = append(scopes, "karafiel-contracts:read"), "karafiel-cogs:read and karafiel-contracts:read only"
+			}
 			assert.Equal(t, scopes, jc.AllowedScopes, id)
 			for _, scope := range jc.AllowedScopes {
 				assert.Regexp(t, `^[a-z][a-z0-9._-]*:[a-z][a-z0-9_-]*$`, scope,
