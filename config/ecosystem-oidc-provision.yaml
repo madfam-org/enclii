@@ -2894,8 +2894,6 @@ platforms:
   # madfam:silent_auth only skips the consent screen, as for every first-party
   # client. The pair lands in secret/curata, read by the `curata-janua`
   # ExternalSecret.
-  # NOT pinned with a client_id: the first run creates the client; pin the
-  # printed jnc_… id here (both copies) after it.
   curata:
     intake_target: curata/oidc-janua
     intake_key_map:
@@ -2905,6 +2903,8 @@ platforms:
       name: Curata
       client_key: curata  # pragma: allowlist secret -- logical registration key; not a credential
       audience: curata
+      # Pinned 2026-12-24 from the first provision run (created=true).
+      client_id: jnc_nuyDNpz5ZTw3lvpq9CaOji860k3mitOw
       description: Curata (curata-app.madfam.io) — confidential OIDC authorization-code client for a hotel's staff
       is_confidential: true
       website_url: https://curata-app.madfam.io
