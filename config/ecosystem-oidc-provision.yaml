@@ -2827,8 +2827,6 @@ platforms:
   #
   # No localhost callback: development uses a pretend Janua. The pair lands in
   # secret/polygloss, read by polygloss's `polygloss-janua` ExternalSecret.
-  # NOT pinned with a client_id: the first run creates the client; pin the
-  # printed jnc_… id here (both copies) after it.
   # ---------------------------------------------------------------------------
   polygloss:
     intake_target: polygloss/oidc-janua
@@ -2839,6 +2837,8 @@ platforms:
       name: Polygloss
       client_key: polygloss  # pragma: allowlist secret -- logical registration key; not a credential
       audience: polygloss
+      # Pinned 2026-12-24 from the first provision run (created=true).
+      client_id: jnc_B389iBvTZHXBXdKUHl3TfxIdE7e4UHq_
       description: Polygloss (pg.madfam.io) — confidential OIDC authorization-code client for the writing practice
       is_confidential: true
       website_url: https://pg.madfam.io
