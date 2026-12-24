@@ -47,7 +47,7 @@ func TestLoadRegistry_phyndCRMMCPReaderMachineEdges(t *testing.T) {
 		assert.Empty(t, jc.RedirectURIs, "%s: a client_credentials client has no browser leg", platform)
 		require.NotNil(t, jc.IsConfidential, platform)
 		assert.True(t, jc.confidential(), platform)
-		assert.Empty(t, jc.ClientID, "%s: not pinned until the first provision run creates it", platform)
+		assert.Equal(t, "jnc_OESoXFJPpvaUAlt3-A2oK08kL0v9RWA5", jc.ClientID, platform)
 		require.NoError(t, validatePlatform(p), platform)
 
 		kind, err := jc.kind()

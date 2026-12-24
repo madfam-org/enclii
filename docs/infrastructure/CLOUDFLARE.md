@@ -405,7 +405,9 @@ env:
 
 ### Self-Service Domain Auto-Provisioning
 
-Domains declared in `enclii.yaml` are automatically provisioned on each push to main. No manual infrastructure edits required.
+Domains declared in `enclii.yaml` are provisioned on each push to main that GitHub delivers to Enclii. No manual infrastructure edits required.
+
+**A GitHub webhook is required**, on the organisation or on the repository, and Enclii does not create it. Without one nothing below runs and nothing reports an error. Onboarding warns when no push from the repository has arrived (`github_push_delivery`); see the [webhook guide](../guides/WEBHOOK_SETUP_GUIDE.md).
 
 **Flow:**
 1. GitHub push webhook received by Switchyard API
@@ -563,7 +565,7 @@ curl -s https://api.cloudflare.com/client/v4/accounts/{account_id}/cfd_tunnel/{t
 
 ### Add Route Manually
 
-> **Preferred:** Declare domains in `enclii.yaml` for automatic provisioning on push. Manual route addition is still supported for ad-hoc needs.
+> **Preferred:** Declare domains in `enclii.yaml` for automatic provisioning on push ([webhook required](../guides/WEBHOOK_SETUP_GUIDE.md)). Manual route addition is still supported for ad-hoc needs.
 
 ```bash
 # Via CLI

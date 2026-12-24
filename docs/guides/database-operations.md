@@ -72,6 +72,12 @@ that shape one at a time with
 [`enclii ops addons cpu-request`](../cli/commands/ops.md#ops-addons-cpu-request),
 which restarts the instance.
 
+A `standard-0` addon (256Mi) can be too small for its own base backup, which
+runs in the same container: every scheduled Backup is OOMKilled. Raise that
+addon's memory with
+[`enclii ops addons memory`](../cli/commands/ops.md#ops-addons-memory)
+(raise only, up to 2Gi), which also restarts the instance.
+
 ### Connect Service to Database
 
 A service is bound when the addon is created. The connection string is injected into the service as `DATABASE_URL` (`REDIS_URL` / `MYSQL_URL` for those engines), and the bound service rolls automatically once the credentials secret exists:

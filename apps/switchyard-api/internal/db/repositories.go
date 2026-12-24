@@ -50,6 +50,7 @@ type Repositories struct {
 	// Deployment Lifecycle & Onboarding
 	LifecycleEvents *LifecycleEventRepository
 	Onboardings     *OnboardingRepository
+	GitHubPushes    *GitHubPushReceiptRepository
 
 	// Timetable (Cron Jobs & One-Off Jobs)
 	CronJobs    *CronJobRepository
@@ -184,6 +185,7 @@ func newTxRepositories(db *sql.DB, tx *sql.Tx) *Repositories {
 		// Deployment Lifecycle & Onboarding
 		LifecycleEvents: NewLifecycleEventRepositoryWithTx(tx),
 		Onboardings:     NewOnboardingRepositoryWithTx(tx),
+		GitHubPushes:    NewGitHubPushReceiptRepository(tx),
 
 		// Admin Control Plane
 		Clusters:            NewClusterRepositoryWithTx(tx),
@@ -256,6 +258,7 @@ func NewRepositories(db *sql.DB) *Repositories {
 		// Deployment Lifecycle & Onboarding
 		LifecycleEvents: NewLifecycleEventRepository(db),
 		Onboardings:     NewOnboardingRepository(db),
+		GitHubPushes:    NewGitHubPushReceiptRepository(db),
 
 		// Admin Control Plane
 		Clusters:            NewClusterRepository(db),

@@ -12,6 +12,10 @@ interface RouteLoaderProps {
 export function RouteLoader({ rows = 4, showHeader = true }: RouteLoaderProps) {
   return (
     <div className="animate-pulse space-y-6" aria-busy="true" aria-label="Loading content">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner size="sm" />
+        Loading
+      </p>
       {showHeader && (
         <div className="space-y-2">
           <div className="h-7 w-48 bg-muted rounded-md" />

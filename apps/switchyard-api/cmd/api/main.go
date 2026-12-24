@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/depotidentity"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
 	"github.com/sirupsen/logrus"
-	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/addons"
@@ -39,6 +39,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "depot-identity" {
+		binding := depotidentity.Binding{AddonID: os.Getenv("DEPOT_ADDON_ID"), ClientID: os.Getenv("DEPOT_CLIENT_ID"), TenantID: os.Getenv("DEPOT_TENANT_ID")}
+		if err := depotidentity.Run(binding, os.Getenv("DEPOT_ISSUER"), os.Getenv("DEPOT_SCHEMAS")); err != nil {
+			logrus.Fatal(err)
+		}
+		return
+	}
 	// Load configuration
 	cfg, err := config.Load()
 	if err != nil {
@@ -357,7 +364,12 @@ func main() {
 
 	// Initialize and start the data-API reconciler (provisions/tears down the
 	// per-addon PostgREST Deployment+Service+Ingress and syncs status).
+	depotConfig, err := depotidentity.ParseConfig(os.Getenv("ENCLII_DEPOT_IDENTITY_BINDINGS"), os.Getenv("ENCLII_DEPOT_IDENTITY_IMAGE"), cfg.ExternalIssuer)
+	if err != nil {
+		logrus.Fatal(err)
+	}
 	dataAPIReconciler := reconciler.NewDataAPIReconciler(repos, k8sClient, logrus.StandardLogger(), cfg.DataAPIBaseDomain)
+	dataAPIReconciler.SetDepotIdentity(depotConfig)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -491,33 +503,10 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	router := gin.New()
-	// c.ClientIP() must believe forwarded headers only from trusted proxies,
-	// exactly like the security middleware (ENCLII_TRUSTED_PROXY_CIDRS).
-	trustedProxies := middleware.TrustedProxiesFromEnv()
-	if err := middleware.ConfigureClientIP(router, trustedProxies); err != nil {
-		logrus.Fatal("Failed to configure trusted proxies: ", err)
+	router, securityMiddleware, err := newRouter(logger, middleware.TrustedProxiesFromEnv())
+	if err != nil {
+		logrus.Fatal("Failed to set up the router: ", err)
 	}
-	if len(trustedProxies) == 0 {
-		logrus.Warn("ENCLII_TRUSTED_PROXY_CIDRS is unset: client IPs are the TCP peer (behind the tunnel, the cloudflared pod)")
-	} else {
-		logrus.WithField("trusted_proxies", trustedProxies).Info("✓ Client IP: forwarded headers believed only from trusted proxies")
-	}
-	router.Use(gin.Logger())
-	// Use custom recovery middleware that logs panics with full stack trace
-	// and returns proper JSON error responses instead of empty body
-	router.Use(middleware.RecoveryMiddleware(logger))
-	// OTel HTTP tracing — creates spans for every request when tracing is enabled
-	router.Use(otelgin.Middleware("switchyard-api"))
-
-	// Initialize security middleware with CORS support
-	securityMiddleware := middleware.NewSecurityMiddleware(nil) // Uses default config with CORS
-	router.Use(securityMiddleware.CORSMiddleware())
-	logrus.Info("✓ CORS middleware enabled")
-
-	// Global IP-based rate limiting (complements per-endpoint auth rate limits)
-	router.Use(securityMiddleware.RateLimitMiddleware())
-	logrus.Info("✓ Global rate limiter enabled")
 
 	// Setup API routes with all dependencies
 	apiHandler := api.NewHandler(

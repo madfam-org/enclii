@@ -40,6 +40,7 @@ Examples:
 
 	cmd.AddCommand(newSecretsIntakeTargetsCommand(cfg))
 	cmd.AddCommand(newSecretsTrainingCapabilitiesCommand(cfg))
+	cmd.AddCommand(newSecretsCouplerPresenceCommand(cfg))
 	cmd.AddCommand(newSecretsIntakeStatusCommand(cfg))
 	cmd.AddCommand(newSecretsIntakeSubmitCommand(cfg))
 	cmd.AddCommand(newSecretsIntakeGroupCommand(cfg))
@@ -210,6 +211,11 @@ func newSecretsIntakeStatusCommand(cfg *config.Config) *cobra.Command {
 	return cmd
 }
 
+const (
+	waybillIntakeTarget = "enclii/waybill-internal-api-key"
+	waybillIntakeKey    = "waybill_internal_api_key"
+)
+
 func newSecretsIntakeSubmitCommand(cfg *config.Config) *cobra.Command {
 	var reason string
 	var valueFile string
@@ -234,6 +240,9 @@ Fixed typed staging profiles require every declared key in --generate and no
 supplied values; they initialize a matched group once and refuse existing custody.
 Supplied-only targets reject generation. See the target description and runbook.
 
+For enclii/waybill-internal-api-key, use only --generate waybill_internal_api_key.
+Verify projection sync separately after initialization. Never resubmit to refresh it.
+
 Secret values are never echoed to stdout.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -241,6 +250,9 @@ Secret values are never echoed to stdout.`,
 				return fmt.Errorf("--reason is required")
 			}
 			target := strings.TrimSpace(args[0])
+			if target == waybillIntakeTarget && (cmd.Flags().Changed("value-file") || fromStdin || strings.TrimSpace(generate) != waybillIntakeKey) {
+				return fmt.Errorf("use only --generate %s for Waybill without supplied values", waybillIntakeKey)
+			}
 			generateKeys, err := parseGenerateKeys(generate)
 			if err != nil {
 				return err
@@ -252,13 +264,16 @@ Secret values are never echoed to stdout.`,
 			if len(values) == 0 && len(generateKeys) == 0 {
 				return fmt.Errorf("no values to submit")
 			}
-			payload := map[string]interface{}{
-				"target": target,
-				"reason": reason,
-				"values": values,
-			}
-			if len(generateKeys) > 0 {
-				payload["generate"] = generateKeys
+			payload := map[string]interface{}{"target": target, "reason": reason}
+			if target == waybillIntakeTarget {
+				// An older replica ignores this flag. Omit both generic fields
+				// so it rejects an empty request instead of rotating the key.
+				payload["waybill_initialize"] = true
+			} else {
+				payload["values"] = values
+				if len(generateKeys) > 0 {
+					payload["generate"] = generateKeys
+				}
 			}
 			raw, err := json.Marshal(payload)
 			if err != nil {
@@ -272,6 +287,9 @@ Secret values are never echoed to stdout.`,
 			if jsonOut {
 				fmt.Println(string(body))
 				return nil
+			}
+			if target == waybillIntakeTarget {
+				return printWaybillIntakeReceipt(body)
 			}
 			var resp map[string]interface{}
 			if err := json.Unmarshal(body, &resp); err != nil {
@@ -295,6 +313,41 @@ Secret values are never echoed to stdout.`,
 	cmd.Flags().StringVar(&generate, "generate", "", "Comma-separated keys for Switchyard to generate server-side (value never returned)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "JSON output")
 	return cmd
+}
+
+// A refresh annotation requests reconciliation. Neither it nor a legacy
+// "ready" receipt attests that the projected key reached any workload.
+func printWaybillIntakeReceipt(body []byte) error {
+	var receipt struct {
+		IntakeID         string `json:"intake_id"`
+		Status           string `json:"status"`
+		RefreshRequested *bool  `json:"external_secret_refreshed"`
+	}
+	if err := json.Unmarshal(body, &receipt); err != nil || receipt.IntakeID == "" {
+		return fmt.Errorf("missing Waybill receipt, inspect custody without resubmitting")
+	}
+	fmt.Printf("intake_id: %s\n", receipt.IntakeID)
+	fmt.Printf("target: %s\n", waybillIntakeTarget)
+	switch receipt.Status {
+	case "initialized":
+		fmt.Println("status: initialized")
+	case "ready":
+		fmt.Println("status: legacy receipt, initialization unverified")
+	default:
+		return fmt.Errorf("unconfirmed Waybill intake status, inspect custody without resubmitting")
+	}
+	if receipt.RefreshRequested == nil {
+		fmt.Printf("external_secret_refreshed: %s\n", "unknown")
+	} else {
+		fmt.Printf("external_secret_refreshed: %t\n", *receipt.RefreshRequested)
+	}
+	if receipt.RefreshRequested != nil && *receipt.RefreshRequested {
+		fmt.Fprintln(os.Stderr, "Refresh requested. Verify projection sync before releasing callers.")
+	} else {
+		fmt.Fprintln(os.Stderr, "Projection sync required. Verify the approved ExternalSecret before releasing callers.")
+	}
+	fmt.Fprintln(os.Stderr, "Inspect custody using the intake receipt. Do not resubmit.")
+	return nil
 }
 
 // parseGenerateKeys splits --generate into a de-duplicated key list. Casing is
@@ -333,9 +386,10 @@ func collectIntakeValues(cfg *config.Config, target, valueFile string, fromStdin
 	}
 	var reg struct {
 		Targets []struct {
-			ID         string   `json:"id"`
-			Keys       []string `json:"keys"`
-			Generation *struct {
+			ID                 string   `json:"id"`
+			Keys               []string `json:"keys"`
+			InitializationOnly bool     `json:"initialization_only"`
+			Generation         *struct {
 				Profile  string `json:"profile"`
 				Disabled bool   `json:"disabled"`
 				Group    string `json:"group"`
@@ -350,6 +404,9 @@ func collectIntakeValues(cfg *config.Config, target, valueFile string, fromStdin
 	var generationDisabled bool
 	for _, t := range reg.Targets {
 		if t.ID == target {
+			if target == waybillIntakeTarget && !t.InitializationOnly {
+				return nil, fmt.Errorf("server lacks initialization-only Waybill custody. Upgrade and verify Switchyard first")
+			}
 			keys = t.Keys
 			if t.Generation != nil {
 				generationProfile, generationDisabled = t.Generation.Profile, t.Generation.Disabled
@@ -370,6 +427,13 @@ func collectIntakeValues(cfg *config.Config, target, valueFile string, fromStdin
 	// would interpret it as independent random strings. Other targets retain
 	// compatibility with the original metadata contract.
 	switch target {
+	case waybillIntakeTarget:
+		// Never enter the generic prompt loop, even if the registry drifts.
+		if len(keys) != 1 || keys[0] != waybillIntakeKey || generationDisabled || generationProfile != "" ||
+			len(generateKeys) != 1 || generateKeys[0] != waybillIntakeKey || valueFile != "" || fromStdin {
+			return nil, fmt.Errorf("use only the dedicated server-generated key for Waybill")
+		}
+		return map[string]string{}, nil
 	case "janua-staging/runtime-crypto":
 		if generationProfile != "janua-staging-crypto-v1" || generationDisabled {
 			return nil, fmt.Errorf("server lacks the required staging crypto intake policy; upgrade and verify Switchyard first")
@@ -466,14 +530,17 @@ func readFileLines(path string) []string {
 
 func parseKeyValueLines(lines []string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, line := range lines {
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		key, val, ok := strings.Cut(line, "=")
 		if !ok {
-			return nil, fmt.Errorf("expected KEY=VALUE, got %q", line)
+			// Never echo the line: a value piped without its KEY= prefix (a
+			// raw key from the clipboard) would land in the terminal and its
+			// scrollback, which is exactly what --stdin exists to avoid.
+			return nil, fmt.Errorf("line %d is not KEY=VALUE (content not shown)", i+1)
 		}
 		out[strings.TrimSpace(key)] = strings.TrimSpace(val)
 	}

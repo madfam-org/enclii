@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import { IncidentList } from '@/components/IncidentCard'
 import type { Incident } from '@/lib/types'
 import { getRecentIncidents } from '@/lib/incidents'
-import { CheckCircle, History } from 'lucide-react'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
 
 // Revalidate every 5 minutes for incident history
 export const revalidate = 300
@@ -10,9 +10,9 @@ export const revalidate = 300
 function IncidentsSkeleton() {
   return (
     <div className="animate-pulse space-y-4">
-      <div className="h-24 bg-muted rounded-lg" />
-      <div className="h-24 bg-muted rounded-lg" />
-      <div className="h-24 bg-muted rounded-lg" />
+      <div className="h-24 bg-muted" />
+      <div className="h-24 bg-muted" />
+      <div className="h-24 bg-muted" />
     </div>
   )
 }
@@ -39,12 +39,10 @@ async function IncidentsContent() {
 
   if (incidents.length === 0) {
     return (
-      <div className="text-center py-16">
-        <div className="inline-flex items-center justify-center size-16 rounded-full bg-status-operational-muted mb-4">
-          <CheckCircle className="size-8 text-status-operational" />
-        </div>
+      <div className="py-8">
+        <AsciiScene show="green" train className="mb-8" />
         <h2 className="text-xl font-semibold mb-2">No Incidents</h2>
-        <p className="text-muted-foreground max-w-md mx-auto">
+        <p className="max-w-xl text-muted-foreground">
           There have been no reported incidents. We&apos;ll post updates here if any issues occur.
         </p>
       </div>
@@ -77,10 +75,7 @@ export default function IncidentsPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       {/* Header */}
       <div className="mb-8">
-        <div className="flex items-center gap-3 mb-2">
-          <History className="size-6 text-muted-foreground" />
-          <h1 className="text-2xl font-bold">Incident History</h1>
-        </div>
+        <h1 className="mb-2 text-2xl font-bold">Incident History</h1>
         <p className="text-muted-foreground">
           A history of all incidents and their resolutions.
         </p>

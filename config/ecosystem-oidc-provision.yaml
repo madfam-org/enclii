@@ -1,6 +1,6 @@
 # MADFAM ecosystem OIDC auto-provision registry
 # Consumed by: enclii secrets provision oidc
-# Last Updated: 2026-11-19
+# Last Updated: 2026-11-22
 #
 # TWO COPIES, ONE CONTENT. The CLI embeds
 # packages/cli/internal/ecosystemoidc/data/ecosystem-oidc-provision.yaml (go:embed
@@ -254,10 +254,8 @@ platforms:
         - authorization_code
         - refresh_token
 
-  # PARKED: registered and real, but no ExternalSecret projects these two
-  # properties yet. Provisioned anyway because a Janua client_secret is shown
-  # exactly once — capturing it now avoids a rotation on the day the portal
-  # surface is wired.
+  # The reconciliation replaces the full redirect list. Preserve verified
+  # portal callbacks when adding another workspace host.
   nauta-portal:
     intake_target: nauta/oidc-janua-portal
     intake_key_map:
@@ -272,8 +270,19 @@ platforms:
       is_confidential: true
       website_url: https://crea.madfam.io
       redirect_uris:
-        - https://crea.madfam.io/api/auth/callback
         - http://localhost:3000/api/auth/callback
+        - http://localhost:3000/api/auth/callback/janua
+        - https://crea-erp.madfam.io/api/auth/callback
+        - https://crea-erp.madfam.io/api/auth/callback/janua
+        - https://crea.madfam.io/api/auth/callback
+        - https://crea.madfam.io/api/auth/callback/janua
+        - https://ensayo.madfam.io/api/auth/callback/janua
+        - https://erp.alaonline.com.mx/api/auth/callback/janua
+        - https://erp.creatumundo.mx/api/auth/callback
+        - https://erp.creatumundo.mx/api/auth/callback/janua
+        - https://erp.madfam.io/api/auth/callback
+        - https://erp.madfam.io/api/auth/callback/janua
+        - https://app.obra.run/api/auth/callback/janua
       allowed_scopes:
         - openid
         - profile
@@ -440,6 +449,96 @@ platforms:
         - client_credentials
 
   # ---------------------------------------------------------------------------
+  # Panal publishers → Nauta (2026-12-06; the owner approved building these on
+  # 2026-12-06). Nauta's ERP tray ("Panal") accepts per-recipient count
+  # snapshots from producer apps. Karafiel, Avala and Dhanam publish for
+  # MADFAM's own ERP, whose workspace is bound to the madfam-ecosystem
+  # organization. One producer, one client, one scope, client_credentials only,
+  # no browser leg.
+  #
+  # Nauta accepts a producer token only with aud `nauta-api`, scope
+  # `nauta-plinth-alerts:publish` and an org_id equal to the organization the
+  # producer is bound to in nauta/erp-notification-producers (an owner-attested
+  # intake value, never in this repo). So each client is org-bound to
+  # madfam-ecosystem and holds that one scope.
+  #
+  # RESERVED SCOPE: Janua reserves `nauta-plinth-alerts:publish`. Registering,
+  # editing or rotating a client that carries it needs a Janua PLATFORM-ADMIN
+  # session (`--profile admin` signed in as a platform admin). Before the first
+  # run, `enclii secrets provision oidc scope-holders --scope
+  # nauta-plinth-alerts:publish` must report no undeclared holder.
+  #
+  # Each pair lands through the app's `<app>/nauta-panal-client` intake target
+  # (LOWERCASE keys, a MERGE into the app's Vault path). The pilot binding is a
+  # separate owner-attested `<app>/nauta-panal-pilot` write. Consumers:
+  #   karafiel  the worker's Panal compliance publisher
+  #             (core/panal_compliance_publisher.py), karafiel-nauta-panal-client
+  #             ExternalSecret (secret/karafiel);
+  #   avala     the API's Panal notification publisher, avala-nauta-panal
+  #             ExternalSecret (secret/avala); it refuses to run when the
+  #             pilot's client_id differs from this pair's;
+  #   dhanam    the API's scheduled-payments Nauta payment-alert job,
+  #             dhanam-nauta-panal ExternalSecret (secret/dhanam).
+  #
+  # PINNED 2026-12-06: the first provision run of each created the client
+  # (after `scope-holders` reported no other holder of the scope); later runs
+  # reconcile by these ids, and a name or confidentiality mismatch fails closed.
+  # ---------------------------------------------------------------------------
+  karafiel-nauta-panal:
+    intake_target: karafiel/nauta-panal-client
+    intake_key_map:
+      nauta_panal_client_id: client_id
+      nauta_panal_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Karafiel → Nauta Panal (publisher)
+      client_key: karafiel-nauta-panal  # pragma: allowlist secret
+      audience: nauta-api
+      client_id: jnc_v6ThX057I0lFf8YqLQEeC3gqpSf82ixY
+      description: Machine identity (client_credentials) of Karafiel's Panal compliance publisher (worker), which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-plinth-alerts:publish
+      grant_types:
+        - client_credentials
+
+  avala-nauta-panal:
+    intake_target: avala/nauta-panal-client
+    intake_key_map:
+      nauta_panal_client_id: client_id
+      nauta_panal_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Avala → Nauta Panal (publisher)
+      client_key: avala-nauta-panal  # pragma: allowlist secret
+      audience: nauta-api
+      client_id: jnc_AX4SQVlWMpy9kpm0PXElBNbIuRHKYgvH
+      description: Machine identity (client_credentials) of Avala's Panal notification publisher, which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-plinth-alerts:publish
+      grant_types:
+        - client_credentials
+
+  dhanam-nauta-panal:
+    intake_target: dhanam/nauta-panal-client
+    intake_key_map:
+      nauta_payment_alert_client_id: client_id
+      nauta_payment_alert_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Dhanam → Nauta Panal (publisher)
+      client_key: dhanam-nauta-panal  # pragma: allowlist secret
+      audience: nauta-api
+      client_id: jnc_JBtRJK26szy29Nrn_Dbp01f4Qk44Mhgl
+      description: Machine identity (client_credentials) of Dhanam's scheduled-payments Nauta payment-alert job, which publishes per-recipient count snapshots to Nauta's ERP tray. Org-bound to madfam-ecosystem, scope nauta-plinth-alerts:publish only. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-plinth-alerts:publish
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
   # PhyndCRM native MCP reader (2026-11-14, RFC 0051 ruling M3; owner ruling V2:
   # the ops agents ONLY, Selva gets no client until it has a concrete need). Same shape and naming as
   # the COGS MCP consumers (<consumer>-<scope namespace>): one edge, one client, one
@@ -478,9 +577,14 @@ platforms:
     intake_key_map:
       phynd_crm_pipeline_client_id: client_id
       phynd_crm_pipeline_client_secret: client_secret  # pragma: allowlist secret
+    # Owner ruling 2026-11-23 (wave 2): `provision oidc --keychain` also files the
+    # pair in the ops agents' macOS login Keychain, after the Vault intake.
+    local_delivery:
+      macos_keychain: madfam-ops-agents-phynd-crm-pipeline
     janua_client:
       name: ops-agents-phynd-crm-pipeline
       client_key: ops-agents-phynd-crm-pipeline  # pragma: allowlist secret
+      client_id: jnc_OESoXFJPpvaUAlt3-A2oK08kL0v9RWA5
       audience: phynd-crm
       description: Machine client (client_credentials) for the MADFAM ops agents to read PhyndCRM's native MCP (POST /mcp, phynd-crm#131), read-only tools contacts_search, contacts_get, leads_list, tasks_list_open, deals_list and pipelines_list (RFC 0051 M3). Org-bound to madfam-ecosystem, scope phynd-crm-pipeline:read only. Reads nothing until phynd-crm lists the client in PHYND_CRM_MCP_READ_CLIENTS. Never a browser login.
       is_confidential: true
@@ -554,6 +658,7 @@ platforms:
     janua_client:
       name: Telesia
       client_key: telesia-api  # pragma: allowlist secret
+      client_id: jnc_IMNqYEtRkf-yIKfurLwkmLFFJ8ajlXdl
       audience: telesia-api
       description: Telesia completionist dashboard (app.telesia.quest) — OIDC authorization-code flow, confidential
       is_confidential: true
@@ -609,6 +714,64 @@ platforms:
       grant_types:
         - authorization_code
         - refresh_token
+
+  # ---------------------------------------------------------------------------
+  # yantra4d-admin — the Yantra4D admin panel at admin.yantra4d.com. A PUBLIC
+  # login client like yantra4d-studio above: the same browser flow
+  # (authorization_code + PKCE), the same API audience, no secret and so no
+  # intake_target. The consumer declares it in janua.admin-client.yaml, which
+  # its deploy.yml reads at build time. Declared 2026-12-23, after the id the
+  # admin shipped with turned out to be unknown to Janua.
+  #
+  # The callback carries a path, unlike the Studio's: the admin handles the
+  # return on /auth/callback. Exact, byte for byte.
+  # ---------------------------------------------------------------------------
+  yantra4d-admin:
+    janua_client:
+      name: yantra4d-admin
+      client_key: yantra4d-api  # pragma: allowlist secret
+      audience: yantra4d-api
+      # Pinned 2026-12-23 from the first provision run; the same id is in the
+      # consumer's janua.admin-client.yaml.
+      client_id: jnc_bVjnilgc_sVtIeDD3ZV7QFVqhemMdgQp
+      description: Yantra4D admin panel (admin.yantra4d.com) — public PKCE login client, no secret
+      is_confidential: false
+      website_url: https://admin.yantra4d.com
+      redirect_uris:
+        - https://admin.yantra4d.com/auth/callback
+        - http://localhost:5174/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+      grant_types:
+        - authorization_code
+        - refresh_token
+
+  # ---------------------------------------------------------------------------
+  # Kalya's hosted operator sign-in uses authorization code + S256 PKCE. It
+  # has no secret and validates the same audience its management API expects.
+  # APP_ORIGIN selects the apex in production. Keep the exact callbacks from
+  # Kalya's consumer declaration for aliases and loopback development.
+  kalya:
+    janua_client:
+      name: kalya — booking engine
+      client_key: kalya  # pragma: allowlist secret
+      audience: kalya
+      description: Kalya operator booking sign-in
+      is_confidential: false
+      website_url: https://kalya.app
+      redirect_uris:
+        - https://kalya.app/api/auth/callback
+        - https://www.kalya.app/api/auth/callback
+        - https://kalya.madfam.io/api/auth/callback
+        - http://localhost:3000/api/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+      grant_types:
+        - authorization_code
 
   # ---------------------------------------------------------------------------
   # creator-census-web — the Creator Census web at cc-app.madfam.io (landing
@@ -1741,6 +1904,14 @@ platforms:
   # NOT pinned yet: the first provision run CREATES the client and prints its
   # jnc_… id; pin it here (both copies) and use the same id in
   # DHANAM_MCP_READ_CLIENTS.
+  #
+  # Widened 2026-12-12 (RFC 0083 L1c, provider logos): Tulana also resolves
+  # companies against Dhanam's brand directory (`dhanam-brands:read`) and
+  # proposes the ones it does not find (`dhanam-brands:propose`,
+  # POST /v1/brands/candidates, which stores only a company's own domain and
+  # display name). Both on the same audience. Still never a COGS writer: no
+  # dhanam-cost-events:write. Provision only after the Janua image that
+  # RESERVES both brand scopes is promoted (same rule as the COGS scope above).
   # ---------------------------------------------------------------------------
   tulana-dhanam-cogs:
     intake_target: tulana/dhanam-cogs-client
@@ -1751,11 +1922,515 @@ platforms:
       name: tulana-dhanam-cogs
       client_key: tulana-dhanam-cogs  # pragma: allowlist secret
       audience: dhanam-api
-      description: Machine client (client_credentials) for Tulana's API to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tool cogs_sku_floors, the measured cost per offer for Tulana's internal catalogue (tulana#151, dhanam#1002). Read only, scope dhanam-cogs:read only, so never cogs_submit_cost_events. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
+      description: Machine client (client_credentials) for Tulana's API to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tool cogs_sku_floors, the measured cost per offer for Tulana's internal catalogue (tulana#151, dhanam#1002). COGS reads with scope dhanam-cogs:read only, so never cogs_submit_cost_events. Since 2026-12-12 (RFC 0083 L1c) also dhanam-brands:read (POST /v1/brands/resolve, GET /v1/brands/shared-hosts) and dhanam-brands:propose (POST /v1/brands/candidates, which proposes a company's own domain and display name and nothing else). Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
       allowed_scopes:
         - dhanam-cogs:read
+        - dhanam-brands:read
+        - dhanam-brands:propose
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
+  # Nauta → COGS MCP readers for MADFAM's own Lean Canvas (2026-12-07,
+  # RFC 0081 phase C2). Nauta's API (nauta-web) reads MADFAM's own figures from
+  # three native COGS MCPs to fill the revenue and cost boxes of the canvases
+  # on erp.madfam.io (§3.7). Nauta shows these figures ONLY on MADFAM's own
+  # workspace, and there only to the members LC-6 admits (merchantFinanceAccess
+  # read); never on a client's canvas. READ ONLY: one edge per platform, ONE
+  # client per scope, client_credentials only, confidential, no browser leg,
+  # exactly the platform's `<platform>-cogs:read` (ONE colon), the platform's
+  # EXISTING API audience. Never widen one into a writer or into another
+  # platform's scope.
+  #
+  # ORG-BOUND to madfam-ecosystem, like the Selva/ops readers. Each token
+  # alone reads nothing until the serving side admits it:
+  #   - Dhanam: `<client_id>@<organization_id>` in DHANAM_MCP_READ_CLIENTS on
+  #     dhanam-api (and DHANAM_MCP_ENABLED=true).
+  #   - Karafiel: the tenant is never the token's org. Until Karafiel's
+  #     SERVICE_CLIENT_RFC_BINDINGS cutover it is the legacy LEGAL_SERVICE_RFC
+  #     pin (MADFAM's own RFC); after it, this client's reviewed binding to
+  #     MADFAM's RFC, and an unbound client gets 403.
+  #   - converge-dash: no client list; audience converge-dash (the API's
+  #     JANUA_AUDIENCE) plus converge-dash-cogs:read is the whole gate, behind
+  #     DASH_MCP_ENABLED.
+  #
+  # Each pair lands at secret/nauta (LOWERCASE keys, nauta's convention)
+  # through its own intake target, read by its own DEDICATED, planned
+  # ExternalSecret in namespace nauta (nauta-dhanam-cogs, nauta-karafiel-cogs,
+  # nauta-converge-dash-cogs), never nauta-web-secrets: ESO is all-or-nothing
+  # per ExternalSecret, so an unprovisioned pair must not take down the web
+  # pod's other keys.
+  #
+  # PINNED 2026-12-07: the first provision run of each created the client; later
+  # runs reconcile by these ids, and a name or confidentiality mismatch fails
+  # closed. Use the same id on the serving side (Dhanam's DHANAM_MCP_READ_CLIENTS).
+  # ---------------------------------------------------------------------------
+  nauta-dhanam-cogs:
+    intake_target: nauta/dhanam-cogs-client
+    intake_key_map:
+      dhanam_cogs_client_id: client_id
+      dhanam_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-dhanam-cogs
+      client_key: nauta-dhanam-cogs  # pragma: allowlist secret
+      audience: dhanam-api
+      client_id: jnc_dxqTGnZOniHzjLfeH9PqV0v5uQc7lQ-i
+      description: Machine client (client_credentials) for Nauta's API to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), MADFAM's own revenue and cost figures for its Lean Canvas on erp.madfam.io (RFC 0081 phase C2). Read only, scope dhanam-cogs:read only, so never cogs_submit_cost_events. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS. Nauta shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - dhanam-cogs:read
+      grant_types:
+        - client_credentials
+
+  nauta-karafiel-cogs:
+    intake_target: nauta/karafiel-cogs-client
+    intake_key_map:
+      karafiel_cogs_client_id: client_id
+      karafiel_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-karafiel-cogs
+      client_key: nauta-karafiel-cogs  # pragma: allowlist secret
+      audience: karafiel-api
+      client_id: jnc_gjTMvQ6ctk8hEfJQfAOYMPtX_CyGY2xf
+      description: Machine client (client_credentials) for Nauta's API to read Karafiel's native COGS MCP (POST /mcp on api.karafiel.mx), MADFAM's own fiscal cost figures for its Lean Canvas on erp.madfam.io (RFC 0081 phase C2). Read only, scope karafiel-cogs:read only. Org-bound to madfam-ecosystem; the tenant is Karafiel's legacy LEGAL_SERVICE_RFC pin (MADFAM's own RFC) until its SERVICE_CLIENT_RFC_BINDINGS cutover, then this client's reviewed binding to MADFAM's RFC (an unbound client gets 403); the cost tools answer only for CFDI_EMISOR_RFC. Nauta shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - karafiel-cogs:read
+      grant_types:
+        - client_credentials
+
+  nauta-converge-dash-cogs:
+    intake_target: nauta/converge-dash-cogs-client
+    intake_key_map:
+      converge_dash_cogs_client_id: client_id
+      converge_dash_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-converge-dash-cogs
+      client_key: nauta-converge-dash-cogs  # pragma: allowlist secret
+      audience: converge-dash
+      client_id: jnc_yZEzeyl7Ago_qGuUBYHReaAf7S4aOUt-
+      description: Machine client (client_credentials) for Nauta's API to read converge-dash's native COGS MCP (POST /mcp on its API), tools metrics_value, metrics_gaps and sources_health, MADFAM's own revenue and gross margin for its Lean Canvas on erp.madfam.io (RFC 0081 phase C2); the scope reads financial.revenue and financial.gross_margin with their parts, up to confidential, never restricted. Read only, scope converge-dash-cogs:read only. Org-bound to madfam-ecosystem; converge-dash admits it by audience converge-dash (its JANUA_AUDIENCE) and that scope, with no client list. Nauta shows these figures only on MADFAM's own workspace (RFC 0081 §3.7, LC-6).
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - converge-dash-cogs:read
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
+  # Nauta → converge-dash estate census reader (2026-12-15, RFC 0094 phase P4).
+  # Nauta's web app reads the estate census (estate.census.v1) ONLY from
+  # Converge (ruling PC-6): GET /api/v1/estate/census and /:repo on
+  # converge-dash's API, for the «Patrimonio de código» view on erp.madfam.io.
+  # The census names every madfam-org repository, private and client ones
+  # included, so Nauta shows it ONLY on MADFAM's own workspace and there only to
+  # MADFAM staff (RFC 0094 §5, PC-8). READ ONLY: client_credentials only,
+  # confidential, no browser leg, exactly converge-dash-estate:read (ONE
+  # colon) on converge-dash's EXISTING API audience; never
+  # converge-dash-cogs:read, the COGS readers' scope (nauta-converge-dash-cogs
+  # above).
+  #
+  # ORG-BOUND to madfam-ecosystem, like the other Nauta readers. converge-dash
+  # keeps no client list: audience converge-dash (its JANUA_AUDIENCE) plus
+  # converge-dash-estate:read is the whole gate (converge-dash#55,
+  # apps/api/src/auth/policy.ts decideEstateAccess), behind
+  # CONVERGE_ESTATE_ENABLED.
+  #
+  # The pair lands at secret/nauta (LOWERCASE keys) through its own intake
+  # target, read by its own DEDICATED, planned ExternalSecret
+  # nauta-converge-dash-estate in namespace nauta, never nauta-web-secrets.
+  #
+  # PROVISION ONLY AFTER JANUA RESERVES converge-dash-estate:read. Janua
+  # reserves the audience converge-dash but not this scope: its namespace
+  # converge-dash-estate is not in RESERVED_SCOPE_NAMESPACES and the scope is in
+  # no reserved set (apps/api/app/core/reserved_oauth_boundaries.py). A new
+  # machine scope is reserved and deployed in Janua before any client carrying
+  # it is provisioned.
+  #
+  # Public client ID pinned after initial provisioning.
+  # ---------------------------------------------------------------------------
+  nauta-converge-dash-estate:
+    intake_target: nauta/converge-dash-estate-client
+    intake_key_map:
+      converge_dash_estate_client_id: client_id
+      converge_dash_estate_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nauta-converge-dash-estate
+      client_id: jnc_q5x_9TTto5W5TqAJ_rNGYJ6gCNXs63FE
+      client_key: nauta-converge-dash-estate  # pragma: allowlist secret
+      audience: converge-dash
+      description: Machine client (client_credentials) for Nauta's web app to read converge-dash's estate census (GET /api/v1/estate/census and /api/v1/estate/census/:repo on its API, contract estate.census.v1) for the «Patrimonio de código» view on erp.madfam.io (RFC 0094 phase P4). Read only, scope converge-dash-estate:read only, never converge-dash-cogs:read. The census names every madfam-org repository, private and client ones included, so Nauta shows it only on MADFAM's own workspace, to MADFAM staff (RFC 0094 §5, PC-8). converge-dash admits it by audience converge-dash (its JANUA_AUDIENCE) and that scope, with no client list, behind CONVERGE_ESTATE_ENABLED. Org-bound to madfam-ecosystem.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - converge-dash-estate:read
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
+  # COGS MCP consumers (2026-11-06, RFC 0051 ruling M3). Every platform serves a
+  # native COGS MCP at POST /mcp on its own API host, read only in Phase A and
+  # off until the owner flips its switch (M6). The first consumers are Selva's
+  # agent fleet and the ops agents, ONE Janua machine client each per platform:
+  # thirteen clients (twelve for six platforms, plus ops-agents-selva-cogs for
+  # Selva's own MCP, added 2026-11-08), client_credentials only, confidential,
+  # no browser leg,
+  # exactly one scope each (the platform's `<platform>-cogs:read`, ONE colon,
+  # because Janua registers only `namespace:action`).
+  #
+  # Audience = the platform's EXISTING API audience. Janua refuses
+  # client_credentials for a protected resource (`invalid_target`), so these
+  # are not Phase B's RFC 8707 `https://<api-host>/mcp` resources.
+  #
+  # ORG-BOUND to madfam-ecosystem (like karafiel-dhanam-cost-events): Pravara
+  # reads the tenant from tenant_id, Dhanam, Enclii and Selva refuse a token
+  # without org_id, Nauta pins the caller and its organization, and Janua stamps those
+  # claims only on an org-bound client.
+  #
+  # The token alone is not enough on four of the seven. After the first
+  # provision the owner binds the printed client id on the platform, then flips
+  # its switch (docs/runbooks/SECRET_INTAKE.md has the thirteen commands, the
+  # pins, the bindings and the switches):
+  #   dhanam         DHANAM_MCP_READ_CLIENTS += <client_id>@<organization_id>
+  #   karafiel       SERVICE_CLIENT_RFC_BINDINGS += {"<client_id>": "<RFC>"}
+  #   converge-dash  nothing more
+  #   pravara        nothing more (tenant = the token's organization)
+  #   nauta          NAUTA_MCP_READ_CLIENTS += <client_id>@<organization_id>
+  #   enclii         ENCLII_MCP_READ_CLIENTS += <client_id>@<organization_id>
+  #   selva          nothing more (org = the token's org_id)
+  #
+  # Provision only after the Janua image that RESERVES the seven scopes is
+  # promoted (janua apps/api/app/core/reserved_oauth_boundaries.py): until
+  # then any organization admin may register a client carrying them.
+  #
+  # Delivery. Selva's pairs land at secret/selva through
+  # selva/<platform>-cogs-client, each read by its own DEDICATED, planned
+  # ExternalSecret selva-<platform>-cogs-client: ESO is all-or-nothing per
+  # ExternalSecret and the platforms are provisioned wave by wave, so an
+  # unprovisioned pair never holds another one. The ops agents' pairs land at
+  # secret/ops-agents (shared with ops-agents-phynd-crm-pipeline) through
+  # ops-agents/<platform>-cogs-client, with no ExternalSecret: no ops-agent
+  # runtime runs in the cluster. Owner ruling 2026-11-22 (internal-devops
+  # decisions/2026-11-22-ops-agents-ecosystem-mcp-access.md): the Karafiel and
+  # Dhanam pairs go to the ops agents' macOS Keychain, never through chat, a
+  # repository or a log. LOWERCASE keys
+  # `<platform>_cogs_client_id` / `<platform>_cogs_client_secret`.
+  #
+  # NOT pinned: the first provision run of each CREATES the client and prints
+  # its jnc_… id; pin it here (both copies) and use the same id in the binding.
+  # ---------------------------------------------------------------------------
+
+  # Dhanam (dhanam#942). Audience dhanam-api, what the MCP's machine strategy
+  # checks (shared with the cost-events writer). It refuses a token without
+  # org_id, and reads only when DHANAM_MCP_READ_CLIENTS lists <client>@<org>.
+  # The read scope never reaches cogs_submit_cost_events, which needs
+  # dhanam-cost-events:write and a CostEventWriterGrant.
+  selva-dhanam-cogs:
+    intake_target: selva/dhanam-cogs-client
+    intake_key_map:
+      dhanam_cogs_client_id: client_id
+      dhanam_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: selva-dhanam-cogs
+      client_key: selva-dhanam-cogs  # pragma: allowlist secret
+      audience: dhanam-api
+      description: Machine client (client_credentials) for Selva's agent fleet to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tools cogs_ledger_summary, cogs_reconciliation, cogs_cost_events, cogs_unclassified_spend and cogs_by_engagement over the ledger spaces. Scope dhanam-cogs:read only, so never cogs_submit_cost_events. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - dhanam-cogs:read
+      grant_types:
+        - client_credentials
+
+  ops-agents-dhanam-cogs:
+    intake_target: ops-agents/dhanam-cogs-client
+    intake_key_map:
+      dhanam_cogs_client_id: client_id
+      dhanam_cogs_client_secret: client_secret  # pragma: allowlist secret
+    # Owner ruling 2026-11-22: `provision oidc --keychain` also files the pair
+    # in the ops agents' macOS login Keychain, after the Vault intake.
+    local_delivery:
+      macos_keychain: madfam-ops-agents-dhanam-cogs
+    janua_client:
+      name: ops-agents-dhanam-cogs
+      client_key: ops-agents-dhanam-cogs  # pragma: allowlist secret
+      audience: dhanam-api
+      client_id: jnc_UKr7YJz_XitxYTrSyQKEeAOUjUch636d
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Dhanam's native COGS MCP (POST /mcp on Dhanam's API), tools cogs_ledger_summary, cogs_reconciliation, cogs_cost_events, cogs_unclassified_spend and cogs_by_engagement over the ledger spaces, and, with its own scope, equipment_census (totals and dates of the equipment register, never an item; RFC 0105 PHC-8). Scopes dhanam-cogs:read and dhanam:equipment-read only, so never cogs_submit_cost_events; a token is asked for one of them at a time. Org-bound to madfam-ecosystem; Dhanam also requires this client@org in DHANAM_MCP_READ_CLIENTS.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - dhanam-cogs:read
+        # Owner ruling 2026-12-19 (internal-devops RFC 0105, PHC-8).
+        - dhanam:equipment-read
+      grant_types:
+        - client_credentials
+
+  # Karafiel (karafiel#356, merged). Audience karafiel-api, Karafiel's
+  # JANUA_AUDIENCE (default karafiel-api; the audience symbiosis-hcm-karafiel
+  # already holds). The tenant is never the token's org. Until Karafiel's
+  # SERVICE_CLIENT_RFC_BINDINGS cutover it is the legacy LEGAL_SERVICE_RFC pin,
+  # MADFAM's own RFC, for every machine client; after it, it is the client's
+  # reviewed binding, and an unbound client gets 403.
+  selva-karafiel-cogs:
+    intake_target: selva/karafiel-cogs-client
+    intake_key_map:
+      karafiel_cogs_client_id: client_id
+      karafiel_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: selva-karafiel-cogs
+      client_key: selva-karafiel-cogs  # pragma: allowlist secret
+      audience: karafiel-api
+      description: Machine client (client_credentials) for Selva's agent fleet to read Karafiel's native COGS MCP (POST /mcp on api.karafiel.mx), tools cfdi_received_totals, cogs_emission_status, cogs_preview (dry run), fiscal_credential_status (types and expiry, never material) and sat_download_status. Read only, scope karafiel-cogs:read only. Org-bound to madfam-ecosystem; the tenant is Karafiel's legacy LEGAL_SERVICE_RFC pin (MADFAM's own RFC) until its SERVICE_CLIENT_RFC_BINDINGS cutover, then this client's reviewed binding (an unbound client gets 403); the cost tools answer only for CFDI_EMISOR_RFC.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - karafiel-cogs:read
+      grant_types:
+        - client_credentials
+
+  ops-agents-karafiel-cogs:
+    intake_target: ops-agents/karafiel-cogs-client
+    intake_key_map:
+      karafiel_cogs_client_id: client_id
+      karafiel_cogs_client_secret: client_secret  # pragma: allowlist secret
+    # Owner ruling 2026-11-22: `provision oidc --keychain` also files the pair
+    # in the ops agents' macOS login Keychain, after the Vault intake.
+    local_delivery:
+      macos_keychain: madfam-ops-agents-karafiel-cogs
+    janua_client:
+      name: ops-agents-karafiel-cogs
+      client_key: ops-agents-karafiel-cogs  # pragma: allowlist secret
+      audience: karafiel-api
+      client_id: jnc_j9jqWOJfi7nzQYv2QY-4xAJVu7eWNN4I
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Karafiel's native COGS MCP (POST /mcp on api.karafiel.mx), tools cfdi_received_totals, cogs_emission_status, cogs_preview (dry run), fiscal_credential_status (types and expiry, never material), sat_download_status and fiscal_tenant_identity (the bound tenant's own fiscal identity, karafiel#466). Read only, scope karafiel-cogs:read only. Org-bound to madfam-ecosystem; the tenant is Karafiel's legacy LEGAL_SERVICE_RFC pin (MADFAM's own RFC) until its SERVICE_CLIENT_RFC_BINDINGS cutover, then this client's reviewed binding (an unbound client gets 403); the cost tools answer only for CFDI_EMISOR_RFC.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - karafiel-cogs:read
+      grant_types:
+        - client_credentials
+
+  # converge-dash (converge-dash#42, merged). Audience converge-dash, the API's
+  # JANUA_AUDIENCE (the audience converge-dash-web already holds). The scope
+  # and audience are the whole gate; its switch is DASH_MCP_ENABLED.
+  selva-converge-dash-cogs:
+    intake_target: selva/converge-dash-cogs-client
+    intake_key_map:
+      converge_dash_cogs_client_id: client_id
+      converge_dash_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: selva-converge-dash-cogs
+      client_key: selva-converge-dash-cogs  # pragma: allowlist secret
+      audience: converge-dash
+      description: Machine client (client_credentials) for Selva's agent fleet to read converge-dash's native COGS MCP (POST /mcp on its API), tools metrics_value, metrics_gaps and sources_health; the scope reads financial.revenue and financial.gross_margin with their parts, up to confidential, never restricted. Scope converge-dash-cogs:read only. Org-bound to madfam-ecosystem.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - converge-dash-cogs:read
+      grant_types:
+        - client_credentials
+
+  ops-agents-converge-dash-cogs:
+    intake_target: ops-agents/converge-dash-cogs-client
+    intake_key_map:
+      converge_dash_cogs_client_id: client_id
+      converge_dash_cogs_client_secret: client_secret  # pragma: allowlist secret
+    # Owner ruling 2026-11-23 (wave 2): `provision oidc --keychain` also files the
+    # pair in the ops agents' macOS login Keychain, after the Vault intake.
+    local_delivery:
+      macos_keychain: madfam-ops-agents-converge-dash-cogs
+    janua_client:
+      name: ops-agents-converge-dash-cogs
+      client_key: ops-agents-converge-dash-cogs  # pragma: allowlist secret
+      client_id: jnc_mU1-6V-BWN9ad4yZPphUniBJjsPo5Kli
+      audience: converge-dash
+      description: Machine client (client_credentials) for the MADFAM ops agents to read converge-dash's native COGS MCP (POST /mcp on its API), tools metrics_value, metrics_gaps and sources_health; the scope reads financial.revenue and financial.gross_margin with their parts, up to confidential, never restricted. Scope converge-dash-cogs:read only. Org-bound to madfam-ecosystem.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - converge-dash-cogs:read
+      grant_types:
+        - client_credentials
+
+  # Pravara MES (pravara-mes#69, merged). Audience pravara-api, like
+  # selva-pravara-mes. Pravara answers 403 to a token without tenant_id and
+  # runs each tool in that tenant's transaction under RLS, so the org binding
+  # IS the tenant: these clients read the madfam-ecosystem tenant only.
+  selva-pravara-cogs:
+    intake_target: selva/pravara-cogs-client
+    intake_key_map:
+      pravara_cogs_client_id: client_id
+      pravara_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: selva-pravara-cogs
+      client_key: selva-pravara-cogs  # pragma: allowlist secret
+      audience: pravara-api
+      description: Machine client (client_credentials) for Selva's agent fleet to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption, mes_inventory_levels and mes_count_totals (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - pravara-cogs:read
+      grant_types:
+        - client_credentials
+
+  ops-agents-pravara-cogs:
+    intake_target: ops-agents/pravara-cogs-client
+    intake_key_map:
+      pravara_cogs_client_id: client_id
+      pravara_cogs_client_secret: client_secret  # pragma: allowlist secret
+    # Owner ruling 2026-11-23 (wave 2): `provision oidc --keychain` also files the
+    # pair in the ops agents' macOS login Keychain, after the Vault intake.
+    local_delivery:
+      macos_keychain: madfam-ops-agents-pravara-cogs
+    janua_client:
+      name: ops-agents-pravara-cogs
+      client_key: ops-agents-pravara-cogs  # pragma: allowlist secret
+      client_id: jnc_Pw1ql214qOzQMgM_ag2ndEAObwC7p17l
+      audience: pravara-api
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Pravara MES's native COGS MCP (POST /mcp on pravara-api), tools mes_job_consumption, mes_inventory_levels and mes_count_totals (quantities, no unit cost), in the madfam-ecosystem tenant under RLS. Scope pravara-cogs:read only (also admitted on GET /v1/jobs/consumption). Org-bound to madfam-ecosystem, which is the tenant Pravara reads from tenant_id.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - pravara-cogs:read
+      grant_types:
+        - client_credentials
+
+  # Kalya's premises totals (internal-devops RFC 0105, PHC-8, owner ruling
+  # 2026-12-19): the first machine client Kalya admits to its MCP. Audience
+  # kalya, the audience its management API already verifies. The scope is a
+  # dedicated role, matched exactly, for POST /mcp. Keep it the client's only
+  # scope. Provisioned and pinned 2026-12-20 (SECRET_INTAKE.md).
+  ops-agents-kalya-premises:
+    intake_target: ops-agents/kalya-premises-client
+    intake_key_map:
+      kalya_premises_client_id: client_id
+      kalya_premises_client_secret: client_secret  # pragma: allowlist secret
+    local_delivery:
+      macos_keychain: madfam-ops-agents-kalya-premises
+    janua_client:
+      name: ops-agents-kalya-premises
+      client_key: ops-agents-kalya-premises  # pragma: allowlist secret
+      audience: kalya
+      client_id: jnc_9BZvog4Wu6DEcBOEqSFUJSHb6NRBpfbM
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Kalya's native MCP (POST /mcp on kalya.app), tool premises_totals (totals and dates of the private sites, never a name, address or contact). Scope kalya:premises_read only. Org-bound to madfam-ecosystem, which is the tenant Kalya reads from tenant_id.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - kalya:premises_read
+      grant_types:
+        - client_credentials
+
+  # Nauta (nauta#360 and #400). Audience nauta-api, Nauta's inbound machine
+  # audience. Set NAUTA_MCP_READ_CLIENTS to the exact client and organization
+  # pairs independently of the cockpit staff organization setting.
+  selva-nauta-cogs:
+    intake_target: selva/nauta-cogs-client
+    intake_key_map:
+      nauta_cogs_client_id: client_id
+      nauta_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: selva-nauta-cogs
+      client_key: selva-nauta-cogs  # pragma: allowlist secret
+      audience: nauta-api
+      description: Machine client (client_credentials) for Selva's agent fleet to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits only the exact client and organization pair in NAUTA_MCP_READ_CLIENTS.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-cogs:read
+      grant_types:
+        - client_credentials
+
+  ops-agents-nauta-cogs:
+    intake_target: ops-agents/nauta-cogs-client
+    intake_key_map:
+      nauta_cogs_client_id: client_id
+      nauta_cogs_client_secret: client_secret  # pragma: allowlist secret
+    # Owner ruling 2026-11-23 (wave 2): `provision oidc --keychain` also files the
+    # pair in the ops agents' macOS login Keychain, after the Vault intake.
+    local_delivery:
+      macos_keychain: madfam-ops-agents-nauta-cogs
+    janua_client:
+      name: ops-agents-nauta-cogs
+      client_key: ops-agents-nauta-cogs  # pragma: allowlist secret
+      client_id: jnc_fu_dDC-YbL7oqb50xc-peWMCp0srVPuD
+      audience: nauta-api
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Nauta's native COGS MCP (POST /mcp, audience nauta-api), tools engagements_list, engagements_get and time_summary (hours by kind per CDMX month, no performers). Scope nauta-cogs:read only. Org-bound to madfam-ecosystem; Nauta admits only the exact client and organization pair in NAUTA_MCP_READ_CLIENTS.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - nauta-cogs:read
+      grant_types:
+        - client_credentials
+
+  # Enclii / Waybill (enclii#945). Audience janua.dev: production
+  # ENCLII_JANUA_AUDIENCE is Janua's global default audience. Enclii also
+  # matches the exact client and organization in ENCLII_MCP_READ_CLIENTS
+  # and requires the exact reserved scope.
+  selva-enclii-cogs:
+    intake_target: selva/enclii-cogs-client
+    intake_key_map:
+      enclii_cogs_client_id: client_id
+      enclii_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: selva-enclii-cogs
+      client_key: selva-enclii-cogs  # pragma: allowlist secret
+      audience: janua.dev
+      description: Machine client (client_credentials) for Selva's agent fleet to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii requires an exact client ID and organization binding in ENCLII_MCP_READ_CLIENTS. The token presents that binding and exact scope with the janua.dev audience.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - enclii-cogs:read
+      grant_types:
+        - client_credentials
+
+  ops-agents-enclii-cogs:
+    intake_target: ops-agents/enclii-cogs-client
+    intake_key_map:
+      enclii_cogs_client_id: client_id
+      enclii_cogs_client_secret: client_secret  # pragma: allowlist secret
+    local_delivery:
+      macos_keychain: madfam-ops-agents-enclii-cogs
+    janua_client:
+      name: ops-agents-enclii-cogs
+      client_key: ops-agents-enclii-cogs  # pragma: allowlist secret
+      client_id: jnc_hTJSc4NDSUh7WHMfD9r-9mBoPksUXe-I
+      audience: janua.dev
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Enclii's native COGS MCP (POST /mcp on api.enclii.dev), tools usage_resource_daily and usage_node_daily from Waybill's daily resource ledger. Scope enclii-cogs:read only. Org-bound to madfam-ecosystem; Enclii requires an exact client ID and organization binding in ENCLII_MCP_READ_CLIENTS. The token presents that binding and exact scope with the janua.dev audience.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - enclii-cogs:read
+      grant_types:
+        - client_credentials
+
+  # Selva (selva-office#362). Audience selva-office, what nexus-api's
+  # verify_jwt checks (JANUA_CLIENT_ID; converge-dash-selva holds the same).
+  # The MCP admits a machine token only with selva-cogs:read AND an org_id
+  # claim, and reads the token's own org (any other `org` argument is
+  # refused), so org-bound to madfam-ecosystem reads MADFAM's inference usage.
+  # Ops agents ONLY: whether Selva's own fleet should read its own ledger
+  # (a selva-selva-cogs client) is an open owner question, so it is not
+  # declared here.
+  ops-agents-selva-cogs:
+    intake_target: ops-agents/selva-cogs-client
+    intake_key_map:
+      selva_cogs_client_id: client_id
+      selva_cogs_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: ops-agents-selva-cogs
+      client_key: ops-agents-selva-cogs  # pragma: allowlist secret
+      client_id: jnc_u1NrhzofsbhAGL4sefW6WmmOh7lp_tR2
+      audience: selva-office
+      description: Machine client (client_credentials) for the MADFAM ops agents to read Selva's native COGS MCP (POST /mcp on Selva's nexus-api, selva-office#362), tool inference_usage (per-org monthly inference usage with a list-price estimate, never cost). Scope selva-cogs:read only. Org-bound to madfam-ecosystem; Selva requires an org_id claim and reads only that org.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - selva-cogs:read
       grant_types:
         - client_credentials
 
@@ -2058,6 +2733,188 @@ platforms:
       grant_types:
         - authorization_code
         - refresh_token
+
+  # ---------------------------------------------------------------------------
+  # crea-portal — portal del equipo de Crea Tu Mundo (portal.creatumundo.mx), la
+  # puerta única que sólo enlaza a MAP, ERP, simulador y las apps de Dirección.
+  # CONFIDENTIAL code client: the Node server runs authorization_code + PKCE (S256)
+  # and exchanges the code through the in-cluster janua-api Service. Like crea-sim,
+  # it is bound to CTM/`crea` at provision time, not here (first-party SSO profiles
+  # carry no organization_id): `--organization-id e6cbd51d-8329-4c4e-8c74-aba643ab4575`.
+  # Janua then refuses the exchange (403) for anyone who is not an active member, and
+  # the portal also checks the signed `orgs` claim (same rule as crea-sim). No
+  # refresh_token, no offline_access: the portal keeps no Janua tokens, only an 8 h
+  # sealed session cookie. madfam:silent_auth is reserved: provisioning needs the
+  # Janua platform-admin session (`--profile admin`, intake via `--intake-profile default`).
+  # Not pinned with a client_id: the first provision run creates it; pin it after.
+  # ---------------------------------------------------------------------------
+  crea-portal:
+    intake_target: crea-portal/ui-oidc
+    intake_key_map:
+      crea_portal_janua_client_id: client_id
+      crea_portal_janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: crea-portal
+      client_key: crea-portal  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: crea-portal
+      description: Portal del equipo de Crea Tu Mundo (portal.creatumundo.mx) — confidential authorization-code + PKCE login, org-bound to CTM/crea at provision; links only, no role grant
+      is_confidential: true
+      website_url: https://portal.creatumundo.mx
+      redirect_uris:
+        - https://portal.creatumundo.mx/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
+  # Nuit One (nuit.one). CONFIDENTIAL: the SvelteKit server runs
+  # authorization_code + PKCE (S256) and exchanges the code with the client
+  # secret (nuit-one apps/web/src/lib/server/auth.ts). The web and the API both
+  # check `audience` against JANUA_AUDIENCE, which nuit-one's manifests set to
+  # the same value. A person's workspace is the token's org_id. No localhost
+  # callback: development does not sign in through Janua. The pair lands in
+  # secret/nuit-one, read by nuit-one's `nuit-one-janua-oidc` ExternalSecret.
+  #
+  # madfam:silent_auth is reserved, so the run needs the Janua platform-admin
+  # session (`--profile admin`, Vault intake through `--intake-profile default`).
+  # Bound to the MADFAM organization at provision time, not here (first-party SSO
+  # profiles carry no organization_id): every run needs
+  # `--organization-id 1a6233ef-185f-43ee-9181-e2591fbb2643`, and is refused
+  # without it. Janua issues a token only to that organization's active members.
+  # ---------------------------------------------------------------------------
+  nuit-one:
+    intake_target: nuit-one/web-oidc
+    intake_key_map:
+      janua_client_id: client_id
+      janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: nuit-one
+      client_key: nuit-one  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: nuit-one
+      client_id: jnc_XQ6JALWeLk7d-pK8G6W3NL_G-UeUDNVy
+      description: Nuit One (nuit.one) — confidential OIDC authorization-code client for the SvelteKit server
+      is_confidential: true
+      website_url: https://nuit.one
+      redirect_uris:
+        - https://nuit.one/auth/callback
+      allowed_scopes:
+        - openid
+        - profile
+        - email
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+        - refresh_token
+
+  # ---------------------------------------------------------------------------
+  # Polygloss (pg.madfam.io), the writing practice. CONFIDENTIAL: its server
+  # runs authorization_code + PKCE (S256) and exchanges the code with the client
+  # secret (polygloss practice/door/janua.mjs). It asks for `openid` and nothing
+  # else, keeps no token and never refreshes, so neither profile, email nor
+  # refresh_token is declared.
+  #
+  # It serves several organizations, and Polygloss itself decides which of them
+  # may enter, from the organizations in the token. So it is NOT bound to one:
+  # never run this entry with --organization-id.
+  #
+  # madfam:silent_auth is here only to skip the consent screen, as for every
+  # first-party client. Polygloss always sends prompt=login and accepts only a
+  # sign-in made just now, so another person's open Janua session never enters.
+  #
+  # No localhost callback: development uses a pretend Janua. The pair lands in
+  # secret/polygloss, read by polygloss's `polygloss-janua` ExternalSecret.
+  # ---------------------------------------------------------------------------
+  polygloss:
+    intake_target: polygloss/oidc-janua
+    intake_key_map:
+      janua_client_id: client_id
+      janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Polygloss
+      client_key: polygloss  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: polygloss
+      # Pinned 2026-12-24 from the first provision run (created=true).
+      client_id: jnc_B389iBvTZHXBXdKUHl3TfxIdE7e4UHq_
+      description: Polygloss (pg.madfam.io) — confidential OIDC authorization-code client for the writing practice
+      is_confidential: true
+      website_url: https://pg.madfam.io
+      redirect_uris:
+        - https://pg.madfam.io/callback
+      allowed_scopes:
+        - openid
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
+  # The staff sign-in in front of the public-site analytics screens
+  # (analytics.madfam.io, RFC 0104 INV-46). CONFIDENTIAL: oauth2-proxy runs
+  # authorization_code + PKCE (S256) and exchanges the code with the client
+  # secret. It asks for `openid email` and nothing else and never refreshes: a
+  # session ends and the person signs in again. Who may enter is decided there,
+  # by account id, not by this client and not by the address alone.
+  #
+  # The pair lands in secret/telemetry-gate, read by the ExternalSecret
+  # `telemetry-umami-signin-secrets`. Its cookie key is a separate intake target
+  # (telemetry-umami/signin-session), so a re-run here never signs anybody out.
+  # ---------------------------------------------------------------------------
+  telemetry-umami:
+    intake_target: telemetry-umami/oidc-janua
+    intake_key_map:
+      umami_signin_client_id: client_id
+      umami_signin_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: MADFAM Analytics
+      client_key: telemetry-umami  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: telemetry-umami
+      # Pinned 2026-12-24 from the first provision run (created=true).
+      client_id: jnc_jtiGFVgD6p_PY8oU0cmaREKn5v7_X7sY
+      description: MADFAM Analytics (analytics.madfam.io) — confidential OIDC authorization-code client for the staff sign-in
+      is_confidential: true
+      website_url: https://analytics.madfam.io
+      redirect_uris:
+        - https://analytics.madfam.io/oauth2/callback
+      allowed_scopes:
+        - openid
+        - email
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
+
+  # ---------------------------------------------------------------------------
+  # Curata (staff at curata-app.madfam.io), a chat between a hotel and its guests.
+  # CONFIDENTIAL: authorization_code + PKCE (S256), exchanged by its server. It
+  # asks for `openid` and never refreshes, so neither profile, email nor
+  # refresh_token is declared.
+  # NOT bound to one organization: never run this entry with --organization-id.
+  # madfam:silent_auth only skips the consent screen, as for every first-party
+  # client. The pair lands in secret/curata, read by the `curata-janua`
+  # ExternalSecret.
+  curata:
+    intake_target: curata/oidc-janua
+    intake_key_map:
+      janua_client_id: client_id
+      janua_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: Curata
+      client_key: curata  # pragma: allowlist secret -- logical registration key; not a credential
+      audience: curata
+      # Pinned 2026-12-24 from the first provision run (created=true).
+      client_id: jnc_nuyDNpz5ZTw3lvpq9CaOji860k3mitOw
+      description: Curata (curata-app.madfam.io) — confidential OIDC authorization-code client for a hotel's staff
+      is_confidential: true
+      website_url: https://curata-app.madfam.io
+      redirect_uris:
+        - https://curata-app.madfam.io/callback
+      allowed_scopes:
+        - openid
+        - madfam:silent_auth
+      grant_types:
+        - authorization_code
 
   # ---------------------------------------------------------------------------
   # Symbiosis-HCM browser consoles (hcm-admin.madfam.io, hcm-app.madfam.io).

@@ -163,3 +163,26 @@ func TestTypedStagingConflictAndUnknownOutcomeNeverMergeOrRetry(t *testing.T) {
 		require.False(t, writer.merged)
 	}
 }
+
+func TestGeneratedTelesiaSessionNeverOverwritesCustody(t *testing.T) {
+	const body = `{"target":"telesia/web-session","generate":["auth_secret"],"reason":"reviewed browser bootstrap"}`
+	t.Run("creates the first key without returning it", func(t *testing.T) {
+		var written map[string]interface{}
+		h := newIntakeVaultRecorder(t, &written)
+		w := postIntake(t, h, body)
+		require.Equal(t, http.StatusAccepted, w.Code)
+		require.Len(t, written, 1)
+		value, err := base64.RawURLEncoding.DecodeString(written["auth_secret"].(string))
+		require.NoError(t, err)
+		require.Len(t, value, 48)
+		assertIntakeValuesNotDisclosed(t, h, w.Body.Bytes(), written)
+	})
+	t.Run("refuses an existing key instead of merging", func(t *testing.T) {
+		writer := &initializerWriter{err: lockbox.ErrSecretInitializationConflict}
+		w := postIntake(t, &Handler{vaultClient: writer}, body)
+		require.Equal(t, http.StatusConflict, w.Code)
+		require.Contains(t, w.Body.String(), "vault_initialization_conflict")
+		require.True(t, writer.initialized)
+		require.False(t, writer.merged)
+	})
+}

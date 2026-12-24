@@ -87,6 +87,14 @@ spec:
           value: "@madfam.io"
         - name: NEXT_PUBLIC_ALLOWED_ADMIN_ROLES
           value: "superadmin,admin,operator"
+        # RFC 0102 IR-3, STAGE 3 (enforced): Dispatch refuses a caller the API
+        # does not confirm as tenant zero, including when the API cannot
+        # answer, and its proxies stop falling back to SWITCHYARD_API_KEY.
+        # Keep in step with switchyard-api (production.env and
+        # infra/k8s/production/environment-patch.yaml).
+        # Procedure: docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md
+        - name: ENCLII_TENANT_ZERO_ENFORCE
+          value: "true"
         - name: SWITCHYARD_API_KEY
           valueFrom:
             secretKeyRef:

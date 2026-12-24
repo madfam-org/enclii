@@ -68,6 +68,20 @@
 
 ---
 
+### A second repository: repo2 on the Storage Box
+
+The organization's Hetzner Storage Box becomes repo2 over SFTP (internal-devops
+RFC 0102, IR-10), independent of R2. Every repo2 option comes from the Secrets
+`data/pgbackrest-repo2` (env) and `data/pgbackrest-repo2-ssh` (key files),
+which exist only once Enclii has enrolled the pgbackrest writer
+(`enclii providers hetzner storage-writer-apply <box> --stream pgbackrest`).
+Never add a `repo2-*` option to `pgbackrest-config.yaml`: pgBackRest treats
+any `repo2-*` option as "repo2 exists", and a half-configured repo2 fails
+every command, archive-push to repo1 included. repo2 turns on with a separate
+change that loads those Secrets into the Postgres pod (one restart) and adds
+the `pgbackrest-backup-repo2` CronJob. Enrollment, activation, outage
+behaviour and restore: [STORAGE_BOX_WRITERS.md](STORAGE_BOX_WRITERS.md).
+
 ## 2. One-time operator bootstrap
 
 These steps MUST be done in order. They are **not** automated by ArgoCD by
@@ -266,6 +280,11 @@ What you do:
    ```bash
    kubectl -n data exec deploy/postgres -c pgbackrest -- pgbackrest info
    ```
+5. With repo2 active, the Storage Box keeps receiving WAL and backups while R2
+   is down, and a restore can read repo2 (`--repo=2`): see
+   [STORAGE_BOX_WRITERS.md](STORAGE_BOX_WRITERS.md#restoring-from-repo2). The
+   reverse holds too: a Storage Box outage keeps `pg_wal` growing up to
+   `archive-push-queue-max` while repo1 stays complete.
 
 ### 4.2 Archive lag (archiver slow, not failing)
 

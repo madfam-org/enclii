@@ -59,6 +59,19 @@ func (r *TenantScopeRepository) TeamIDsForUser(ctx context.Context, userID uuid.
 	return out, rows.Err()
 }
 
+// IsMemberOfTeamSlug reports whether a principal belongs to the team with the
+// given slug. Tenant zero (the organization that operates the deployment) is
+// named by slug, so this is the one query its guard needs. An unknown slug is
+// simply «not a member».
+func (r *TenantScopeRepository) IsMemberOfTeamSlug(ctx context.Context, userID uuid.UUID, slug string) (bool, error) {
+	var member bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.user_id = $1 AND t.slug = $2)`,
+		userID, slug,
+	).Scan(&member)
+	return member, err
+}
+
 // SetPlatformAdmins reconciles users.is_platform_admin against an explicit
 // allow-list of email addresses, in one statement, and reports how many rows
 // it granted and revoked.

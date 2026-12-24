@@ -44,6 +44,7 @@ pod annotation:
 | `cloudflared_probe_errors_total` | counter | namespace, service, port, error_class | Increments on every failed probe; useful for distinguishing timeout vs status_mismatch vs connection_refused |
 | `cloudflared_probe_target_misconfigured` | gauge | namespace, service, port, reason | 1 = the target's Service exists but does not publish the dialed port (`reason=port_not_published`), or the Service is missing (`reason=service_missing`) |
 | `cloudflared_probe_service_check_unavailable` | gauge | — | 1 = the Service cross-check could not run at all (no token, RBAC denied, API unreachable, or `SERVICE_PORT_CHECK=false`) |
+| `cloudflared_probe_reach_checks_total` | counter | result | On-demand checks asked for by switchyard-api ([below](#on-demand-checks)): `reachable`, `unreachable`, `unauthenticated`, `forbidden`, `auth_unavailable`, `busy`, `invalid`, `not_found`, `method_not_allowed`, `too_large` |
 
 > **Label note.** The scrape overwrites `namespace` with the *probe's* own
 > namespace (`cloudflare-tunnel`). The target's namespace arrives as
@@ -75,6 +76,54 @@ and compares the published `spec.ports[].port` against the port it dials:
 Service manifests live in the product repos, so no static check in this repo
 can do this comparison. `scripts/check-probe-targets.py` covers the part that
 *is* local: url port, `port` field and `<service>.<namespace>` host must agree.
+
+## On-demand checks
+
+Failure mode 3 has a second victim: Enclii's own post-write tunnel-route
+canary. After switchyard-api writes an ingress rule it checks that the backend
+answers, and withdraws the rule if not. It used to dial from its own pod in
+namespace `enclii`. Tenants with `default-deny` that admit only
+`cloudflare-tunnel` refuse that dial, so on 2026-12-07 the canary withdrew the
+rules for `ws.ceq.lol` and asset-shells that cloudflared could have used.
+
+The probe now also answers one question on demand, from here:
+
+```
+POST /v1/reach                                   (port 8081, CHECK_PORT)
+Authorization: Bearer <projected ServiceAccount token, audience cloudflared-probe>
+{"namespace": "ceq", "service": "ceq-api", "port": 80}
+
+200 {"checked": true, "reachable": true, "status": 404, "error": null,
+     "url": "http://ceq-api.ceq.svc.cluster.local:80", "attempts": 1,
+     "latency_ms": 3.1, "vantage": "cloudflare-tunnel"}
+```
+
+- **Reachable** means any HTTP response from `/` (a 404 or 500 still proves a
+  listener), exactly the canary's rule. Only DNS, refused, reset or timeout is
+  unreachable. Two attempts at 2 s, 250 ms apart.
+- **Only Service coordinates.** The URL is built from a validated namespace,
+  Service name and port; a caller cannot make the probe fetch anything else.
+- **Only switchyard-api.** The caller's token is checked with a TokenReview for
+  audience `CHECK_TOKEN_AUDIENCE` and its username must be in
+  `CHECK_ALLOWED_SUBJECTS` (`system:serviceaccount:enclii:switchyard-api`). With
+  no allow-list the server does not start. The token is audience-bound, so the
+  probe cannot replay it against the API server. NetworkPolicy
+  `cloudflared-probe-ingress` admits only `enclii` on 8081 and `monitoring` on
+  9090.
+- **Could not check is never fine.** Every refusal (401, 403, 429, 503 when the
+  TokenReview cannot run, 400) carries `"checked": false`. Switchyard treats it,
+  and a probe that does not answer at all, as a failed canary: the new rule is
+  withdrawn or the previous one restored, with a log line saying the check did
+  not run rather than that the backend is dead.
+
+Switchyard's side: `apps/switchyard-api/internal/api/domain_tunnel_canary_vantage.go`,
+switched on by `ENCLII_TUNNEL_CANARY_PROBE_URL` (production only, in
+`infra/k8s/production/environment-patch.yaml`, with the projected token volume)
+and NetworkPolicy `switchyard-api-tunnel-canary-egress`.
+
+To see what the probe answered: its logs carry one `reach_check` line per
+check (caller, url, reachable, status, error); refusals are counted in
+`cloudflared_probe_reach_checks_total`.
 
 ## Alerts
 
@@ -137,7 +186,8 @@ curl localhost:9090/metrics
 ## Operational scope
 
 **Will:** detect when in-cluster traffic from the cloudflare-tunnel namespace
-to a backend Service is blocked.
+to a backend Service is blocked, and answer switchyard-api's post-write canary
+from that same vantage point.
 
 **Will not:**
 - Replace `status.enclii.dev` (that probes the *public* edge — different signal,

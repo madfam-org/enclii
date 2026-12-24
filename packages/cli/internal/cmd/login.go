@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/madfam-org/enclii/packages/cli/internal/config"
 	"github.com/madfam-org/enclii/packages/cli/internal/exitcodes"
+	"github.com/madfam-org/enclii/packages/cli/internal/loginpage"
 )
 
 // OAuth configuration for Janua
@@ -39,6 +42,11 @@ const (
 	// Scopes needed for CLI access
 	cliScopes = "openid profile email offline_access"
 )
+
+// loginCallbackPorts are the ports the local callback tries, in order. They
+// are the ones registered as redirect URIs for the CLI's OAuth client. Tests
+// replace them with a free port.
+var loginCallbackPorts = []int{8080, 3000}
 
 // getDefaultIssuer returns the OIDC issuer URL from env or default
 func getDefaultIssuer() string {
@@ -180,7 +188,7 @@ func runLogin(cmd *cobra.Command, cfg *config.Config, issuer, clientID, prompt s
 	var port int
 	var listenErr error
 
-	for _, tryPort := range []int{8080, 3000} {
+	for _, tryPort := range loginCallbackPorts {
 		listener, listenErr = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", tryPort))
 		if listenErr == nil {
 			port = tryPort
@@ -213,88 +221,46 @@ func runLogin(cmd *cobra.Command, cfg *config.Config, issuer, clientID, prompt s
 	}
 
 	// Wait for callback
-	codeChan := make(chan string, 1)
-	errChan := make(chan error, 1)
-
-	server := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/callback" {
-				http.NotFound(w, r)
-				return
-			}
-
-			// Verify state
-			if r.URL.Query().Get("state") != state {
-				errChan <- fmt.Errorf("state mismatch - possible CSRF attack")
-				http.Error(w, "State mismatch", http.StatusBadRequest)
-				return
-			}
-
-			// Check for error
-			if errMsg := r.URL.Query().Get("error"); errMsg != "" {
-				errDesc := r.URL.Query().Get("error_description")
-				errChan <- fmt.Errorf("OAuth error: %s - %s", errMsg, errDesc)
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Login Failed</title></head>
-<body style="font-family: system-ui, sans-serif; text-align: center; padding: 50px;">
-<h1 style="color: #ef4444;">Authentication Failed</h1>
-<p>%s: %s</p>
-<p>You can close this window.</p>
-</body>
-</html>`, errMsg, errDesc)
-				return
-			}
-
-			// Get authorization code
-			code := r.URL.Query().Get("code")
-			if code == "" {
-				errChan <- fmt.Errorf("no authorization code received")
-				http.Error(w, "No code received", http.StatusBadRequest)
-				return
-			}
-
-			codeChan <- code
-
-			// Success response
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = fmt.Fprint(w, `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Login Success</title></head>
-<body style="font-family: system-ui, sans-serif; text-align: center; padding: 50px;">
-<h1 style="color: #22c55e;">&#x2705; Authentication Successful!</h1>
-<p>You can close this window and return to the terminal.</p>
-<script>setTimeout(function(){window.close();}, 2000);</script>
-</body>
-</html>`)
-		}),
-	}
-
-	go func() {
-		if err := server.Serve(listener); err != http.ErrServerClosed {
-			errChan <- err
-		}
-	}()
-
-	// Wait for code or error with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
+	retryCommand := "enclii login"
+	if profile != config.DefaultProfile {
+		retryCommand = fmt.Sprintf("enclii --profile %s login", profile)
+	}
+	callback := newLoginCallback(state, retryCommand, ctx.Done())
+	server := &http.Server{Handler: callback}
+
+	go func() {
+		if err := server.Serve(listener); err != http.ErrServerClosed {
+			callback.fail(err)
+		}
+	}()
+
+	// stopServer lets a browser request that is being answered receive its
+	// page, then closes the listener.
+	stopServer := func() {
+		stopCtx, cancelStop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelStop()
+		_ = server.Shutdown(stopCtx)
+	}
+
+	// Wait for code or error with timeout
 	var code string
 	select {
-	case code = <-codeChan:
+	case code = <-callback.codes:
 		// Success
-	case err := <-errChan:
-		_ = server.Shutdown(ctx)
+	case err := <-callback.errors:
+		stopServer()
 		return &exitcodes.AuthenticationError{Err: fmt.Errorf("authentication failed: %w", err)}
 	case <-ctx.Done():
 		_ = server.Shutdown(ctx)
 		return &exitcodes.TimeoutError{Err: fmt.Errorf("authentication timed out after 5 minutes")}
 	}
 
-	// Shutdown server
-	_ = server.Shutdown(ctx)
+	// The browser tab is held open until callback.finish reports what became
+	// of the code, so its page shows the real result of the login.
+	defer stopServer()
 
 	cmd.Println("✓ Authorization code received")
 	cmd.Println("Exchanging for access token...")
@@ -302,6 +268,7 @@ func runLogin(cmd *cobra.Command, cfg *config.Config, issuer, clientID, prompt s
 	// Exchange code for tokens
 	tokens, err := exchangeCodeForTokens(issuer, code, redirectURI, codeVerifier, clientID)
 	if err != nil {
+		callback.finish(loginpage.ExchangeFailed)
 		return &exitcodes.AuthenticationError{Err: fmt.Errorf("failed to exchange code for tokens: %w", err)}
 	}
 
@@ -310,13 +277,15 @@ func runLogin(cmd *cobra.Command, cfg *config.Config, issuer, clientID, prompt s
 		AccessToken:  tokens.AccessToken,
 		RefreshToken: tokens.RefreshToken,
 		TokenType:    tokens.TokenType,
-		ExpiresAt:    time.Now().Add(time.Duration(tokens.ExpiresIn) * time.Second),
+		ExpiresAt:    config.TokenExpiry(tokens.AccessToken, tokens.ExpiresIn),
 		Issuer:       issuer,
 	}
 
 	if err := saveCredentials(creds); err != nil {
+		callback.finish(loginpage.SaveFailed)
 		return fmt.Errorf("failed to save credentials: %w", err)
 	}
+	callback.finish(loginpage.SignedIn)
 
 	cmd.Println()
 	cmd.Println("✅ Successfully logged in!")
@@ -467,6 +436,14 @@ func exchangeCodeForTokens(issuer, code, redirectURI, codeVerifier, clientID str
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if reason := config.ProviderReason(raw, code, codeVerifier); reason != "" {
+			return nil, errors.New(reason)
+		}
+		return nil, fmt.Errorf("the identity provider answered HTTP %d", resp.StatusCode)
+	}
 
 	var tokens TokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&tokens); err != nil {

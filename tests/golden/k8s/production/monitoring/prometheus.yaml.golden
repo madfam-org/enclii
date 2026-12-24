@@ -103,6 +103,39 @@ data:
         static_configs:
           - targets: ['localhost:9090']
 
+      # Keep log delivery monitoring independent of Loki's query and write paths.
+      - job_name: 'fluent-bit'
+        metrics_path: /api/v1/metrics/prometheus
+        sample_limit: 80
+        kubernetes_sd_configs: &fluent-bit-pod-discovery
+          - role: pod
+            namespaces:
+              names: [logging]
+        relabel_configs: &fluent-bit-pod-labels
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_phase]
+            action: keep
+            regex: fluent-bit;http-metrics;Running
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__, name]
+            action: keep
+            regex: 'fluentbit_output_(dropped_records|errors|proc_records|retries|retries_failed)_total;loki\.[0-9]+'
+
+      # The pinned Fluent Bit exposes storage gauges through v2. Keep the v1
+      # delivery counters and alerts on their existing scrape.
+      - job_name: 'fluent-bit-storage'
+        metrics_path: /api/v2/metrics/prometheus
+        sample_limit: 10
+        kubernetes_sd_configs: *fluent-bit-pod-discovery
+        relabel_configs: *fluent-bit-pod-labels
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            action: keep
+            regex: fluentbit_storage_fs_chunks
+
       # Alertmanager self-monitoring. Added 2026-09-05 with the Courier last
       # mile: `alertmanager_notifications_failed_total` is what the
       # CourierReceiverDown rule reads, and until this job existed nothing in
@@ -1672,6 +1705,37 @@ data:
               summary: "Longhorn volume {{ $labels.volume }} holds {{ $value | humanize }}x its size in snapshots"
               description: "actualSize / capacity has been above 1.5 for 6h. The excess is snapshot history, not data. Move the volume to the recurring-job group that matches its churn (high-churn for TSDB/WAL/index volumes) and delete the snapshots the old group stranded: procedure in infra/helm/longhorn/recurring-jobs.yaml."
 
+  logging-delivery-rules.yml: |
+    groups:
+      - name: logging-delivery
+        rules:
+          - alert: FluentBitLokiDeliveryFailures
+            expr: |
+              sum by (namespace, pod) (
+                (increase(fluentbit_output_dropped_records_total{job="fluent-bit"}[10m]) > 0)
+                or (increase(fluentbit_output_retries_failed_total{job="fluent-bit"}[10m]) > 0)
+              ) > 0
+              and on (namespace, pod) up{job="fluent-bit"} == 1
+            for: 2m
+            labels:
+              severity: warning
+              service: logging
+            annotations:
+              summary: "Fluent Bit lost log delivery on {{ $labels.pod }}"
+              description: "The Loki output reported dropped records or exhausted retries in the last ten minutes. Compare successful records, failed retries and Loki push responses before changing resource limits."
+          - alert: FluentBitMetricsUnavailable
+            expr: |
+              (up{job="fluent-bit"} == 0)
+              or (up{job="fluent-bit"} == 1 unless on (instance) fluentbit_output_proc_records_total{job="fluent-bit"})
+              or absent(up{job="fluent-bit"})
+            for: 5m
+            labels:
+              severity: warning
+              service: logging
+            annotations:
+              summary: "Fluent Bit delivery metrics are unavailable"
+              description: "Check pod discovery, the metrics listener, Loki output counters and both NetworkPolicy directions."
+
   chronic-restart-rules.yml: |
     # Chronic crash-loop detection across the entire MADFAM platform.
     # Existing PodWriteFailureCrashLoop catches 30m bursts; this group
@@ -2427,6 +2491,51 @@ data:
                 WAL archive alerts above cannot fire. Check the
                 postgres-exporter Deployment in data and the `postgres` scrape job.
 
+          - alert: PostgresWALQueueBlind
+            expr: |
+              absent(pg_archive_queue_observed_seconds{job="postgres"})
+              or count({job="postgres",__name__=~"pg_archive_queue_(ready_files|ready_bytes|oldest_seconds|position_bytes|unmatched_files|observed_seconds)"}) != 6
+              or (time() - pg_archive_queue_observed_seconds{job="postgres"}) > 90
+              or pg_archive_queue_observed_seconds{job="postgres"} > time() + 5
+              or pg_archive_queue_unmatched_files{job="postgres"} > 0
+            for: 3m
+            labels:
+              severity: critical
+              category: platform
+              component: postgres-wal-archive
+            annotations:
+              summary: "WAL queue measurements unavailable or inconsistent"
+              description: "Hold backup changes. Check the exporter query, scrape health and database clock. Missing data cannot establish an empty queue."
+
+          - alert: PostgresWALQueueGrowing
+            expr: |
+              pg_archive_queue_ready_bytes{job="postgres"} >= 268435456
+              or pg_archive_queue_oldest_seconds{job="postgres"} >= 120
+            for: 1m
+            labels:
+              severity: warning
+              category: platform
+              component: postgres-wal-archive
+            annotations:
+              summary: "Pending WAL exceeds 256 MiB or has waited two minutes"
+              description: "Check both destinations, archive progress and actual data filesystem headroom. Prepare a write drain."
+
+          - alert: PostgresWALQueuePressure
+            expr: |
+              pg_archive_queue_ready_bytes{job="postgres"} >= 536870912
+              or pg_archive_queue_oldest_seconds{job="postgres"} >= 300
+              or (
+                pg_archive_queue_ready_bytes{job="postgres"} > 0
+                and predict_linear(pg_archive_queue_ready_bytes{job="postgres"}[3m], 900) >= 2147483648
+              )
+            labels:
+              severity: critical
+              category: platform
+              component: postgres-wal-archive
+            annotations:
+              summary: "WAL backlog threatens recovery continuity"
+              description: "Engage database and application responders for a controlled write drain. Check archive errors, dropped WAL and data filesystem free bytes. Avoid automatic retries."
+
           - alert: PostgresWALSpoolDiskHigh
             expr: |
               kubelet_volume_stats_used_bytes{namespace="data",persistentvolumeclaim="pgbackrest-spool-pvc"}
@@ -2441,10 +2550,9 @@ data:
             annotations:
               summary: "pgBackRest spool PVC over 80%"
               description: |
-                Spool usage is {{ $value | humanizePercentage }} of 20Gi. If R2
-                is unreachable, this PVC will fill and archive_command will
-                start failing. Investigate R2 reachability first, then consider
-                an emergency resize.
+                Spool usage is {{ $value | humanizePercentage }}. Verify asynchronous
+                status and logs. Pending segments consume the database volume.
+                Measure queue depth and data free space independently.
                 Runbook: docs/runbooks/POSTGRES_WAL_ARCHIVING.md#spool-pressure
 
   # =========================================================================
@@ -3543,7 +3651,7 @@ data:
           - alert: PrometheusRuleFileNotInGit
             expr: |
               count by (rule_group) (
-                prometheus_rule_group_rules{job="prometheus", rule_group!~"/etc/prometheus/rules/(alert-delivery-rules|arc-pool-health-rules|chronic-restart-rules|client-slo-rules|cloudflared-tunnel-rules|courier-page-budget-rules|courier-receiver-rules|critical-coverage-rules|cv-rules|deploy-parity-alerts|deploy-pipeline-freshness-rules|enclii-alerts|geometry-probe-rules|longhorn-filesystem-health|maintenance-alerts|pager-path-drill-rules|pgbackrest-health-rules|postgres-wal-archive-rules|retainer-cycle-rules|revenue-probe-rules|secret-integrity-rules|synthetic-flow-probe-rules|synthetic-journeys-rules)\\.yml;.*"}
+                prometheus_rule_group_rules{job="prometheus", rule_group!~"/etc/prometheus/rules/(alert-delivery-rules|arc-pool-health-rules|chronic-restart-rules|client-slo-rules|cloudflared-tunnel-rules|courier-page-budget-rules|courier-receiver-rules|critical-coverage-rules|cv-rules|deploy-parity-alerts|deploy-pipeline-freshness-rules|enclii-alerts|geometry-probe-rules|logging-delivery-rules|longhorn-filesystem-health|maintenance-alerts|pager-path-drill-rules|pgbackrest-health-rules|postgres-wal-archive-rules|retainer-cycle-rules|revenue-probe-rules|secret-integrity-rules|synthetic-flow-probe-rules|synthetic-journeys-rules)\\.yml;.*"}
               ) > 0
             for: 15m
             labels:
@@ -4018,6 +4126,8 @@ data:
   #   retention below 7 d ... none; the size cap held ~56 h for weeks -> PrometheusRetentionBelow7Days
   #   ARC queue saturation .. arc-alerts reads listener metrics that do not exist -> ARCPoolSaturated,
   #                           ARCRunnersCannotSchedule (arc-pool-health heartbeat gauges)
+  #   Kyverno webhook timeout  none (added 2026-12-07, KV-5) -> KyvernoAdmissionWebhookFailing,
+  #   or no admission pod .... KyvernoAdmissionControllerDown
   # Already covered and left alone: NodeDiskSpaceWarning/Critical (85%/90%),
   # PodCrashLooping, BackupJobFailed, BackupVerifyFailed, the pgBackRest rules.
   # Every metric read here had a live series when the rules were written; each
@@ -4379,6 +4489,82 @@ data:
                 image cannot be pulled. `kubectl -n arc-runners get pods` and the
                 Pending pods' events say which.
               runbook_url: "https://github.com/madfam-org/internal-devops/blob/main/runbooks/arc-runner-image-rebuild.md"
+
+      # Kyverno admission (KV-5, 2026-12-07). Kyverno's webhooks fail closed,
+      # and verify-image-signatures fetches cosign signatures from ghcr.io
+      # inside the admission request. On 2026-12-07 a slow ghcr.io made the
+      # API server give up on mutate.kyverno.svc-fail for about 30 minutes
+      # (65 refused creates, a stalled rollout and failed CronJobs); before
+      # that, refusals at hh:00 had gone on for days. Nothing alerted: the
+      # owner found out from a stuck rollout. KyvernoAdmissionBlocked
+      # (enclii-alerts.yml) counts policy DENIALS that Kyverno itself reports;
+      # a timed-out request never reaches that counter, so these rules read
+      # the API server's side. KyvernoControllerDown reads up{job="kyverno"},
+      # which has no series at all when the Deployment has no pod, so it
+      # cannot see the case the second rule pages for.
+      - name: kyverno-admission
+        interval: 30s
+        rules:
+          # error_type="calling_webhook_error" is a timeout or a connection
+          # failure on a fail-closed webhook: a refusal Kyverno never decided.
+          # Policy denials carry error_type="no_error" and stay out.
+          - alert: KyvernoAdmissionWebhookFailing
+            expr: |
+              sum by (name) (
+                increase(apiserver_admission_webhook_rejection_count{job="kubernetes-apiservers", error_type="calling_webhook_error", name=~".*kyverno.*"}[10m])
+              ) > 3
+            for: 2m
+            labels:
+              severity: warning
+              service: kyverno
+              category: admission-control
+            annotations:
+              summary: "Kyverno webhook {{ $labels.name }} is refusing creates: the API server got no answer in time"
+              description: |
+                More than 3 creates or updates were refused in the last 10
+                minutes because the API server could not get an answer from
+                {{ $labels.name }} before its timeout. Workloads in namespaces
+                labelled enclii.dev/verify-signatures retry, but rollouts stall
+                and CronJob runs fail meanwhile. The usual cause is a slow
+                ghcr.io during a signature check: look for "failed to verify
+                image ... context canceled" in the admission controller's log
+                and compare image pull times. Do not restart Kyverno for it: the
+                slow part is outside the pod and a restart empties the
+                verified-image cache.
+              runbook_url: "https://github.com/madfam-org/enclii/blob/main/docs/infrastructure/KYVERNO_POLICIES.md#admission-webhook-timeouts-and-availability"
+
+          # No available admission-controller replica means every create or
+          # update the fail-closed webhooks cover is refused, cluster-wide.
+          # A values rollout surges first (maxSurge 1), so it never reaches 0.
+          # The absent() branch catches a deleted Deployment, and only while
+          # kube-state-metrics is up, so a KSM outage pages as
+          # KubeStateMetricsDown instead.
+          - alert: KyvernoAdmissionControllerDown
+            expr: |
+              (max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="kyverno", deployment="kyverno-admission-controller"}) < 1)
+              or on ()
+              (
+                absent(kube_deployment_status_replicas_available{namespace="kyverno", deployment="kyverno-admission-controller"})
+                and on () (count(up{job="kube-state-metrics"} == 1) > 0)
+              )
+            for: 2m
+            labels:
+              severity: critical
+              service: kyverno
+              category: admission-control
+            annotations:
+              summary: "Kyverno admission controller has no available replica: creates are refused cluster-wide"
+              description: |
+                Deployment kyverno/kyverno-admission-controller has had no
+                available replica for 2 minutes. Its webhooks fail closed, so
+                Pod, Job, Deployment and ReplicaSet creates and updates are
+                refused in every namespace except kube-system, kyverno, argocd
+                and longhorn-system. Check `kubectl -n kyverno get pods -o wide`:
+                Pending (capacity or taints), CrashLoopBackOff (log; OOMKilled
+                against the 512Mi limit), or no Deployment at all (the kyverno
+                Argo app). Do not hand-edit the webhook configurations or set
+                failurePolicy: Ignore to get creates through.
+              runbook_url: "https://github.com/madfam-org/enclii/blob/main/docs/infrastructure/KYVERNO_POLICIES.md#admission-webhook-timeouts-and-availability"
 
 ---
 # Prometheus PVC

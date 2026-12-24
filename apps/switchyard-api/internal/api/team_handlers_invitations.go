@@ -287,14 +287,33 @@ func (h *Handler) GetInvitationByToken(c *gin.Context) {
 	})
 }
 
-// AcceptInvitation accepts a team invitation
-func (h *Handler) AcceptInvitation(c *gin.Context) {
-	token := c.Param("token")
+// invitationNotFound is the one answer for an invitation the caller may not
+// act on by reference: absent, expired, or (looked up by ID) someone else's.
+func invitationNotFound(c *gin.Context) {
+	c.JSON(http.StatusNotFound, gin.H{"error": "Invitation not found or expired"})
+}
+
+// pendingInvitationForCaller resolves the `:token` segment of the accept and
+// decline routes and checks that the signed-in user may act on it. On refusal
+// it writes the response and returns ok=false.
+//
+// The segment is either the invitation's secret token (the emailed link) or
+// its ID. The ID is what GET /v1/invitations returns to the invitee, so it is
+// what the dashboard's Accept and Decline buttons send; the list never
+// returns the token. The two cannot collide: an ID is a UUID and a token is
+// 64 hex characters.
+//
+// Either way the invitation must be pending, unexpired and addressed to the
+// caller's own email. An ID is not a secret (team admins see it), so a
+// lookup by ID answers 404 for someone else's invitation instead of
+// confirming that it exists.
+func (h *Handler) pendingInvitationForCaller(c *gin.Context) (*db.TeamInvitation, uuid.UUID, bool) {
+	ref := c.Param("token")
 
 	currentUserID, err := auth.GetUserIDFromContext(c)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
-		return
+		return nil, uuid.Nil, false
 	}
 
 	ctx := c.Request.Context()
@@ -303,30 +322,60 @@ func (h *Handler) AcceptInvitation(c *gin.Context) {
 	user, err := h.repos.Users.GetByID(ctx, currentUserID)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not found"})
-		return
+		return nil, uuid.Nil, false
 	}
 
-	invitation, err := h.repos.TeamInvitations.GetByToken(ctx, token)
+	var invitation *db.TeamInvitation
+	invitationID, idErr := uuid.Parse(ref)
+	byID := idErr == nil
+	if byID {
+		invitation, err = h.repos.TeamInvitations.GetByID(ctx, invitationID)
+	} else {
+		invitation, err = h.repos.TeamInvitations.GetByToken(ctx, ref)
+	}
 	if err == sql.ErrNoRows {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Invitation not found or expired"})
-		return
+		invitationNotFound(c)
+		return nil, uuid.Nil, false
 	}
 	if err != nil {
 		h.logger.Error(ctx, "Failed to get invitation", logging.Error("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get invitation"})
-		return
+		return nil, uuid.Nil, false
+	}
+
+	emailMatches := strings.EqualFold(user.Email, invitation.Email)
+	if byID && !emailMatches {
+		invitationNotFound(c)
+		return nil, uuid.Nil, false
 	}
 
 	if invitation.Status != "pending" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invitation is no longer pending"})
-		return
+		return nil, uuid.Nil, false
 	}
 
-	// Verify email matches
-	if strings.ToLower(user.Email) != strings.ToLower(invitation.Email) {
+	// GET /v1/invitations already hides an expired invitation; acting on one
+	// by reference is refused the same way.
+	if !invitation.ExpiresAt.After(time.Now()) {
+		invitationNotFound(c)
+		return nil, uuid.Nil, false
+	}
+
+	if !emailMatches {
 		c.JSON(http.StatusForbidden, gin.H{"error": "This invitation was sent to a different email address"})
+		return nil, uuid.Nil, false
+	}
+
+	return invitation, currentUserID, true
+}
+
+// AcceptInvitation accepts a team invitation
+func (h *Handler) AcceptInvitation(c *gin.Context) {
+	invitation, currentUserID, ok := h.pendingInvitationForCaller(c)
+	if !ok {
 		return
 	}
+	ctx := c.Request.Context()
 
 	// Add user to team
 	member := &db.TeamMember{
@@ -347,56 +396,24 @@ func (h *Handler) AcceptInvitation(c *gin.Context) {
 		// Member was already added, so continue
 	}
 
-	// Get team for response
-	team, _ := h.repos.Teams.GetByID(ctx, invitation.TeamID)
+	// Get team for response. The member row is already written, so a failed
+	// read here must not turn a successful join into an error.
+	response := gin.H{"message": "Successfully joined team"}
+	if team, err := h.repos.Teams.GetByID(ctx, invitation.TeamID); err == nil && team != nil {
+		response["team_slug"] = team.Slug
+		response["team_name"] = team.Name
+	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message":   "Successfully joined team",
-		"team_slug": team.Slug,
-		"team_name": team.Name,
-	})
+	c.JSON(http.StatusOK, response)
 }
 
 // DeclineInvitation declines a team invitation
 func (h *Handler) DeclineInvitation(c *gin.Context) {
-	token := c.Param("token")
-
-	currentUserID, err := auth.GetUserIDFromContext(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+	invitation, _, ok := h.pendingInvitationForCaller(c)
+	if !ok {
 		return
 	}
-
 	ctx := c.Request.Context()
-
-	// Get current user email
-	user, err := h.repos.Users.GetByID(ctx, currentUserID)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not found"})
-		return
-	}
-
-	invitation, err := h.repos.TeamInvitations.GetByToken(ctx, token)
-	if err == sql.ErrNoRows {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Invitation not found or expired"})
-		return
-	}
-	if err != nil {
-		h.logger.Error(ctx, "Failed to get invitation", logging.Error("error", err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get invitation"})
-		return
-	}
-
-	if invitation.Status != "pending" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invitation is no longer pending"})
-		return
-	}
-
-	// Verify email matches
-	if strings.ToLower(user.Email) != strings.ToLower(invitation.Email) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "This invitation was sent to a different email address"})
-		return
-	}
 
 	if err := h.repos.TeamInvitations.Decline(ctx, invitation.ID); err != nil {
 		h.logger.Error(ctx, "Failed to decline invitation", logging.Error("error", err))

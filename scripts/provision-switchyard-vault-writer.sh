@@ -394,6 +394,17 @@ path "secret/data/fabrication-prep" {
 path "secret/data/fabrication-prep/*" {
   capabilities = ["create", "update", "patch", "read"]
 }
+# fortuna-github-app — added 2026-12-23 with the fortuna/github-app intake
+# target (the GitHub App Fortuna reads public issues with). One exact path of
+# its own: secret/fortuna stays outside this policy, because the intake write is
+# a read-merge-write and READ there would expose every other Fortuna secret.
+# Merged in git is not applied in Vault: re-apply this policy
+# (ASSERT_PATH=fortuna-github-app
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first submit, or
+# it 403s.
+path "secret/data/fortuna-github-app" {
+  capabilities = ["create", "update", "patch", "read"]
+}
 path "secret/metadata/ceq" {
   capabilities = ["read", "list"]
 }
@@ -643,8 +654,8 @@ path "secret/metadata/avala" {
 # ops-agents — the ops agents' MCP read clients (RFC 0051 M3): the
 # ops-agents/<name>-client intake targets, written only by
 # `enclii secrets provision oidc --platform ops-agents-<name>`. Added 2026-11-14
-# with ops-agents/phynd-crm-pipeline-client; enclii#946 proposes the same path
-# for the COGS clients (whichever merges second drops its copy of this block).
+# with ops-agents/phynd-crm-pipeline-client; the ops-agents/<platform>-cogs-client
+# targets (enclii#946) share it.
 # Exact path only. Merged in git is not applied in Vault: re-apply this policy
 # (ASSERT_PATH=ops-agents scripts/apply-switchyard-vault-policy-remote.sh)
 # before the first run, or the run rotates the Janua secret and then 403s on
@@ -686,6 +697,68 @@ path "secret/data/janua-staging" {
   capabilities = ["create", "update", "patch", "read"]
 }
 path "secret/metadata/janua-staging" {
+  capabilities = ["read", "list"]
+}
+# crea-portal — added 2026-12-03 with intake targets crea-portal/ui-oidc and
+# crea-portal/session (both in secret/crea-portal). Exact path only, no child
+# wildcard. Merged in git is not applied in Vault: re-apply this policy
+# (ASSERT_PATH=crea-portal scripts/apply-switchyard-vault-policy-remote.sh)
+# before the first provision run, or it rotates the Janua secret and then 403s.
+path "secret/data/crea-portal" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/crea-portal" {
+  capabilities = ["read", "list"]
+}
+# nuit-one — added 2026-12-19 with intake target nuit-one/web-oidc (exact path).
+# The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/nuit-one/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=nuit-one
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/nuit-one" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/nuit-one" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/nuit-one/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/nuit-one/*" {
+  capabilities = ["read", "list"]
+}
+# polygloss — added 2026-12-24 with intake target polygloss/oidc-janua (exact
+# path). The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/polygloss/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=polygloss
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/polygloss" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/polygloss" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/polygloss/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/polygloss/*" {
+  capabilities = ["read", "list"]
+}
+# curata — added 2026-12-24 with intake target curata/oidc-janua (exact
+# path). The child path is the mirror of its object-storage binding, which
+# `enclii buckets create` writes to secret/curata/<namespace>/<secret>.
+# Re-apply this policy (ASSERT_PATH=curata
+# scripts/apply-switchyard-vault-policy-remote.sh) before the first provision run.
+path "secret/data/curata" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/curata" {
+  capabilities = ["read", "list"]
+}
+path "secret/data/curata/*" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/curata/*" {
   capabilities = ["read", "list"]
 }
 EOF

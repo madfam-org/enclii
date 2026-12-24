@@ -15,6 +15,9 @@ import {
   DialogTitle,
 } from "@enclii/ui-components/dialog"
 import { Server, Power, HardDrive, Trash2, RefreshCw, Clock, Cpu, DollarSign } from 'lucide-react'
+import { Spinner } from '@/components/ascii-art/spinner'
+import { AsciiLamp } from '@/components/ascii-art/ascii-lamp'
+import { AsciiScene } from '@/components/ascii-art/ascii-scene'
 
 const stateColors: Record<BMHState, string> = {
   discovered: 'bg-blue-500/20 border-blue-500/40 text-blue-400',
@@ -113,7 +116,7 @@ export function FleetGrid() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <Spinner size="md" />
       </div>
     )
   }
@@ -121,8 +124,8 @@ export function FleetGrid() {
   if (error) {
     if (error.includes('401') || error.includes('Authorization')) {
       return (
-        <div className="rounded-lg border border-border bg-card/50 p-8 text-center">
-          <Server className="size-12 mx-auto mb-4 text-muted-foreground" />
+        <div className="ascii-frame bg-card/50 p-8 text-center">
+          <AsciiScene show="end" className="mb-6" />
           <h3 className="text-lg font-semibold mb-2">No Bare Metal Hosts</h3>
           <p className="text-muted-foreground mb-4">Register your first bare metal host to get started.</p>
         </div>
@@ -141,8 +144,8 @@ export function FleetGrid() {
 
   if (hosts.length === 0) {
     return (
-      <div className="rounded-lg border border-border bg-card/50 p-8 text-center">
-        <Server className="size-12 mx-auto mb-4 text-muted-foreground" />
+      <div className="ascii-frame bg-card/50 p-8 text-center">
+        <AsciiScene show="end" className="mb-6" />
         <h3 className="text-lg font-semibold mb-2">No Bare Metal Hosts</h3>
         <p className="text-muted-foreground mb-4">Register your first bare metal host to get started.</p>
       </div>
@@ -155,7 +158,7 @@ export function FleetGrid() {
         {hosts.map((host) => (
           <div
             key={host.id}
-            className={`rounded-lg border p-4 transition-all hover:shadow-md cursor-pointer ${stateColors[host.state] || 'bg-muted/20 border-border'}`}
+            className={`rounded-lg border p-4 transition-all cursor-pointer ${stateColors[host.state] || 'bg-muted/20 border-border'}`}
             onClick={() => {
               setSelectedHost(host)
               setEditCost(String(host.cost_per_hour_cents || 0))
@@ -163,21 +166,25 @@ export function FleetGrid() {
           >
             <div className="flex items-center justify-between mb-2">
               <Server className="size-5" />
-              <span className={`size-2.5 rounded-full ${host.power_state === 'on' ? 'bg-green-400' : host.power_state === 'off' ? 'bg-red-400' : 'bg-gray-400'}`} />
+              <AsciiLamp
+                show={host.power_state === 'on' || host.power_state === 'off' ? 'lit' : 'dark'}
+                className={host.power_state === 'on' ? 'text-status-success' : host.power_state === 'off' ? 'text-status-error' : 'text-status-neutral'}
+                label={`Power: ${host.power_state || 'unknown'}`}
+              />
             </div>
             <h4 className="font-mono text-sm font-semibold truncate">{host.name}</h4>
-            <p className="text-xs opacity-75 mt-1">{host.state}</p>
+            <p className="text-xs text-muted-foreground mt-1">{host.state}</p>
             {hwSummary(host.hardware_profile) && (
-              <p className="text-xs opacity-60 mt-1 flex items-center gap-1">
+              <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
                 <Cpu className="size-3 inline" />
                 {hwSummary(host.hardware_profile)}
               </p>
             )}
             {host.mac_address && (
-              <p className="text-xs opacity-50 font-mono mt-1">{host.mac_address}</p>
+              <p className="text-xs text-muted-foreground font-mono mt-1">{host.mac_address}</p>
             )}
             {host.last_inspection_at && (
-              <p className="text-xs opacity-50 mt-1 flex items-center gap-1">
+              <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
                 <Clock className="size-3 inline" />
                 synced {relativeTime(host.last_inspection_at)}
               </p>

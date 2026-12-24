@@ -33,13 +33,14 @@ import (
 // config.cpu is the plan CPU, now the limit, so metering is unchanged).
 const opsAddonsCPURequestOperation = "ops.addons.cpu-request"
 
-// cpuRequestRefusal is every refusal that needs only the addon row.
-func cpuRequestRefusal(addon *types.DatabaseAddonWithBindings, projectID uuid.UUID) (int, string) {
+// addonResourcesRefusal is every refusal that needs only the addon row, shared
+// by the addon resources operations (cpu-request, memory).
+func addonResourcesRefusal(addon *types.DatabaseAddonWithBindings, projectID uuid.UUID) (int, string) {
 	if addon == nil || addon.ProjectID != projectID {
 		return http.StatusNotFound, "addon not found in this project"
 	}
 	if addon.Type != types.DatabaseAddonTypePostgres {
-		return http.StatusUnprocessableEntity, "the CPU request change applies only to managed Postgres"
+		return http.StatusUnprocessableEntity, "the resources change applies only to managed Postgres"
 	}
 	if addon.Status != types.DatabaseAddonStatusReady {
 		return http.StatusConflict, fmt.Sprintf("addon is %s, not ready", addon.Status)
@@ -78,7 +79,7 @@ func (h *Handler) handleOpsAddonsCPURequest(ctx context.Context, req operatorOpe
 		resp.Summary = "addon not found in this project"
 		return resp, http.StatusNotFound
 	}
-	if status, why := cpuRequestRefusal(addon, project.ID); status != 0 {
+	if status, why := addonResourcesRefusal(addon, project.ID); status != 0 {
 		resp.Summary = why
 		return resp, status
 	}

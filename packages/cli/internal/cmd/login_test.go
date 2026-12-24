@@ -199,6 +199,21 @@ func TestExchangeCodeForTokens_Error(t *testing.T) {
 	assert.Contains(t, err.Error(), "Authorization code has expired")
 }
 
+// Janua wraps its reason in an object. Decoding that into a token response
+// used to fail first, so the terminal showed a JSON error instead of it.
+func TestExchangeCodeForTokens_ShowsJanuasReason(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"HTTP_ERROR","message":"invalid_grant: the code sent-code expired"}}`))
+	}))
+	defer server.Close()
+
+	tokens, err := exchangeCodeForTokens(server.URL, "sent-code", "http://127.0.0.1:8080/callback", "sent-verifier", "client")
+
+	assert.Nil(t, tokens)
+	require.EqualError(t, err, "invalid_grant: the code [redacted] expired")
+}
+
 func TestExchangeCodeForTokens_ServerError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -214,8 +229,8 @@ func TestExchangeCodeForTokens_ServerError(t *testing.T) {
 		"client",
 	)
 
-	// The function tries to JSON decode the body, which will fail on plain text
-	require.Error(t, err)
+	// Nothing readable in the body: the status is all there is to say.
+	require.EqualError(t, err, "the identity provider answered HTTP 500")
 	assert.Nil(t, tokens)
 }
 

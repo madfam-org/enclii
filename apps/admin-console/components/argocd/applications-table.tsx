@@ -4,9 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   Check,
-  GitBranch,
   RefreshCw,
-  TriangleAlert,
   X,
 } from 'lucide-react'
 import {
@@ -25,6 +23,8 @@ import {
   DialogTitle,
 } from "@enclii/ui-components/dialog"
 import { EmptyState } from '@/components/empty-state'
+import { Spinner } from '@/components/ascii-art/spinner'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 const POLL_INTERVAL_MS = 30_000
 
@@ -128,19 +128,18 @@ export function ArgoCDApplicationsTable({ canSync }: Props) {
   if (loading && !apps) {
     return (
       <div className="flex justify-center py-12">
-        <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <Spinner size="md" />
       </div>
     )
   }
 
   if (error && !apps) {
-    return <EmptyState icon={TriangleAlert} title="ArgoCD unavailable" description={error} />
+    return <EmptyState kind="failed" title="ArgoCD unavailable" description={error} />
   }
 
   if (!apps || apps.length === 0) {
     return (
       <EmptyState
-        icon={GitBranch}
         title="No ArgoCD applications"
         description="Applications registered in the argocd namespace will appear here."
       />
@@ -246,9 +245,7 @@ export function ArgoCDApplicationsTable({ canSync }: Props) {
                       onClick={() => setConfirmSync(app)}
                       aria-label={`Sync ${app.name}`}
                     >
-                      <RefreshCw
-                        className={`size-3.5 mr-1 ${syncing === app.name ? 'animate-spin' : ''}`}
-                      />
+                      <RefreshIcon spinning={syncing === app.name} className="mr-1" />
                       Sync Now
                     </Button>
                   </td>
@@ -288,7 +285,7 @@ export function ArgoCDApplicationsTable({ canSync }: Props) {
             key={t.id}
             role="status"
             aria-live="polite"
-            className={`rounded-md border px-4 py-3 text-sm shadow-lg flex items-center gap-2 max-w-md ${
+            className={`rounded-md border px-4 py-3 text-sm flex items-center gap-2 max-w-md ${
               t.kind === 'success'
                 ? 'border-green-500/40 bg-green-500/10 text-green-300'
                 : 'border-red-500/40 bg-red-500/10 text-red-300'

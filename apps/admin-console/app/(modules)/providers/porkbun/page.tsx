@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { providerApi } from '@/lib/provider-api'
 import { Button } from '@enclii/ui-components/button'
-import { RefreshCw, Server } from 'lucide-react'
+import { Server } from 'lucide-react'
 import type { OperatorResponse, PorkbunRegistrarScope } from '@/types/providers'
+import { RefreshIcon } from '@/components/refresh-icon'
 
 // Porkbun API keys are scoped to one Porkbun ACCOUNT, so "is Porkbun
 // configured?" has no single answer for this estate: MADFAM's global key
@@ -70,7 +71,7 @@ export default function ProvidersPorkbunPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="bg-primary/10 border-primary/20 rounded-lg border p-2">
+          <div className="p-2">
             <Server className="text-primary size-5" />
           </div>
           <div>
@@ -101,7 +102,7 @@ export default function ProvidersPorkbunPage() {
             disabled={loading}
             className="gap-2"
           >
-            <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshIcon spinning={loading} />
             Refresh
           </Button>
         </div>

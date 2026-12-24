@@ -289,22 +289,29 @@ func (j *JWTManager) ValidateToken(tokenString string) (*Claims, error) {
 		return nil, fmt.Errorf("invalid token type")
 	}
 
-	// Preserve the cache's configured fail-open or fail-closed decision, including errors.
-	if j.cache != nil && claims.SessionID != "" {
-		revoked, err := j.cache.IsSessionRevoked(context.Background(), claims.SessionID)
-		if err != nil {
-			logrus.WithFields(logrus.Fields{
-				"session_id": claims.SessionID,
-				"user_id":    claims.UserID,
-				"error":      err.Error(),
-			}).Warn("Session revocation check failed; preserving cache decision")
-		}
-		if revoked {
-			return nil, fmt.Errorf("session has been revoked")
-		}
+	if j.sessionRevoked(claims) {
+		return nil, fmt.Errorf("session has been revoked")
 	}
 
 	return claims, nil
+}
+
+// sessionRevoked reports whether the token's session has been revoked. It
+// preserves the cache's configured fail-open or fail-closed decision,
+// including when the cache cannot be read.
+func (j *JWTManager) sessionRevoked(claims *Claims) bool {
+	if j.cache == nil || claims.SessionID == "" {
+		return false
+	}
+	revoked, err := j.cache.IsSessionRevoked(context.Background(), claims.SessionID)
+	if err != nil {
+		logrus.WithFields(logrus.Fields{
+			"session_id": claims.SessionID,
+			"user_id":    claims.UserID,
+			"error":      err.Error(),
+		}).Warn("Session revocation check failed; preserving cache decision")
+	}
+	return revoked
 }
 
 func (j *JWTManager) RefreshToken(refreshTokenString string) (*TokenPair, error) {
@@ -370,6 +377,12 @@ func (j *JWTManager) validateRefreshToken(tokenString string) (*Claims, error) {
 
 	if claims.TokenType != "refresh" {
 		return nil, fmt.Errorf("invalid token type")
+	}
+
+	// A refresh token ends with its session: at logout, and once it has been
+	// used, because RefreshToken revokes the session it rotates away from.
+	if j.sessionRevoked(claims) {
+		return nil, fmt.Errorf("session has been revoked")
 	}
 
 	return claims, nil

@@ -87,6 +87,7 @@ func (h *Handler) PreflightOnboard(c *gin.Context) {
 		if resolveErr != nil {
 			violations = append(violations, types.PreflightIssue{File: "kustomization", Kind: "unknown", Name: "unknown", Message: resolveErr.Error()})
 		} else {
+			violations = append(violations, h.checkProjectNetworkPolicies(ctx, req.RepoFullName, req.ProjectName, namespace, objects)...)
 			admissionViolations, admissionNotes := admitPreflightObjects(ctx, h.k8sClient, namespace, objects)
 			violations = append(violations, admissionViolations...)
 			notes = append(notes, admissionNotes...)
@@ -116,10 +117,8 @@ type preflightCluster interface {
 	DryRunApply(ctx context.Context, namespace string, obj map[string]interface{}) error
 }
 
-const networkPolicyPreflightMessage = "NetworkPolicy resources should NOT be included in project manifests — they are centrally managed by enclii via the 'network' section in enclii.yaml. Remove this resource to avoid ArgoCD ownership conflicts."
-
-// admitPreflightObjects runs the per-object checks: the NetworkPolicy rule and
-// a server-side dry run of every object in the target namespace.
+// admitPreflightObjects runs a server-side dry run of every object in the
+// target namespace.
 //
 // A brand-new project's namespace does not exist until onboarding creates it,
 // and the API server refuses any request for a namespaced object in a missing
@@ -151,9 +150,6 @@ func admitPreflightObjects(ctx context.Context, cluster preflightCluster, namesp
 		kind, _ := obj["kind"].(string)
 		metadata, _ := obj["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
-		if kind == "NetworkPolicy" {
-			violations = append(violations, types.PreflightIssue{File: item.File, Kind: kind, Name: name, Message: networkPolicyPreflightMessage})
-		}
 		if namespaceMissing {
 			namespaced, scopeErr := cluster.IsNamespacedKind(apiVersion, kind)
 			if scopeErr != nil {

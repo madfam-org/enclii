@@ -18,7 +18,10 @@ import (
 	"context"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/logging"
 	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
@@ -96,4 +99,105 @@ func (h *Handler) resolveTunnelBackendPort(
 	}
 
 	return fallbackTunnelBackendPort
+}
+
+// publishedServicePort maps a declared port onto the Service port that
+// publishes it.
+//
+// `runtime.port` in enclii.yaml is the CONTAINER port, and when a domain
+// declares no `port:` of its own the route takes it. A repository that ships
+// its own Service (GitOps: ceq, asset-shells) usually publishes 80 in front of
+// that container port, so the route named ceq-api:5800, the control-plane gate
+// refused it («exposes 80»), and the host kept a DNS record with no rule
+// (2026-12-07). The repositories now declare `port: 80` on each domain; this
+// makes the same manifest work without it.
+//
+// The declared port is returned unchanged when the Service already publishes
+// it, when nothing maps onto it, or when the cluster cannot be read: the gate
+// then decides, as before. Otherwise the Service port whose targetPort is the
+// declared port is returned. A named targetPort ("http") is resolved through
+// the Service's EndpointSlices, whose ports carry the Service port's name and
+// the resolved container port. Several Service ports forwarding to the same
+// container port are the same listener; 80 is preferred, then spec order.
+func (h *Handler) publishedServicePort(
+	ctx context.Context,
+	service *types.Service,
+	namespace string,
+	declaredPort int,
+) int {
+	if declaredPort <= 0 || h == nil || service == nil || h.k8sClient == nil || h.k8sClient.Kube() == nil {
+		return declaredPort
+	}
+	if strings.TrimSpace(namespace) == "" {
+		return declaredPort
+	}
+
+	live, err := h.k8sClient.Kube().CoreV1().Services(namespace).Get(ctx, service.Name, metav1.GetOptions{})
+	if err != nil || live == nil {
+		return declaredPort
+	}
+
+	needsEndpoints := false
+	for _, port := range live.Spec.Ports {
+		if int(port.Port) == declaredPort {
+			return declaredPort
+		}
+		if port.TargetPort.Type == intstr.String {
+			needsEndpoints = true
+		}
+	}
+
+	// Container port behind each named Service port, from EndpointSlices.
+	// Only read when a named targetPort needs it; a failed read leaves the
+	// named ports unresolved, never guessed.
+	resolved := map[string]int{}
+	if needsEndpoints {
+		slices, listErr := h.k8sClient.Kube().DiscoveryV1().EndpointSlices(namespace).List(ctx, metav1.ListOptions{
+			LabelSelector: discoveryv1.LabelServiceName + "=" + live.Name,
+		})
+		if listErr == nil && slices != nil {
+			for _, slice := range slices.Items {
+				for _, port := range slice.Ports {
+					if port.Port == nil {
+						continue
+					}
+					name := ""
+					if port.Name != nil {
+						name = *port.Name
+					}
+					resolved[name] = int(*port.Port)
+				}
+			}
+		}
+	}
+
+	chosen := 0
+	for _, port := range live.Spec.Ports {
+		if port.Protocol != "" && port.Protocol != corev1.ProtocolTCP {
+			continue
+		}
+		target := 0
+		switch port.TargetPort.Type {
+		case intstr.Int:
+			target = port.TargetPort.IntValue()
+		case intstr.String:
+			target = resolved[port.Name]
+		}
+		if target != declaredPort {
+			continue
+		}
+		if chosen == 0 || int(port.Port) == fallbackTunnelBackendPort {
+			chosen = int(port.Port)
+		}
+	}
+	if chosen == 0 {
+		return declaredPort
+	}
+
+	h.logger.Info(ctx, "Declared port is the container port; routing to the Service port that forwards to it",
+		logging.String("service", service.Name),
+		logging.String("namespace", namespace),
+		logging.Int("declared_port", declaredPort),
+		logging.Int("service_port", chosen))
+	return chosen
 }

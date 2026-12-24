@@ -9,7 +9,8 @@ import { Button } from "@enclii/ui-components/button";
 import { ProjectSearch, FilterState, SortState, ServiceStatus } from "@/components/search/project-search";
 import { apiGet } from "@/lib/api";
 import { Spinner } from "@/components/ui/spinner";
-import { Github, Plus, RefreshCw, Server } from "lucide-react";
+import { Github, Plus, RefreshCw } from "lucide-react";
+import { AsciiScene } from "@/components/ascii-art/ascii-scene";
 
 interface ServiceOverview {
   id: string;
@@ -306,7 +307,7 @@ export default function ServicesPage() {
         <CardContent>
           {services.length === 0 ? (
             <div className="text-center py-16 text-muted-foreground border border-dashed border-border rounded-lg">
-              <Server className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
+              <AsciiScene show="end" className="mb-6" />
               <p className="text-lg font-medium text-foreground">No services deployed yet</p>
               <p className="text-sm mt-1 mb-4">
                 Create a project and deploy services to see them here

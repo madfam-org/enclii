@@ -1,0 +1,12 @@
+A buffer stop: the end of the line. For a page or a list with nothing in it.
+
+glyphs
+| _______
+|[___X___]
+|  || ||
+| /||_||\
+paint
+| sssssss
+|ssss ssss
+|  ss ss
+| sssssss

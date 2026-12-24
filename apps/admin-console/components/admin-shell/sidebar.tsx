@@ -48,14 +48,13 @@ function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () 
             key={item.href}
             href={item.href}
             onClick={onNavigate}
-            className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors min-h-[44px] ${
-              isActive
-                ? 'bg-primary/10 text-primary border border-primary/20'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            aria-current={isActive ? 'page' : undefined}
+            className={`ascii-nav-item flex min-h-[44px] items-center gap-[1ch] px-1 py-2 text-sm font-medium transition-colors ${
+              isActive ? 'text-primary' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             }`}
           >
             <item.icon className="size-4 shrink-0" />
-            {item.label}
+            <span>{item.label}</span>
           </Link>
         )
       })}
@@ -94,7 +93,7 @@ export function MobileSidebarToggle() {
             className="fixed inset-0 z-40 bg-black/50"
             onClick={() => setOpen(false)}
           />
-          <div className="fixed inset-y-0 left-0 z-50 w-64 bg-background border-r border-border shadow-lg">
+          <div className="fixed inset-y-0 left-0 z-50 w-64 bg-background border-r border-border">
             <div className="flex items-center justify-between p-3 border-b border-border">
               <span className="font-mono font-semibold text-sm">Navigation</span>
               <button

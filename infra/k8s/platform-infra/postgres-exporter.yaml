@@ -35,7 +35,13 @@ spec:
       containers:
         - name: postgres-exporter
           image: docker.io/prometheuscommunity/postgres-exporter:v0.15.0@sha256:386b12d19eab2a37d7cd8ca8b4c7491cc7a830d9581f49af6c98a393da9605e6
+          volumeMounts:
+            - name: wal-metrics
+              mountPath: /etc/wal-metrics
+              readOnly: true
           env:
+            - name: PG_EXPORTER_EXTEND_QUERY_PATH
+              value: /etc/wal-metrics/queries.yaml
             - name: DATA_SOURCE_USER
               valueFrom:
                 secretKeyRef:
@@ -80,6 +86,105 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 3
+      volumes:
+        - name: wal-metrics
+          configMap:
+            name: postgres-exporter-wal-v2
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-exporter-wal-v2
+  namespace: data
+immutable: true
+data:
+  queries.yaml: |
+    pg_archive_queue:
+      query: |
+        WITH pending AS MATERIALIZED (
+          SELECT name, modification
+          FROM pg_catalog.pg_ls_archive_statusdir()
+          WHERE name LIKE '%.ready'
+        ), files AS MATERIALIZED (
+          SELECT name, size FROM pg_catalog.pg_ls_waldir()
+        )
+        SELECT count(*) AS ready_files,
+               COALESCE(sum(files.size), 0) AS ready_bytes,
+               count(*) - count(files.size) AS unmatched_files,
+               COALESCE(floor(extract(epoch FROM statement_timestamp() - min(modification))), 0) AS oldest_seconds,
+               pg_catalog.pg_wal_lsn_diff(pg_catalog.pg_current_wal_insert_lsn(), '0/0') AS position_bytes,
+               floor(extract(epoch FROM statement_timestamp())) AS observed_seconds
+        FROM pending LEFT JOIN files ON pending.name = files.name || '.ready'
+      metrics:
+        - ready_files:
+            usage: GAUGE
+            description: Count of pending archive markers.
+        - ready_bytes:
+            usage: GAUGE
+            description: WAL bytes awaiting archival. Invalid when unmatched files exist.
+        - unmatched_files:
+            usage: GAUGE
+            description: Unmatched pending markers invalidate queue size.
+        - oldest_seconds:
+            usage: GAUGE
+            description: Age of the oldest pending marker in seconds.
+        - position_bytes:
+            usage: GAUGE
+            description: Insert position including segment switches for measuring WAL advancement.
+        - observed_seconds:
+            usage: GAUGE
+            description: Database observation time in Unix seconds.
+    pg_drain_activity:
+      query: |
+        SELECT floor(extract(epoch FROM statement_timestamp())) AS observed_seconds,
+               sum(tup_inserted::numeric + tup_updated + tup_deleted) AS row_changes,
+               count(*) AS database_count,
+               sum(coalesce(floor(extract(epoch FROM stats_reset) * 1000), 0)) AS reset_sum,
+               floor(extract(epoch FROM pg_catalog.pg_postmaster_start_time())) AS started_seconds,
+               (SELECT count(*) FROM pg_catalog.pg_stat_activity
+                  WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+                  AND xact_start IS NOT NULL) AS open_transactions,
+               (SELECT count(*) FROM pg_catalog.pg_stat_activity
+                  WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+                  AND backend_xid IS NOT NULL) AS assigned_transactions,
+               (SELECT count(*) FROM pg_catalog.pg_prepared_xacts) AS prepared_transactions,
+               CASE WHEN current_setting('track_counts') = 'on'
+                      AND current_setting('track_activities') = 'on'
+                      AND pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+                      AND NOT pg_catalog.pg_is_in_recovery()
+                      AND NOT EXISTS (SELECT FROM pg_catalog.pg_stat_activity
+                          WHERE backend_type = 'client backend' AND (state IS NULL OR state = 'disabled'))
+                    THEN 1 ELSE 0 END AS observable
+        FROM pg_catalog.pg_stat_database
+        WHERE datid <> 0
+      metrics:
+        - observed_seconds:
+            usage: GAUGE
+            description: Query sample time.
+        - row_changes:
+            usage: GAUGE
+            description: Cumulative row mutations including rolled back work.
+        - database_count:
+            usage: GAUGE
+            description: Observed database count for discontinuity checks.
+        - reset_sum:
+            usage: GAUGE
+            description: Aggregate reset timestamps in milliseconds for discontinuity checks.
+        - started_seconds:
+            usage: GAUGE
+            description: Server start time for discontinuity checks.
+        - open_transactions:
+            usage: GAUGE
+            description: Other client sessions with an open transaction including readers.
+        - assigned_transactions:
+            usage: GAUGE
+            description: Other client sessions with an assigned transaction ID.
+        - prepared_transactions:
+            usage: GAUGE
+            description: Unresolved prepared transactions.
+        - observable:
+            usage: GAUGE
+            description: Required activity tracking and visibility are available.
 ---
 apiVersion: v1
 kind: Service

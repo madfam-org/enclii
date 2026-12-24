@@ -7,7 +7,8 @@ import (
 )
 
 var opsCapabilities = []operatorCapability{
-	{Name: "inventory", Status: "implemented", Description: "Live cluster inventory for the operator console, authorized by platform rank", Actions: []string{"topology", "applications", "volumes", "network-policies"}},
+	{Name: "inventory", Status: "implemented", Description: "Live cluster inventory for the operator console, authorized by platform rank", Actions: []string{"topology", "applications", "volumes", "network-policies", "backup-policy", "backup-dns", "backup-space", "wal-queue", "write-drain"}},
+	{Name: "logging", Status: "implemented", Description: "Read fixed Fluent Bit delivery and buffer telemetry as a platform operator", Actions: []string{"delivery"}},
 	{
 		Name:        "apps",
 		Status:      "partial",
@@ -18,8 +19,8 @@ var opsCapabilities = []operatorCapability{
 	{
 		Name:        "addons",
 		Status:      "partial",
-		Description: "Hibernate a retired, unbound managed-Postgres addon: CNPG hibernation annotation, instance pods stopped, exporter at zero; plan-hash guarded, audited, never deletes data. delete-retired offers a hibernated, unbound managed-Postgres addon to the retention-hold delete (pending_deletion; cluster and PVCs kept for the hold, never forced); plan-hash guarded, audited before the delete, idempotent. backup-credential ensures the addon backup bucket and mints a token scoped to it only, merged into Vault and never returned; plan-hash guarded, audited, idempotent. cpu-request lowers one ready managed-Postgres Cluster's CPU request to the provisioning default and keeps its plan CPU as the limit; CNPG restarts the instance; plan-hash and resourceVersion guarded, audited (platform rank)",
-		Actions:     []string{"hibernate", "delete-retired", "backup-credential", "cpu-request"},
+		Description: "Hibernate a retired, unbound managed-Postgres addon: CNPG hibernation annotation, instance pods stopped, exporter at zero; plan-hash guarded, audited, never deletes data. delete-retired offers a hibernated, unbound managed-Postgres addon to the retention-hold delete (pending_deletion; cluster and PVCs kept for the hold, never forced); plan-hash guarded, audited before the delete, idempotent. backup-credential ensures the addon backup bucket and mints a token scoped to it only, merged into Vault and never returned; plan-hash guarded, audited, idempotent. cpu-request lowers one ready managed-Postgres Cluster's CPU request to the provisioning default and keeps its plan CPU as the limit; CNPG restarts the instance; plan-hash and resourceVersion guarded, audited. memory raises one ready managed-Postgres Cluster's memory (request == limit, up to the largest plan's) so its in-container base backup is not OOMKilled; raise only, CNPG restarts the instance; plan-hash and resourceVersion guarded, audited (platform rank)",
+		Actions:     []string{"hibernate", "delete-retired", "backup-credential", "cpu-request", "memory"},
 		Scopes:      []string{"project", "target"},
 	},
 	{
@@ -39,15 +40,15 @@ var opsCapabilities = []operatorCapability{
 	{
 		Name:        "storage",
 		Status:      "partial",
-		Description: "PVC/PV/Longhorn reads, object-storage credential drift audit, plus attach-state and repair planning contracts",
-		Actions:     []string{"volumes", "pvc", "longhorn", "r2-audit", "repair-plan", "settings-apply", "prune-detached", "storageclass-apply"},
+		Description: "PVC/PV/Longhorn reads, the Longhorn backup-target read (backup settings with the poll interval, backup volumes in the off-site store with their backup counts, recurring jobs; read-only), object-storage credential drift audit, plus attach-state and repair planning contracts",
+		Actions:     []string{"volumes", "pvc", "longhorn", "backup-target", "r2-audit", "repair-plan", "settings-apply", "prune-detached", "storageclass-apply"},
 		Scopes:      []string{"namespace", "target"},
 	},
 	{
 		Name:        "secrets",
 		Status:      "partial",
-		Description: "ExternalSecrets and Vault readiness reads plus audited sync, rotation cutover, Vault backfill, and server-side ecosystem credential provisioning (kalya feed tokens)",
-		Actions:     []string{"external", "vault", "refresh", "sync", "sync-sweep", "rotate", "vault-backfill", "provision-kalya-feed"},
+		Description: "ExternalSecrets and Vault readiness reads plus audited sync, rotation cutover, Vault backfill, and server-side ecosystem credential provisioning (kalya feed tokens). provision-cloudflare-analytics mints the read-only Cloudflare analytics token the R2 usage read needs, proves it can read and merges it into Vault, never returned; plan-hash guarded, audited, idempotent (platform rank)",
+		Actions:     []string{"external", "vault", "refresh", "sync", "sync-sweep", "rotate", "vault-backfill", "provision-kalya-feed", "provision-cloudflare-analytics"},
 		Scopes:      []string{"namespace", "project", "service", "target", "tenant"},
 	},
 	{
@@ -98,8 +99,8 @@ var providerCapabilities = []operatorCapability{
 	{
 		Name:        "cloudflare",
 		Status:      "partial",
-		Description: "Tunnel/domain sync exists; DNS, Access, R2, SaaS hostname, and credential-readiness ops are contract-first",
-		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "dns", "dns-apply", "tunnels", "tunnels-apply", "access", "r2", "hostnames", "credentials"},
+		Description: "Tunnel/domain sync exists; r2 reads R2 usage for a bucket or the account (operations by call type and billing class, hourly shape, status codes, storage) with a read-only analytics token; redirects lists a zone's Redirect Rules and forwarding Page Rules, and redirect-apply plans and applies one Redirect Rule for one host. web-analytics-apply turns Cloudflare's Web Analytics beacon injection on or off for a zone (the zone's rum setting, then the Web Analytics site's auto_install to match; needs Zone Settings and Account Settings on the token). route-delete retires one hostname from the platform tunnel: it removes that hostname's ingress rules and deletes its tunnel DNS records, refusing names an Enclii service declares or that carry records pointing elsewhere, with the apply bound to the dry run's plan_fingerprint. The estate reads answer to tenant zero only: tunnel lists the account's tunnels or reads one by UUID (connectors, configuration, routes and what declares them), r2-bucket lists the buckets or reads one by name (public access, month-to-date usage against the free allowance, what uses it), and access lists the Access applications or reads one by id (policies, the hostnames it secures and what serves them), each against Cloudflare's published limits. DNS, SaaS hostname, and credential-readiness ops are contract-first",
+		Actions:     []string{"zones", "zone-add-apply", "zone-settings-apply", "web-analytics-apply", "dns", "dns-apply", "redirects", "redirect-apply", "tunnels", "tunnel", "tunnels-apply", "route-delete", "access", "r2", "r2-bucket", "hostnames", "credentials"},
 		Scopes:      []string{"project", "service", "target"},
 	},
 	{
@@ -120,9 +121,9 @@ var providerCapabilities = []operatorCapability{
 	},
 	{
 		Name:        "hetzner",
-		Status:      "contract",
-		Description: "Robot/Cloud nodes, load balancers, vSwitch, Storage Boxes, and firewall ops",
-		Actions:     []string{"nodes", "lb", "vswitch", "storage", "firewall"},
+		Status:      "partial",
+		Description: "The operating organization's own estate, answering to tenant zero only (platform rank and membership of the operating team). storage reads the Storage Boxes of the token's project, or one box by id (usage against quota, snapshots, subaccounts, top-level folders, and per backup stream whether a writer points at the box), with a read-only Hetzner token from Vault; storage-snapshot-apply takes a manual snapshot, storage-protection-apply turns delete protection on or off and storage-snapshot-plan-apply enables or changes the automatic snapshot plan (never one that would delete existing snapshots) and storage-writer-apply gives a backup stream (pgbackrest, cluster-state) its own subaccount with a server-generated password and key kept in Vault, each plan-fingerprint guarded and run with a separate read-and-write token. Robot/Cloud nodes, load balancers, vSwitch and firewall ops are contract-first",
+		Actions:     []string{"nodes", "lb", "vswitch", "storage", "storage-snapshot-apply", "storage-protection-apply", "storage-snapshot-plan-apply", "storage-writer-apply", "firewall"},
 		Scopes:      []string{"target"},
 	},
 }

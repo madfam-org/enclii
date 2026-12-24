@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, RefreshCw, Shield } from 'lucide-react'
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import {
   fetchNetworkPolicies,
   type NetworkPoliciesResponse,
@@ -10,6 +10,7 @@ import {
 import { Badge } from "@enclii/ui-components/badge"
 import { Button } from "@enclii/ui-components/button"
 import { EmptyState } from '@/components/empty-state'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 const POLL_INTERVAL_MS = 5 * 60_000
 
@@ -70,19 +71,18 @@ export function PoliciesTree() {
   if (loading && !data) {
     return (
       <div className="flex justify-center py-12">
-        <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <Spinner size="md" />
       </div>
     )
   }
 
   if (error && !data) {
-    return <EmptyState icon={Shield} title="Network policies unavailable" description={error} />
+    return <EmptyState kind="failed" title="Network policies unavailable" description={error} />
   }
 
   if (!data || data.groups.length === 0) {
     return (
       <EmptyState
-        icon={Shield}
         title="No NetworkPolicies"
         description="No NetworkPolicies are currently defined in the cluster."
       />
@@ -125,7 +125,7 @@ export function PoliciesTree() {
         {filteredGroups.map((group) => {
           const isExpanded = expanded[group.namespace] ?? !!filter
           return (
-            <div key={group.namespace} className="rounded-lg border border-border bg-card/40">
+            <div key={group.namespace} className="ascii-frame bg-card/40">
               <button
                 type="button"
                 onClick={() =>

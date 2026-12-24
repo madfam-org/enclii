@@ -19,6 +19,33 @@ func (h *Handler) readPlatformInventory(ctx context.Context, action, operation s
 	var data any
 	var err error
 	switch action {
+	case "write-drain":
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.write-drain" {
+			return operatorReadFailed("ops.inventory.write-drain", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		data = h.writeDrain(ctx)
+	case "wal-queue":
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.wal-queue" {
+			return operatorReadFailed("ops.inventory.wal-queue", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		data = h.walQueue(ctx)
+	case "backup-space":
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.backup-space" {
+			return operatorReadFailed("ops.inventory.backup-space", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		data = h.backupSpace(ctx)
+	case "backup-dns", "backup-policy":
+		if h.opsKubeClient() == nil {
+			return operatorReadUnavailable(operation, "inventory", action, "kubernetes typed client is not configured")
+		}
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory."+action {
+			return operatorReadFailed("ops.inventory."+action, "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		if action == "backup-policy" {
+			data, err = readBackupPolicy(ctx, h.opsKubeClient())
+		} else {
+			data, err = readBackupDNS(ctx, h.opsKubeClient())
+		}
 	case "topology", "network-policies":
 		if h.opsKubeClient() == nil {
 			return operatorReadUnavailable(operation, "inventory", action, "kubernetes typed client is not configured")

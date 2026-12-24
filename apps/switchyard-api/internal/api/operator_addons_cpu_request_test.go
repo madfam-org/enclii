@@ -45,7 +45,7 @@ func TestCPURequestRefusalKeepsForeignAndUnreadyAddonsAlone(t *testing.T) {
 			// A bound, live database is the point: bindings do not refuse.
 			Bindings: []types.DatabaseAddonBinding{{Status: types.DatabaseAddonBindingStatusActive}}}
 	}
-	status, _ := cpuRequestRefusal(ok(), project)
+	status, _ := addonResourcesRefusal(ok(), project)
 	require.Zero(t, status, "ready, same project, bound")
 
 	for name, tc := range map[string]struct {
@@ -60,10 +60,10 @@ func TestCPURequestRefusalKeepsForeignAndUnreadyAddonsAlone(t *testing.T) {
 	} {
 		a := ok()
 		tc.mutate(a)
-		got, why := cpuRequestRefusal(a, project)
+		got, why := addonResourcesRefusal(a, project)
 		require.Equal(t, tc.status, got, name)
 		require.NotEmpty(t, why, name)
 	}
-	got, _ := cpuRequestRefusal(nil, project)
+	got, _ := addonResourcesRefusal(nil, project)
 	require.Equal(t, http.StatusNotFound, got)
 }

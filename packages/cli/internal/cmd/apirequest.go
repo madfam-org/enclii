@@ -62,7 +62,7 @@ func apiRequest(ctx context.Context, cfg *config.Config, method, path string, pa
 		return fmt.Errorf("unauthorized — run `enclii login` to refresh credentials")
 	}
 	if resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("forbidden — %s", forbiddenReason(path))
+		return fmt.Errorf("forbidden — %s", forbiddenReasonFor(path, respBody))
 	}
 	if resp.StatusCode >= 400 {
 		fmt.Fprintf(os.Stderr, "API %s %s → HTTP %d\n", method, path, resp.StatusCode)
@@ -102,6 +102,29 @@ func forbiddenReason(path string) string {
 				"and cannot be obtained from a role or an API-token scope.", path)
 	}
 	return fmt.Sprintf("your account lacks permission for %s", path)
+}
+
+// forbiddenReasonFor is forbiddenReason, except that a refusal by the
+// tenant-zero gate (RFC 0102 IR-3) is explained as such: the caller may well
+// hold the platform rank, and what it lacks is membership of the operating
+// team. The API's refusal says so in its message and names the missing half
+// in its reason.
+func forbiddenReasonFor(path string, body []byte) string {
+	var refusal struct {
+		Message string `json:"message"`
+		Reason  string `json:"reason"`
+	}
+	if json.Unmarshal(body, &refusal) == nil && strings.Contains(refusal.Message, "tenant zero") {
+		reason := refusal.Reason
+		if reason == "" {
+			reason = "not_tenant_zero"
+		}
+		return fmt.Sprintf(
+			"%s answers to tenant zero only (RFC 0102 IR-3): the platform rank AND membership of the\n"+
+				"team the API names in ENCLII_TENANT_ZERO_TEAM are both required (reason: %s).\n"+
+				"Run `enclii admin tenant-zero whoami` to see which half is missing.", path, reason)
+	}
+	return forbiddenReason(path)
 }
 
 // isPlatformRankPath reports whether a path is one the API gates on the

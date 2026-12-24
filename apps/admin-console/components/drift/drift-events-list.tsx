@@ -6,6 +6,7 @@ import type { DriftEvent } from '@/types/admin'
 import { Badge } from '@enclii/ui-components/badge'
 import { Button } from '@enclii/ui-components/button'
 import { AlertTriangle, CheckCircle2, Wifi, Clock, Filter } from 'lucide-react'
+import { Spinner } from '@/components/ascii-art/spinner'
 
 const severityColors: Record<string, string> = {
   critical: 'bg-red-500/20 text-red-400 border-red-500/30',
@@ -84,7 +85,7 @@ export function DriftEventsList() {
           { label: 'High', value: counts.high, color: 'text-orange-400' },
           { label: 'Total', value: events.length, color: 'text-muted-foreground' },
         ].map((s) => (
-          <div key={s.label} className="rounded-lg border border-border bg-card/50 p-3 text-center">
+          <div key={s.label} className="ascii-frame bg-card/50 p-3 text-center">
             <p className={`text-2xl font-bold font-mono ${s.color}`}>{s.value}</p>
             <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
           </div>
@@ -112,7 +113,7 @@ export function DriftEventsList() {
       {/* Event list */}
       {loading ? (
         <div className="flex justify-center py-12">
-          <div className="size-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          <Spinner size="md" />
         </div>
       ) : error ? (
         <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">

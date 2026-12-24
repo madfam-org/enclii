@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/buildinfo"
 )
 
 // TestPublicHealth_AnonymousReturns200 is the regression guard for ST-1
@@ -80,6 +83,38 @@ func TestPublicHealth_AnonymousReturns200(t *testing.T) {
 	}
 	if _, leaked := body["database"]; leaked {
 		t.Error("public health response must not expose database status")
+	}
+}
+
+// The deploy pipeline reads the commit here to tell that a pinned image is the
+// one answering, so it must be exactly what the build stamped, and absent (not
+// empty) from a binary no image build made.
+func TestPublicHealth_ReportsTheCommitTheImageWasBuiltFrom(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stamped := buildinfo.Commit
+	t.Cleanup(func() { buildinfo.Commit = stamped })
+
+	read := func() map[string]any {
+		router := gin.New()
+		router.GET("/health/public", (&Handler{}).PublicHealth)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health/public", nil))
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("response body not valid JSON: %v\nbody=%s", err, w.Body.String())
+		}
+		return body
+	}
+
+	commit := strings.Repeat("a1", 20)
+	buildinfo.Commit = commit
+	if got := read()["commit"]; got != commit {
+		t.Errorf("commit = %v, want %q", got, commit)
+	}
+
+	buildinfo.Commit = ""
+	if got, present := read()["commit"]; present {
+		t.Errorf("commit = %v, want the field left out of an unstamped binary", got)
 	}
 }
 

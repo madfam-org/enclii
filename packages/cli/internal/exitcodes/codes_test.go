@@ -18,6 +18,7 @@ func TestConstants(t *testing.T) {
 		{"DeployFail", DeployFail, 30},
 		{"Timeout", Timeout, 40},
 		{"AuthError", AuthError, 50},
+		{"ReviewRequired", ReviewRequired, 2},
 	}
 
 	for _, tt := range tests {
@@ -64,6 +65,11 @@ func TestFromError(t *testing.T) {
 			name: "AuthenticationError returns AuthError code",
 			err:  &AuthenticationError{Err: errors.New("invalid token")},
 			want: AuthError,
+		},
+		{
+			name: "wrapped ReviewRequiredError returns ReviewRequired code",
+			err:  fmt.Errorf("audit: %w", &ReviewRequiredError{Err: errors.New("undeclared holder")}),
+			want: ReviewRequired,
 		},
 		{
 			name: "generic error returns 1",

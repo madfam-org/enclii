@@ -259,3 +259,47 @@ DELETE /v1/addons/:id/data-api  (RequireRole Admin)
 - [x] CLI: `enclii addon api enable|disable|info|token <addon>`.
 - [x] Tests: reconciler creates the right objects; enable/disable lifecycle;
       config generation; role/JWT wiring. `go build ./...` + `go test` green.
+
+### Opt-in Janua identity handoff
+
+An operator can bind a single data API to a Janua OAuth client for identity
+verification. The approved client requests the `data-api` scope. Its dedicated
+audience is `urn:enclii:depot:<full-addon-uuid>`. Its Janua organization ID
+and client ID must match the operator's binding. Configure Switchyard with
+`ENCLII_DEPOT_IDENTITY_BINDINGS` as a JSON array of objects with `addon_id`,
+`client_id` and `tenant_id`. Use the HTTPS origin in `ENCLII_EXTERNAL_ISSUER`
+and the released Switchyard image pinned by digest in
+`ENCLII_DEPOT_IDENTITY_IMAGE`. The default binding list is empty.
+
+For a bound addon, the gateway serves the original data API endpoint. Anonymous
+requests and addon HS256 machine tokens retain their existing PostgREST path.
+The user path verifies Janua's RS256 signature, exact issuer and single addon
+audience, human subject, expiry, issue time, OAuth client, organization, scope
+and scalar role. Each request then sends the original bearer to
+`GET /api/v1/oauth/data-api/membership` at the configured Janua issuer. Its
+positive answer must identify the same active subject, tenant, client and
+audience. Errors, unavailable Janua and membership revocation close that read.
+The gateway follows no redirects and caches no positive membership responses.
+
+A second PostgREST listener on a mode-0600 Unix socket mounted only by the gateway and member backend validates that same JWT against the
+public Janua key set and addon audience. It uses the existing limited database
+connection. No new login, signing key or application table grant is created.
+Its required pre-request function holds an access-share lock through the data
+read and checks the selected relation under the transaction's current role.
+The transaction must be read-only, the target must be an ordinary table,
+and PostgreSQL must report forced, active row-level security for the caller.
+Tenant policies see the verified `sub`, `tenant_id`, `client_id` and scalar
+role. A missing applicable SELECT policy returns no rows. Existing SQL
+privileges still apply. The gateway passes only a basic table projection
+and pagination to the native reader.
+
+The enrollment list is operator-owned. The controller reconciles an explicit
+ready-addon binding and its public-key fingerprint against its owned Deployment.
+A removed binding withdraws the member path as its rollout converges. A tenant rebind first rolls out the machine-only template, then waits for that generation to become available before installing its replacement. Both the control plane and the
+bound listener need approved outbound HTTPS to the Janua issuer; the listener
+needs live access to the membership endpoint. The production release does not
+enroll a customer. Check the active Janua route, the addon-specific registration,
+the native reader image and the tenant's actual policies before enabling a
+reviewed binding. The guide describes the HTTP contract and native fixture.
+
+[Data API operator guide](../guides/DATA_API_GUIDE.md#janua-member-reads)

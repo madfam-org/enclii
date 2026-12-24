@@ -1,6 +1,10 @@
 package manifest
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -387,5 +391,113 @@ metadata:
 	// An empty file keeps answering the way it always has.
 	if _, err := ParseEncliiYAML(nil); err == nil || !strings.Contains(err.Error(), "unsupported apiVersion") {
 		t.Fatalf("ParseEncliiYAML(nil) error = %v, want the pre-existing apiVersion error", err)
+	}
+}
+
+// Omitted, `true` and `false` are three answers. A plain bool had two.
+func TestStatusEnabledTellsOmittedFromFalse(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		block    string
+		disabled bool
+		enabled  bool
+	}{
+		{"false", "status: {enabled: false}", true, false},
+		{"no, the YAML 1.1 spelling", "status: {enabled: no}", true, false},
+		{"true", "status: {enabled: true}", false, true},
+		{"omitted", "status: {entries: []}", false, false},
+		{"null", "status: {enabled: }", false, false},
+		{"no block", "runtime: {port: 80}", false, false},
+	} {
+		for _, kind := range []string{KindService, KindProject} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				docs, err := ParseEncliiYAMLDocuments([]byte("apiVersion: enclii.dev/v1\nkind: " + kind + "\nmetadata: {name: acme}\nspec:\n  " + tc.block + "\n"))
+				if err != nil {
+					t.Fatalf("ParseEncliiYAMLDocuments() error = %v", err)
+				}
+				status := docs[0].Spec.Status
+				if got := status.IsDisabled(); got != tc.disabled {
+					t.Errorf("IsDisabled() = %v, want %v", got, tc.disabled)
+				}
+				if got := status.IsExplicitlyEnabled(); got != tc.enabled {
+					t.Errorf("IsExplicitlyEnabled() = %v, want %v", got, tc.enabled)
+				}
+			})
+		}
+	}
+}
+
+func TestSplitStatusDocumentsIsPerDocumentUnlessTheProjectIsOff(t *testing.T) {
+	const manifest = `
+apiVersion: enclii.dev/v1
+kind: Service
+metadata: {name: acme-landing}
+spec: {status: {enabled: %LANDING%}}
+---
+apiVersion: enclii.dev/v1
+kind: Project
+metadata: {name: acme}
+spec: {status: {enabled: %PROJECT%}}
+---
+apiVersion: enclii.dev/v1
+kind: Service
+metadata: {name: acme-api}
+`
+	for _, tc := range []struct {
+		landing, project     string
+		publishing, disabled []string
+	}{
+		{"true", "true", []string{"Service/acme-landing", "Project/acme", "Service/acme-api"}, []string{}},
+		{"false", "true", []string{"Project/acme", "Service/acme-api"}, []string{"Service/acme-landing"}},
+		{"true", "false", []string{}, []string{"Service/acme-landing", "Project/acme", "Service/acme-api"}},
+	} {
+		docs, err := ParseEncliiYAMLDocuments([]byte(strings.NewReplacer("%LANDING%", tc.landing, "%PROJECT%", tc.project).Replace(manifest)))
+		if err != nil {
+			t.Fatalf("ParseEncliiYAMLDocuments() error = %v", err)
+		}
+		publishing, disabled := SplitStatusDocuments(docs)
+		if got := DocumentNames(publishing); !reflect.DeepEqual(got, tc.publishing) {
+			t.Errorf("landing %s, project %s: publishing = %v, want %v", tc.landing, tc.project, got, tc.publishing)
+		}
+		if got := DocumentNames(disabled); !reflect.DeepEqual(got, tc.disabled) {
+			t.Errorf("landing %s, project %s: disabled = %v, want %v", tc.landing, tc.project, got, tc.disabled)
+		}
+	}
+}
+
+// A caller that must not mistake "could not read it" for "there is none".
+func TestReadDocumentsTellsMissingFromUnreadable(t *testing.T) {
+	const one = "apiVersion: enclii.dev/v1\nkind: Service\nmetadata: {name: acme, project: acme}\n"
+	for _, tc := range []struct {
+		name      string
+		repo      string
+		code      int
+		body      string
+		documents int
+		wantErr   bool
+	}{
+		{name: "read", repo: "example-org/acme", code: 200, body: one, documents: 1},
+		{name: "missing", repo: "example-org/acme", code: 404, body: "not found"},
+		{name: "GitHub error", repo: "example-org/acme", code: 503, body: "unavailable", wantErr: true},
+		{name: "parse error", repo: "example-org/acme", code: 200, body: "{{{ not yaml", wantErr: true},
+		{name: "not a repository name", repo: "acme", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+			http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				recorder := httptest.NewRecorder()
+				recorder.WriteHeader(tc.code)
+				_, _ = io.WriteString(recorder, tc.body)
+				return recorder.Result(), nil
+			})
+			documents, err := ReadDocuments(context.Background(), "", tc.repo, "HEAD")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v, want one: %v", err, tc.wantErr)
+			}
+			if len(documents) != tc.documents {
+				t.Fatalf("documents = %d, want %d", len(documents), tc.documents)
+			}
+		})
 	}
 }

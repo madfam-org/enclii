@@ -48,6 +48,13 @@ import (
 //
 // The per-route judgements are tabulated in the rollout runbook.
 //
+// RFC 0102 IR-3: the platform routes are Dispatch's, and Dispatch is tenant
+// zero's. The platform group therefore also runs the staged tenant-zero gate
+// (tenant_zero_staged.go) after the rank: report-only until
+// ENCLII_TENANT_ZERO_ENFORCE=true, then platform rank AND membership of the
+// tenant-zero team. The tenant-visible route below is not a Dispatch surface
+// and stays off it.
+//
 // Legacy platform routes retain staged rollback behavior:
 // RequirePlatformAdmin falls back to the tenant-admin rank while
 // ENCLII_TENANT_SCOPE_ENFORCE is off, so with the flag off this subtree gates
@@ -60,7 +67,7 @@ func (h *Handler) registerAdminRoutes(protected *gin.RouterGroup) {
 
 	// Everything under /v1/admin/* is platform-only except the one route
 	// re-registered on `admin` at the bottom of this function.
-	platform := admin.Group("", h.RequirePlatformAdmin())
+	platform := admin.Group("", h.RequirePlatformAdmin(), h.RequireTenantZeroStaged(tenantZeroSurfaceAdmin))
 
 	// Fleet Management (Bare Metal Hosts)
 	platform.GET("/fleet", h.ListBareMetalHosts)
@@ -126,6 +133,11 @@ func (h *Handler) registerAdminRoutes(protected *gin.RouterGroup) {
 	// docs/runbooks/TENANT_SCOPE_ENFORCEMENT_ROLLOUT.md.
 	platform.GET("/tenant-scope/dry-run", h.TenantScopeDryRun)
 
+	// RFC 0102 IR-3 dry run: which principals and API tokens lose Dispatch's
+	// surfaces when ENCLII_TENANT_ZERO_ENFORCE is turned on. Read-only; see
+	// docs/runbooks/TENANT_ZERO_DISPATCH_ROLLOUT.md.
+	platform.GET("/tenant-zero/dry-run", h.TenantZeroDryRun)
+
 	// Repo Onboarding (self-service)
 	platform.POST("/onboard", h.OnboardRepo)
 	platform.POST("/onboard/ensure", h.EnsureOnboarding)
@@ -179,6 +191,7 @@ func (h *Handler) registerAdminRoutes(protected *gin.RouterGroup) {
 	// Status Page Management
 	platform.GET("/status/services", h.ListStatusServices)
 	platform.POST("/status/regenerate", h.RegenerateStatusConfig)
+	platform.POST("/status/retire-voxa-staging", h.RequirePlatformOperator(), h.RetireVoxaStagingStatus)
 
 	// Topology (admin-level)
 	platform.GET("/topology", h.GetAdminTopology)
