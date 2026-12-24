@@ -2861,8 +2861,6 @@ platforms:
   # The pair lands in secret/telemetry-gate, read by the ExternalSecret
   # `telemetry-umami-signin-secrets`. Its cookie key is a separate intake target
   # (telemetry-umami/signin-session), so a re-run here never signs anybody out.
-  # NOT pinned with a client_id: the first run creates the client; pin the
-  # printed jnc_… id here (both copies) after it.
   # ---------------------------------------------------------------------------
   telemetry-umami:
     intake_target: telemetry-umami/oidc-janua
@@ -2873,6 +2871,8 @@ platforms:
       name: MADFAM Analytics
       client_key: telemetry-umami  # pragma: allowlist secret -- logical registration key; not a credential
       audience: telemetry-umami
+      # Pinned 2026-12-24 from the first provision run (created=true).
+      client_id: jnc_jtiGFVgD6p_PY8oU0cmaREKn5v7_X7sY
       description: MADFAM Analytics (analytics.madfam.io) — confidential OIDC authorization-code client for the staff sign-in
       is_confidential: true
       website_url: https://analytics.madfam.io
