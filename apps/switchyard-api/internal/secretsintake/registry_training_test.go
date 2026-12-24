@@ -125,3 +125,52 @@ func TestTelemetryUmamiTargetKeepsItsOwnKeys(t *testing.T) {
 		require.NotContains(t, gate.Keys, k)
 	}
 }
+
+// RFC 0057 (2026-12-24): the passwords of Umami's database role and of its
+// first account have their own target. It must not share keys with the runtime
+// target: a submit prompts for every key of a target that is not in --generate,
+// and a regenerated Postgres password would cut Umami off from its database.
+func TestTelemetryUmamiAccessIsItsOwnTarget(t *testing.T) {
+	access, err := GetTarget("telemetry-umami/access")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", access.VaultPath)
+	require.Equal(t, "telemetry", access.Namespace)
+	require.Equal(t, "telemetry-umami-access-secrets", access.ExternalSecret)
+	require.Equal(t, []string{"umami_app_db_password", "umami_admin_password"}, access.Keys)
+	require.Nil(t, access.Generate)
+	for _, id := range []string{"telemetry-umami/runtime", "telemetry-gate/runtime"} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, access.ExternalSecret)
+		for _, k := range access.Keys {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}
+
+// RFC 0104 INV-46 (2026-12-24): the staff sign-in's client pair is filed by the
+// OIDC provisioner and its cookie key by --generate, so each has its own target
+// and neither run asks for the other's values. One ExternalSecret reads both.
+func TestTelemetryUmamiSigninTargets(t *testing.T) {
+	client, err := GetTarget("telemetry-umami/oidc-janua")
+	require.NoError(t, err)
+	require.Equal(t, []string{"umami_signin_client_id", "umami_signin_client_secret"}, client.Keys)
+	session, err := GetTarget("telemetry-umami/signin-session")
+	require.NoError(t, err)
+	require.Equal(t, []string{"umami_signin_cookie_secret"}, session.Keys)
+	signin := append(append([]string{}, client.Keys...), session.Keys...)
+	for _, target := range []Target{client, session} {
+		require.Equal(t, "secret/telemetry-gate", target.VaultPath)
+		require.Equal(t, "telemetry", target.Namespace)
+		require.Equal(t, "telemetry-umami-signin-secrets", target.ExternalSecret)
+		require.Nil(t, target.Generate)
+	}
+	for _, id := range []string{"telemetry-umami/runtime", "telemetry-umami/access", "telemetry-gate/runtime"} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, client.ExternalSecret)
+		for _, k := range signin {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}

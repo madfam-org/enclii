@@ -42,6 +42,7 @@ var firstPartyBrowserClients = []string{
 	"nuit-one",
 	"phynd-crm",
 	"polygloss",
+	"telemetry-umami",
 	"telesia",
 }
 
@@ -252,6 +253,25 @@ func TestPolyglossClientIsUnboundAndMinimal(t *testing.T) {
 	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
 	assert.Equal(t, "polygloss/oidc-janua", p.IntakeTarget)
 	assert.Equal(t, map[string]string{"janua_client_id": "client_id", "janua_client_secret": "client_secret"}, p.IntakeKeyMap)
+}
+
+// The staff sign-in for the analytics screens decides who enters by account id.
+// Its client asks for identity and address alone and never refreshes, so a
+// session cannot outlive the sign-in that made it.
+func TestTelemetryUmamiSigninClientIsMinimal(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	p, ok := reg.Platforms["telemetry-umami"]
+	require.True(t, ok)
+	jc := p.JanuaClient
+	assert.Empty(t, jc.OrganizationID)
+	assert.True(t, jc.confidential())
+	assert.Equal(t, []string{"https://analytics.madfam.io/oauth2/callback"}, jc.RedirectURIs, "the only page Janua may send a code to")
+	assert.Equal(t, []string{"openid", "email", simSilentScope}, jc.AllowedScopes)
+	assert.Equal(t, []string{"authorization_code"}, jc.GrantTypes)
+	assert.Equal(t, "telemetry-umami/oidc-janua", p.IntakeTarget)
+	assert.Empty(t, p.SessionIntakeTarget, "a provision re-run must never re-mint the cookie key")
+	assert.Equal(t, map[string]string{"umami_signin_client_id": "client_id", "umami_signin_client_secret": "client_secret"}, p.IntakeKeyMap)
 }
 
 func contains(values []string, want string) bool {
