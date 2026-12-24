@@ -286,6 +286,8 @@ type localDeliveryContract struct {
 // November 22 and 23 owner rulings, and Kalya's from the December 19 one
 // (internal-devops RFC 0105, PHC-8). Every entry after the first two pins the
 // Janua audience and scope before the existing intake and Keychain sequence.
+// The last one is the only client here that writes: CEQ's brand kits of tenant
+// zero (internal-devops RFC 0110, DL-4), one scope that opens one route.
 var localDeliveryPlatforms = map[string]localDeliveryContract{
 	"ops-agents-dhanam-cogs":        {service: "madfam-ops-agents-dhanam-cogs"},
 	"ops-agents-karafiel-cogs":      {service: "madfam-ops-agents-karafiel-cogs"},
@@ -295,6 +297,7 @@ var localDeliveryPlatforms = map[string]localDeliveryContract{
 	"ops-agents-enclii-cogs":        {service: "madfam-ops-agents-enclii-cogs", audience: "janua.dev", scope: "enclii-cogs:read"},
 	"ops-agents-phynd-crm-pipeline": {service: "madfam-ops-agents-phynd-crm-pipeline", audience: "phynd-crm", scope: "phynd-crm-pipeline:read"},
 	"ops-agents-kalya-premises":     {service: "madfam-ops-agents-kalya-premises", audience: "kalya", scope: "kalya:premises_read"},
+	"ops-agents-ceq-brand-kits":     {service: "madfam-ops-agents-ceq-brand-kits", audience: "ceq-api", scope: "ceq:brand-kit-sync"},
 }
 
 // validateLocalDelivery refuses local_delivery anywhere but a reviewed
@@ -322,7 +325,7 @@ func validateLocalDelivery(id string, p Platform) error {
 	identityMatches := client.Name == id && client.ClientKey == id // pragma: allowlist secret -- registry key is the public profile name
 	if !identityMatches || client.OrganizationID != opsAgentsCompanyOrg || client.Audience != want.audience ||
 		!sameStrings(client.AllowedScopes, []string{want.scope}) || len(client.RedirectURIs) != 0 {
-		return fmt.Errorf("platform %q: local_delivery needs the reviewed MADFAM machine identity, audience and single read scope", id)
+		return fmt.Errorf("platform %q: local_delivery needs the reviewed MADFAM machine identity, audience and single scope", id)
 	}
 	slug := strings.TrimPrefix(id, "ops-agents-")
 	keyPrefix := strings.ReplaceAll(slug, "-", "_")

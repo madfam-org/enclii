@@ -59,7 +59,8 @@ func createdKeychainRun(t *testing.T, id string) (*Registry, *fakeJanua) {
 	return reg, &fakeJanua{t: t, created: created}
 }
 
-// Only the reviewed ops-agent readers may declare local delivery.
+// Only the reviewed ops-agent clients may declare local delivery: the readers,
+// and the one writer (CEQ's brand kits of tenant zero).
 func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 	want := map[string]string{
 		"ops-agents-dhanam-cogs":        "madfam-ops-agents-dhanam-cogs",
@@ -70,6 +71,7 @@ func TestLocalDeliveryDeclaredOnlyOnTheRuledPlatforms(t *testing.T) {
 		"ops-agents-enclii-cogs":        "madfam-ops-agents-enclii-cogs",
 		"ops-agents-phynd-crm-pipeline": "madfam-ops-agents-phynd-crm-pipeline",
 		"ops-agents-kalya-premises":     "madfam-ops-agents-kalya-premises",
+		"ops-agents-ceq-brand-kits":     "madfam-ops-agents-ceq-brand-kits",
 	}
 	for _, path := range []string{"", "../../../../config/ecosystem-oidc-provision.yaml"} {
 		reg, err := LoadRegistry(path)
@@ -105,6 +107,7 @@ func TestWaveTwoLocalDeliveryPinsCompanyReaderAndIntake(t *testing.T) {
 		{"ops-agents-enclii-cogs", "janua.dev", "enclii-cogs:read"},
 		{"ops-agents-phynd-crm-pipeline", "phynd-crm", "phynd-crm-pipeline:read"},
 		{"ops-agents-kalya-premises", "kalya", "kalya:premises_read"},
+		{"ops-agents-ceq-brand-kits", "ceq-api", "ceq:brand-kit-sync"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			reg := embedded(t)
