@@ -148,6 +148,30 @@ func TestTelemetryUmamiAccessIsItsOwnTarget(t *testing.T) {
 	}
 }
 
+// RFC 0104 INV-53 (2026-12-24): the two database roles of the stored totals
+// have their own target, so that generating their passwords never asks for,
+// or regenerates, a key of another telemetry target.
+func TestTelemetryUmamiTotalsIsItsOwnTarget(t *testing.T) {
+	totals, err := GetTarget("telemetry-umami/totals")
+	require.NoError(t, err)
+	require.Equal(t, "secret/telemetry-gate", totals.VaultPath)
+	require.Equal(t, "telemetry", totals.Namespace)
+	require.Equal(t, "telemetry-visit-totals-secrets", totals.ExternalSecret)
+	require.Equal(t, []string{"umami_totals_db_password", "gate_totals_db_password"}, totals.Keys)
+	require.Nil(t, totals.Generate)
+	for _, id := range []string{
+		"telemetry-umami/runtime", "telemetry-umami/access", "telemetry-umami/oidc-janua",
+		"telemetry-umami/signin-session", "telemetry-gate/runtime",
+	} {
+		other, err := GetTarget(id)
+		require.NoError(t, err)
+		require.NotEqual(t, other.ExternalSecret, totals.ExternalSecret)
+		for _, k := range totals.Keys {
+			require.NotContains(t, other.Keys, k)
+		}
+	}
+}
+
 // RFC 0104 INV-46 (2026-12-24): the staff sign-in's client pair is filed by the
 // OIDC provisioner and its cookie key by --generate, so each has its own target
 // and neither run asks for the other's values. One ExternalSecret reads both.

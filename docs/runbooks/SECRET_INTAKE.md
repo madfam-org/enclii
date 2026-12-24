@@ -182,6 +182,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `telemetry-umami/access` | `secret/telemetry-gate` | `umami_app_db_password`, `umami_admin_password`: both with `--generate`, delivered by ExternalSecret `telemetry-umami-access-secrets`. Its own target on purpose: submitting to `telemetry-umami/runtime` again would regenerate Umami's Postgres password |
 | `telemetry-umami/oidc-janua` | `secret/telemetry-gate` | `umami_signin_client_id`, `umami_signin_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform telemetry-umami`), delivered by ExternalSecret `telemetry-umami-signin-secrets` |
 | `telemetry-umami/signin-session` | `secret/telemetry-gate` | `umami_signin_cookie_secret`: with `--generate`, delivered by the same ExternalSecret. A new value signs everybody out |
+| `telemetry-umami/totals` | `secret/telemetry-gate` | `umami_totals_db_password`, `gate_totals_db_password`: both with `--generate`, delivered by ExternalSecret `telemetry-visit-totals-secrets`. The two database roles of the stored totals of public visits |
 | `digifab-quoting/pravara-intake` | `secret/digifab-quoting` | `pravara_intake_client_id`, `pravara_intake_client_secret` |
 | `digifab-quoting/web-oidc` | `secret/digifab-quoting` | `janua_client_id`, `janua_client_secret` |
 | `digifab-quoting/web-session` | `secret/digifab-quoting` | `nextauth_secret` |
