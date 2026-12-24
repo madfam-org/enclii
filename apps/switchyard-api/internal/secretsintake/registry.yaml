@@ -2601,7 +2601,7 @@ targets:
 
   ops-agents/karafiel-cogs-client:
     label: Ops agents → Karafiel COGS MCP read client
-    description: Janua client_credentials pair (ops-agents-karafiel-cogs, scope karafiel-cogs:read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Karafiel's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-karafiel-cogs`.
+    description: Janua client_credentials pair (ops-agents-karafiel-cogs, scopes karafiel-cogs:read and karafiel-contracts:read, org-bound to madfam-ecosystem) the MADFAM ops agents use to read Karafiel's native COGS MCP (POST /mcp, RFC 0051). Filed by `enclii secrets provision oidc --platform ops-agents-karafiel-cogs`.
     vault_path: secret/ops-agents
     keys:
       - karafiel_cogs_client_id

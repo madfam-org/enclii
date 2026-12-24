@@ -1014,8 +1014,8 @@ func TestLoadRegistry_dhanamMachineEdgesSorted(t *testing.T) {
 // COGS MCP consumers (2026-11-06, RFC 0051 ruling M3): Selva's agent fleet and
 // the ops agents get ONE machine client each per platform with a native COGS
 // MCP. Each is org-bound to madfam-ecosystem, holds exactly the platform's
-// <platform>-cogs:read scope (one colon; the ops agents' Dhanam client one more,
-// see below), and uses the platform's EXISTING API
+// <platform>-cogs:read scope (one colon; the ops agents' Dhanam and Karafiel
+// clients one more each, see below), and uses the platform's EXISTING API
 // audience, since Janua refuses client_credentials for a protected resource.
 func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 	reg, err := LoadRegistry("")
@@ -1066,6 +1066,10 @@ func TestLoadRegistry_cogsMCPConsumerClients(t *testing.T) {
 			if id == "ops-agents-dhanam-cogs" {
 				// internal-devops RFC 0105 PHC-8 (2026-12-19): one more read, for totals of the equipment register.
 				scopes, only = append(scopes, "dhanam:equipment-read"), "dhanam-cogs:read and dhanam:equipment-read only"
+			}
+			if id == "ops-agents-karafiel-cogs" {
+				// internal-devops RFC 0104 INV-18 (2026-12-19): one more read, for totals of the contracts (karafiel#512, janua#923).
+				scopes, only = append(scopes, "karafiel-contracts:read"), "karafiel-cogs:read and karafiel-contracts:read only"
 			}
 			assert.Equal(t, scopes, jc.AllowedScopes, id)
 			for _, scope := range jc.AllowedScopes {
