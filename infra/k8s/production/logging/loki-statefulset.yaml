@@ -1,7 +1,7 @@
 ---
 # Loki - Log aggregation engine
 # Single-binary mode (monolithic) suitable for small clusters.
-# Receives logs from Fluent Bit, stores on Longhorn PVC, retains for 48h.
+# Receives logs from Fluent Bit, stores on Longhorn PVC, retains for 24h.
 #
 # Retention was 168h (7 days) until 2026-08-07. It was cut to 48h after the
 # 5Gi volume filled with 10.9Gi of Longhorn SNAPSHOTS (actualSize 218% of
@@ -58,7 +58,10 @@ data:
       working_directory: /loki/compactor
       compaction_interval: 10m
       retention_enabled: true
-      retention_delete_delay: 2h
+      # 2h -> 15m (2026-12-25). Expired chunks keep their space until this delay
+      # passes, so after a full disk it decides how soon space comes back. It must
+      # stay above the 5m index resync, or a query can ask for a deleted chunk.
+      retention_delete_delay: 15m
       retention_delete_worker_count: 150
       delete_request_store: filesystem
 
@@ -78,7 +81,12 @@ data:
       # would have reported a failed rollout, so while this was down a dhanam
       # prod promote failed ~17h and meridian's API stayed down ~12d, unnoticed.
       # See internal-devops runbooks/2026-08-07-failed-rollout-sweep.md
-      retention_period: 48h
+      #
+      # 48h -> 24h (2026-12-25). The volume filled again at 48h, with the same
+      # startup deadlock (see the disk-recovery init container below). 24h is
+      # Loki's documented minimum. Raise it again only after measuring what a full
+      # 24h occupies.
+      retention_period: 24h
       # 2 -> 4 MB/s, burst 4 -> 8 MB (2026-10-17). At 2 MB/s the distributor
       # rejected pushes every day (10-14 266, 10-15 127, 10-16 47, 10-17 37
       # "Ingestion rate limit exceeded" lines); a single fluent-bit chunk is
@@ -168,7 +176,7 @@ spec:
         # A literal, not a real checksum: loki.yaml is mounted with subPath, so
         # a ConfigMap edit reaches Loki only when the pod restarts. Bump it in
         # the same commit as any loki.yaml change.
-        checksum/config: "loki-config-2026-10-17-ingestion-limits"
+        checksum/config: "loki-config-2026-12-25-retention-24h"
     spec:
       serviceAccountName: loki
       # Pod-level security
@@ -329,6 +337,78 @@ spec:
                   fi
                 done
               done
+
+              touch "${MARKER}"
+              echo "marker written: ${MARKER}"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: data
+              mountPath: /loki
+        # ONE-TIME DISK RECOVERY (2026-12-25).
+        #
+        # loki-0 crash-looped from 2026-12-24 05:19 UTC with a full volume:
+        #   index_set.go:133 failed to open existing index file
+        #     /loki/tsdb-cache/index_20809/... err="invalid checksum"
+        #   write /loki/tsdb-cache/index_20809/...tsdb-tmp: no space left on device
+        #   error initialising module: store
+        # It is the 2026-08-07 deadlock again: Loki dies while loading its index
+        # cache, before the compactor that would free the space can run.
+        #
+        # This one DELETES, unlike the two above, because moving frees nothing. It
+        # deletes only what holds no live data:
+        #   /loki/tsdb-cache                  a cache of the index files in
+        #                                     /loki/chunks/index; Loki downloads
+        #                                     what it needs again. With no cached
+        #                                     table there is also nothing to load at
+        #                                     startup, the step that fails.
+        #   /loki/quarantine                  what the two containers above moved
+        #   /loki/tsdb-index/wal.quarantined-*  aside, months past the retention.
+        # Chunks, the index, and the live WALs are not in scope, and the other
+        # containers' markers stay, so neither quarantine runs again.
+        #
+        # Same token guard: it runs once, and prints disk usage before and after.
+        - name: disk-recovery
+          image: docker.io/grafana/loki:3.4.2@sha256:58a6c186ce78ba04d58bfe2a927eff296ba733a430df09645d56cdc158f3ba08
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -eu
+            - -c
+            - |
+              RECOVERY_TOKEN="2026-12-25-volume-full"
+              MARKER="/loki/.disk-recovery-${RECOVERY_TOKEN}"
+
+              if [ -e "${MARKER}" ]; then
+                echo "disk recovery ${RECOVERY_TOKEN} already applied; deleting nothing"
+                exit 0
+              fi
+
+              echo "disk usage before:"
+              df -h /loki 2>/dev/null || true
+              for TARGET in /loki/tsdb-cache /loki/quarantine /loki/tsdb-index/wal.quarantined-*; do
+                if [ -e "${TARGET}" ]; then
+                  du -sh "${TARGET}" 2>/dev/null || true
+                  rm -rf "${TARGET}"
+                  echo "deleted ${TARGET}"
+                else
+                  echo "no ${TARGET}; nothing to delete"
+                fi
+              done
+              echo "disk usage after:"
+              df -h /loki 2>/dev/null || true
 
               touch "${MARKER}"
               echo "marker written: ${MARKER}"
