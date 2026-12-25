@@ -62,7 +62,7 @@ images:
 - digest: sha256:4211b069145765f683d8abd7b704eaedd6c2dcd45466bac9a50ca24dad19421d
   name: docs-site
   newName: ghcr.io/madfam-org/enclii/docs-site
-- digest: sha256:7b9da87d90061e74b03c3d1d1d46cb4b897c7e4ae9e5b979f50164501617768a
+- digest: sha256:aa51ab64f26d67e62ea232b2c6f8ec213c59caf7108df61c806d15b6e72fbaf2
   name: landing-page
   newName: ghcr.io/madfam-org/enclii/landing-page
 - digest: sha256:12b57af46063343573e333922e4b130a4003ba75bdcadfe85634929926b636a5
@@ -74,7 +74,7 @@ images:
 - digest: sha256:72873727650d0d3895d7b1abd7fc68e1fe51cafea9580c753236942cab9ae705
   name: switchyard-api
   newName: ghcr.io/madfam-org/enclii/switchyard-api
-- digest: sha256:589fd85f9d575862b6d2b810f18c2db60737aa95af2ba07ded9b6930b3221e79
+- digest: sha256:18ab096e6233fc4f2d1e2e1d412a1ad4f97e017a2a46ebe4f837f9ad9e9b44bf
   name: switchyard-ui
   newName: ghcr.io/madfam-org/enclii/switchyard-ui
 - digest: sha256:1be03f557783fb02469ef1dd7f838a49dfc679afb173ace8ef60f1532a91a929
