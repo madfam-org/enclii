@@ -109,6 +109,10 @@ apt-get install -y -qq curl open-iscsi nfs-common
 # open-iscsi and nfs-common required for Longhorn CSI
 systemctl enable --now iscsid
 
+# nfs-common pulls in rpcbind, which only NFSv3 needs. Longhorn mounts NFSv4.
+systemctl disable --now rpcbind.socket rpcbind.service
+systemctl mask rpcbind.socket rpcbind.service
+
 log "System updated"
 
 # ═══════════════════════════════════════════════════
