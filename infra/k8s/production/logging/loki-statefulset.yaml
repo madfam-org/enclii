@@ -235,6 +235,14 @@ spec:
         # retention compactor frees almost everything. Disk usage is now
         # printed on EVERY start (before the marker check), so if a start fails
         # on space instead, `enclii ops pods logs loki-0 -n logging` shows it.
+        #
+        # RE-RUN 2026-12-25 (token bumped again). After chunk-recovery below
+        # freed the volume (4.8G -> 1.2G used), loki-0 exits at start on:
+        #   corruption in segment /loki/tsdb-index/wal/filesystem_2026-03-20/
+        #   1798176262/00000000 at 77865: unexpected checksum
+        # That WAL directory was created at 05:24 UTC the same day, when Loki
+        # first started again on the still-full volume and could not finish a
+        # write. Same torn write, same remedy: move the WAL aside once.
         - name: wal-quarantine
           image: docker.io/grafana/loki:3.4.2@sha256:58a6c186ce78ba04d58bfe2a927eff296ba733a430df09645d56cdc158f3ba08
           imagePullPolicy: IfNotPresent
@@ -247,7 +255,7 @@ spec:
               df -h /loki 2>/dev/null || true
               du -sh /loki/* /loki/tsdb-index/* 2>/dev/null || true
 
-              QUARANTINE_TOKEN="2026-10-13-tsdb-wal-checksum"
+              QUARANTINE_TOKEN="2026-12-25-tsdb-wal-checksum"
               MARKER="/loki/.wal-quarantine-${QUARANTINE_TOKEN}"
 
               if [ -e "${MARKER}" ]; then
