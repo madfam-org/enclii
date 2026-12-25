@@ -125,8 +125,13 @@ func (s *DomainSyncService) SyncDomain(ctx context.Context, domainID uuid.UUID) 
 		OldStatus: s.getStatus(domain),
 	}
 
-	// Verify DNS configuration
-	dnsResult, err := s.cf.VerifyDomainDNS(ctx, domain.Domain, s.tunnelCNAME)
+	// Resolve once. A certificate read against the default zone can report
+	// no coverage even while the hostname's own zone has an active pack.
+	zone, err := s.cf.FindZoneForDomain(ctx, domain.Domain)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve domain zone: %w", err)
+	}
+	dnsResult, err := s.cf.VerifyDomainDNSInZone(ctx, zone.ID, domain.Domain, s.tunnelCNAME)
 	if err != nil {
 		result.Error = fmt.Sprintf("DNS verification failed: %v", err)
 		result.NewStatus = StatusError
@@ -145,12 +150,13 @@ func (s *DomainSyncService) SyncDomain(ctx context.Context, domainID uuid.UUID) 
 	}
 
 	// Check TLS status
-	tlsStatus, err := s.cf.GetSSLStatus(ctx, domain.Domain)
+	tlsStatus, err := s.cf.GetSSLStatusInZone(ctx, zone.ID, domain.Domain)
 	if err != nil {
-		s.logger.WithError(err).WithField("domain", domain.Domain).Warn("Failed to get SSL status")
-	} else {
-		result.TLSEnabled = tlsStatus.HasCertificate && tlsStatus.CertificateStatus == "active"
+		// No complete observation to persist. Keep the last stored snapshot
+		// intact and count this sync as failed, never as TLS disabled.
+		return nil, fmt.Errorf("failed to read TLS status: %w", err)
 	}
+	result.TLSEnabled = tlsStatus.HasCertificate && tlsStatus.CertificateStatus == "active"
 
 	// Update domain in database
 	now := time.Now()
