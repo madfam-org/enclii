@@ -13,7 +13,9 @@ This page is the map; if the two disagree, the config wins and this page is
 stale.
 
 State as of 2026-10-18 (times UTC), after the pager-noise changes of
-2026-10-17/18 (#801, #802, #803, angelia#40, angelia#41).
+2026-10-17/18 (#801, #802, #803, angelia#40, angelia#41). Updated 2026-12-24
+(Mexico City time): `KarafielDofReaderStale` has an email of its own (#1176),
+checked that day with a test alert whose firing and resolved emails both arrived.
 
 ## Severity model
 
@@ -120,8 +122,10 @@ more page.
 ## Tests
 
 `tests/scripts/test_check_alertmanager_config.py` (config loadability and the
-route walk, including the staging routes), `test_alert_noise_rules.py` (the
-#801/#802 demotions), `test_pager_path_drill.py` (the weekly drill and the
+route walk, including the staging routes), `test_alertmanager_routing.py`
+(receiver and route policy for the alerts with a route of their own, including
+the DOF reader's email),
+`test_alert_noise_rules.py` (the #801/#802 demotions), `test_pager_path_drill.py` (the weekly drill and the
 page-budget rules), `test_revenue_probe_rules.py`, `test_geometry_probe_rules.py`
 and `test_client_slo_rules.py`.
 Some cases need `promtool`; locally they skip and say so.
