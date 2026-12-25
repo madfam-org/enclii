@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 198)
+	assert.Len(t, reg, 199)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -38,7 +38,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 198)
+	require.Len(t, list, 199)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -162,6 +162,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"nauta/symbiosis-hcm-oauth",
 		"nauta/symbiosis-hcm-token",
 		"nuit-one/web-oidc",
+		"ops-agents/ceq-brand-kits-client",
 		"ops-agents/converge-dash-cogs-client",
 		"ops-agents/dhanam-cogs-client",
 		"ops-agents/enclii-cogs-client",
@@ -1492,6 +1493,7 @@ func TestCogsMCPConsumerClientTargets(t *testing.T) {
 		"selva/yantra4d-client",
 	}, onPath["secret/selva"])
 	assert.Equal(t, []string{
+		"ops-agents/ceq-brand-kits-client",
 		"ops-agents/converge-dash-cogs-client",
 		"ops-agents/dhanam-cogs-client",
 		"ops-agents/enclii-cogs-client",

@@ -2364,6 +2364,40 @@ platforms:
       grant_types:
         - client_credentials
 
+  # CEQ's brand kits of tenant zero (internal-devops RFC 0110, DL-4, phase L3;
+  # ceq#119). The FIRST ops-agents client that WRITES: every other one reads.
+  # Audience ceq-api, the audience ceq-api already verifies for its other
+  # machine callers. The scope opens one route, POST /v1/brand-kits/sync, which
+  # upserts MADFAM's own kits from the brand register and reads or writes no
+  # other tenant (ceq apps/api src/ceq_api/auth/janua.py,
+  # get_brand_kit_sync_principal). One colon: Janua reserves the ceq namespace
+  # whole, in the shape <namespace>:<role>. Keep it the client's only scope:
+  # it holds none of ceq:render, ceq:produce or ceq:worker.
+  #
+  # NOT pinned with a client_id: the first provision run CREATES the client and
+  # prints its jnc_… id; pin it here (both copies) and use the same id in CEQ's
+  # BRAND_KIT_SYNC_CLIENT_IDS. A provisioned client writes nothing until CEQ
+  # lists it there and BRAND_KIT_SYNC_ENABLED is true: both are the owner's
+  # switches on ceq-api. Provision only once ceq#119 is live.
+  ops-agents-ceq-brand-kits:
+    intake_target: ops-agents/ceq-brand-kits-client
+    intake_key_map:
+      ceq_brand_kits_client_id: client_id
+      ceq_brand_kits_client_secret: client_secret  # pragma: allowlist secret
+    local_delivery:
+      macos_keychain: madfam-ops-agents-ceq-brand-kits
+    janua_client:
+      name: ops-agents-ceq-brand-kits
+      client_key: ops-agents-ceq-brand-kits  # pragma: allowlist secret
+      audience: ceq-api
+      description: Machine client (client_credentials) for the MADFAM ops agents to keep MADFAM's own brand kits in CEQ in step with the brand register (POST /v1/brand-kits/sync on ceq-api, ceq#119, internal-devops RFC 0110 DL-4). It writes, and only to the tenant CEQ's own configuration names. Scope ceq:brand-kit-sync only. Org-bound to madfam-ecosystem, which CEQ compares with that tenant. Writes nothing until CEQ lists the client in BRAND_KIT_SYNC_CLIENT_IDS. Never a browser login.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - ceq:brand-kit-sync
+      grant_types:
+        - client_credentials
+
   # Nauta (nauta#360 and #400). Audience nauta-api, Nauta's inbound machine
   # audience. Set NAUTA_MCP_READ_CLIENTS to the exact client and organization
   # pairs independently of the cockpit staff organization setting.
