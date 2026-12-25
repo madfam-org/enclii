@@ -58,7 +58,7 @@ External images should use specific version tags for reproducibility.
 
 | Image | Current Version | Notes |
 |-------|-----------------|-------|
-| `cloudflare/cloudflared` | `2025.11.1` | Tunnel client |
+| `cloudflare/cloudflared` | `2026.11.2` | Tunnel client |
 | `actions/actions-runner` | Via Helm | ARC runners |
 
 ---
