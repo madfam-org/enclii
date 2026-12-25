@@ -50,6 +50,7 @@ FLUENT_BIT = REPO_ROOT / "infra" / "k8s" / "production" / "logging" / "fluent-bi
 PG_HA = REPO_ROOT / "infra" / "k8s" / "production" / "postgres-ha"
 PODMONITOR = PG_HA / "podmonitor.yaml"
 CLUSTER = PG_HA / "cluster.yaml"
+LOKI = REPO_ROOT / "infra" / "k8s" / "production" / "logging" / "loki-statefulset.yaml"
 
 STAGING_APP = ".+-staging(-.+)?"
 RECORD = "argocd:namespace_degraded_only_by_stale_failed_jobs"
@@ -876,3 +877,52 @@ def test_promtool_wal_queue_missing_empty_lag_and_pressure():
         cases.append({"interval": "30s", "input_series": series, "alert_rule_test": alerts})
     body = yaml.safe_dump({"rule_files": [key], "evaluation_interval": "30s", "tests": cases})
     _run_promtool({key: _rules_key(key)}, "wal-queue.test.yml", body)
+
+
+def test_loki_disk_recovery_deletes_only_the_cache_and_old_quarantines(tmp_path):
+    """Runs the init container's own script against a stand-in /loki volume."""
+    sts, = [doc for doc in _docs(LOKI) if doc["kind"] == "StatefulSet"]
+    inits = sts["spec"]["template"]["spec"]["initContainers"]
+    recovery = inits[-1]
+    assert recovery["name"] == "disk-recovery"
+    shell, script = recovery["command"][:3], recovery["command"][3]
+    assert shell == ["/bin/sh", "-eu", "-c"]
+
+    volume = tmp_path / "loki"
+    doomed = (
+        "tsdb-cache/index_20809/fake/a.tsdb",
+        "quarantine/2026-09-23-index_20678-eof/table",
+        "tsdb-index/wal.quarantined-2026-10-13-tsdb-wal-checksum/00000000",
+    )
+    kept = (
+        "chunks/fake/chunk",
+        "chunks/index/index_20809/fake/a.tsdb.gz",
+        "compactor/state",
+        "tsdb-index/wal/filesystem_2026-03-20/1/00000000",
+        "tsdb-index/multitenant/index_20809/a.tsdb",
+        "wal/00000000",
+        ".wal-quarantine-2026-10-13-tsdb-wal-checksum",
+        ".index-quarantine-2026-09-23-index_20678-eof",
+    )
+    for name in doomed + kept:
+        (volume / name).parent.mkdir(parents=True, exist_ok=True)
+        (volume / name).write_text(name)
+
+    def run() -> str:
+        done = subprocess.run([*shell, script.replace("/loki", str(volume))], capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    def files() -> set[str]:
+        return {str(path.relative_to(volume)) for path in volume.rglob("*") if path.is_file()}
+
+    run()
+    marker = files() - set(kept)
+    assert marker == {".disk-recovery-2026-12-25-volume-full"}
+    assert set(kept) <= files()
+
+    # A later start must not delete the cache Loki has rebuilt.
+    (volume / doomed[0]).parent.mkdir(parents=True)
+    (volume / doomed[0]).write_text("rebuilt")
+    assert "already applied" in run()
+    assert doomed[0] in files()
