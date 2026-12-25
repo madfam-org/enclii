@@ -127,6 +127,15 @@ redirect and should not become the source of truth again.
   `go generate ./internal/asciiart` in `packages/cli` and commit every file it
   rewrites. `TestWebFilesAreCurrent` fails otherwise. Read
   [`DESIGN.md`](DESIGN.md) before changing how any surface looks.
+- **Search engines: the console stays out, the public sites stay in.**
+  `app.enclii.dev` (`apps/switchyard-ui`) sends `X-Robots-Tag: noindex, nofollow`
+  on every response from `instrumentation.ts`, on Node's own HTTP server:
+  `middleware.ts` misses `/_next/static`, and `headers()` in `next.config.js`
+  misses the 308s Next answers by itself. `enclii.dev`, `www`, `docs` and
+  `status` are other apps and must never send it site-wide; the file also exempts
+  them by name. `app/robots.txt/route.ts` refuses nine AI crawlers and leaves
+  `User-agent: *` open on purpose: a crawler that may not fetch a page never
+  reads the header. Tested by `apps/switchyard-ui/instrumentation.test.ts`.
 - **Pending work** lives in one place: the «Engineering backlog (platform and
   fleet-wide)» section of [`ROADMAP.md`](ROADMAP.md#engineering-backlog-platform-and-fleet-wide).
   Remove an item in the PR that finishes it.

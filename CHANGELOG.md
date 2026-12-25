@@ -36,6 +36,10 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 > review): the entry on `status.enabled: false` describes product behaviour. It
 > names no project or host. Nothing was withheld to a private sink.
 
+> Boundary checkpoint (2026-12-25, code and docs change, pending maintainer
+> review): the entry on search engines and the console names only public hosts.
+> Nothing was withheld to a private sink.
+
 ### Added
 - Reusable `build-publish.yml`: `pin_mode: pull-request` proposes the digest pin on a branch, for repositories whose `main` requires status checks. The default is still the direct push
 - API: every answer carries security headers (a Content-Security-Policy that loads and frames nothing, HSTS for the API's own host, `nosniff`, a referrer and a permissions policy); the silent sign-in page has a policy of its own
@@ -61,6 +65,7 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - Cluster operations deployment script (`scripts/cluster-ops-deploy.sh`)
 
 ### Changed
+- Dashboard: `app.enclii.dev` stays out of search engines. Every response carries `X-Robots-Tag: noindex, nofollow`, and the console now has its own `robots.txt`, which refuses nine AI crawlers by name. The public site, the docs and the status page are unchanged
 - API: the silent sign-in callback page is built in one place, and browsers are told not to store it
 
 ### Fixed
