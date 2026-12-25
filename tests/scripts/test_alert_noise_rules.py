@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import time
 from fnmatch import fnmatchcase
 from functools import lru_cache
 from pathlib import Path
@@ -883,8 +884,7 @@ def test_loki_disk_recovery_deletes_only_the_cache_and_old_quarantines(tmp_path)
     """Runs the init container's own script against a stand-in /loki volume."""
     sts, = [doc for doc in _docs(LOKI) if doc["kind"] == "StatefulSet"]
     inits = sts["spec"]["template"]["spec"]["initContainers"]
-    recovery = inits[-1]
-    assert recovery["name"] == "disk-recovery"
+    recovery, = [init for init in inits if init["name"] == "disk-recovery"]
     shell, script = recovery["command"][:3], recovery["command"][3]
     assert shell == ["/bin/sh", "-eu", "-c"]
 
@@ -926,3 +926,55 @@ def test_loki_disk_recovery_deletes_only_the_cache_and_old_quarantines(tmp_path)
     (volume / doomed[0]).write_text("rebuilt")
     assert "already applied" in run()
     assert doomed[0] in files()
+
+
+def test_loki_chunk_recovery_deletes_only_chunks_past_retention(tmp_path):
+    """Runs the init container's own script against a stand-in /loki volume."""
+    sts, = [doc for doc in _docs(LOKI) if doc["kind"] == "StatefulSet"]
+    inits = sts["spec"]["template"]["spec"]["initContainers"]
+    # It runs last: disk-recovery first frees what holds no data at all.
+    assert [init["name"] for init in inits][-2:] == ["disk-recovery", "chunk-recovery"]
+    recovery = inits[-1]
+    shell, script = recovery["command"][:3], recovery["command"][3]
+    assert shell == ["/bin/sh", "-eu", "-c"]
+    # The age it deletes at is the configured retention, in minutes.
+    config, = [doc for doc in _docs(LOKI) if doc["kind"] == "ConfigMap"]
+    assert "retention_period: 24h" in next(iter(config["data"].values()))
+    assert "RETENTION_MINUTES=1440" in script
+
+    volume = tmp_path / "loki"
+    old_chunks = ("chunks/fake/40cbe34ea9cfa5d1/old-chunk", "chunks/fake/fd0b932d5f2d6352/old-chunk")
+    fresh_chunk = "chunks/fake/40cbe34ea9cfa5d1/fresh-chunk"
+    kept_old = (
+        "chunks/index/index_20809/fake/a.tsdb.gz",
+        "chunks/index/delete_requests/delete_requests.gz",
+        "compactor/state",
+        "tsdb-index/wal/filesystem_2026-03-20/1/00000000",
+        "tsdb-index/multitenant/index_20809/a.tsdb",
+        "wal/00000000",
+        ".disk-recovery-2026-12-25-volume-full",
+    )
+    two_days_ago = time.time() - 2 * 24 * 3600
+    for name in old_chunks + kept_old + (fresh_chunk,):
+        (volume / name).parent.mkdir(parents=True, exist_ok=True)
+        (volume / name).write_text(name)
+        if name != fresh_chunk:
+            os.utime(volume / name, (two_days_ago, two_days_ago))
+
+    def run() -> str:
+        done = subprocess.run([*shell, script.replace("/loki", str(volume))], capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    def files() -> set[str]:
+        return {str(path.relative_to(volume)) for path in volume.rglob("*") if path.is_file()}
+
+    out = run()
+    assert "deleted 2 chunk files" in out and "kept 1" in out
+    assert files() == set(kept_old) | {fresh_chunk, ".chunk-recovery-2026-12-25-chunks-past-retention"}
+
+    # A later start must not delete what Loki has written since, however old it grows.
+    (volume / old_chunks[0]).write_text("written later")
+    os.utime(volume / old_chunks[0], (two_days_ago, two_days_ago))
+    assert "already applied" in run()
+    assert old_chunks[0] in files()
