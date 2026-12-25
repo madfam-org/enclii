@@ -1847,8 +1847,7 @@ platforms:
   # DHANAM_BRANDS_CLIENT_ID / DHANAM_BRANDS_CLIENT_SECRET. Not one of the three
   # clients above: each keeps exactly one scope.
   #
-  # NOT pinned yet: the first provision run CREATES the client and prints its
-  # jnc_… id; pin it here (both copies).
+  # Created and pinned 2026-12-24 (both copies).
   # ---------------------------------------------------------------------------
   karafiel-dhanam-brands:
     intake_target: karafiel/dhanam-brands-client
@@ -1859,6 +1858,7 @@ platforms:
       name: karafiel-dhanam-brands
       client_key: karafiel-dhanam-brands  # pragma: allowlist secret
       audience: dhanam-api
+      client_id: jnc_vqGu8c2u0RG0avyT_Jw7xN-57P-1E6Bi
       description: Machine edge (client_credentials) from Karafiel's api to Dhanam's brand directory (POST /v1/brands/resolve, the company marks shown beside supplier names, RFC 0083). Org-bound to madfam-ecosystem, scope dhanam-brands:read only.
       is_confidential: true
       organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
