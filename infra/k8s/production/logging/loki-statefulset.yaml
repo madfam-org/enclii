@@ -429,6 +429,77 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /loki
+        # ONE-TIME CHUNK RECOVERY (2026-12-25, later the same day).
+        #
+        # disk-recovery above ran at 05:24 UTC and freed 6 MB of 4.8 GB: the
+        # cache and the old quarantines were small. The volume is full of
+        # chunks. Loki now starts, but it cannot write:
+        #   flush.go:261 failed to flush chunks: ... no space left on device
+        #   head_manager.go:185 failed rotating tsdb head: creating tsdb wal
+        #   failed to upload delete requests file
+        # so the compactor, which needs to write before it can delete, never
+        # frees anything, and no log has been stored since 2026-12-24 05:19 UTC.
+        #
+        # This deletes chunk files whose last write is older than
+        # retention_period (24h, set in the config above; keep the two in step).
+        # The compactor would delete exactly these once it could run. Nothing
+        # has been written since the volume filled, so in practice that is every
+        # chunk on disk: the logs before the outage are given up.
+        # It deletes chunk files only, under each tenant directory. The index
+        # (/loki/chunks/index), the WALs and the compactor's state stay, so Loki
+        # still knows what existed and retention drops those entries itself.
+        #
+        # Same token guard: it runs once, and prints disk usage before and after.
+        - name: chunk-recovery
+          image: docker.io/grafana/loki:3.4.2@sha256:58a6c186ce78ba04d58bfe2a927eff296ba733a430df09645d56cdc158f3ba08
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -eu
+            - -c
+            - |
+              RECOVERY_TOKEN="2026-12-25-chunks-past-retention"
+              MARKER="/loki/.chunk-recovery-${RECOVERY_TOKEN}"
+              RETENTION_MINUTES=1440
+
+              if [ -e "${MARKER}" ]; then
+                echo "chunk recovery ${RECOVERY_TOKEN} already applied; deleting nothing"
+                exit 0
+              fi
+
+              echo "disk usage before:"
+              df -h /loki 2>/dev/null || true
+              for TENANT_DIR in /loki/chunks/*; do
+                if [ ! -d "${TENANT_DIR}" ] || [ "${TENANT_DIR}" = "/loki/chunks/index" ]; then
+                  continue
+                fi
+                BEFORE=$(find "${TENANT_DIR}" -type f | wc -l | tr -d ' ')
+                find "${TENANT_DIR}" -type f -mmin +"${RETENTION_MINUTES}" -exec rm -f {} \;
+                AFTER=$(find "${TENANT_DIR}" -type f | wc -l | tr -d ' ')
+                echo "${TENANT_DIR}: deleted $((BEFORE - AFTER)) chunk files older than ${RETENTION_MINUTES} minutes, kept ${AFTER}"
+              done
+              echo "disk usage after:"
+              df -h /loki 2>/dev/null || true
+
+              touch "${MARKER}"
+              echo "marker written: ${MARKER}"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: data
+              mountPath: /loki
       containers:
         - name: loki
           image: docker.io/grafana/loki:3.4.2@sha256:58a6c186ce78ba04d58bfe2a927eff296ba733a430df09645d56cdc158f3ba08
