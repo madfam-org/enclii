@@ -121,6 +121,20 @@ data:
           group_wait: 30s
           repeat_interval: 5m
 
+        # A warning that needs its own email. KarafielDofReaderStale says that
+        # nobody will be told when a monthly tax index or a new tax law is
+        # published. Nothing else shows it, and in the warning digest it is one
+        # line among dozens under a subject that only counts. It is a slow
+        # condition (about a day old when it fires), so it does not page.
+        # default-receiver is email only and sets no Subject header, so
+        # Alertmanager's default subject names the alert. Budget: one email a
+        # day while it fires, plus the resolved notice.
+        - matchers:
+            - alertname="KarafielDofReaderStale"
+          receiver: 'default-receiver'
+          continue: false
+          repeat_interval: 24h
+
         # Informational alerts page nobody. `severity: info` is used by
         # ARCScaleSetAtMaxCapacity and CNPGFailoverInProgress, notices whose
         # failure modes have their own warning/critical rules. They stay

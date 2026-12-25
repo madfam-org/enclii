@@ -358,6 +358,29 @@ def test_watchdog_is_routed_to_a_sink_above_the_severity_routes():
     )
 
 
+def test_dof_reader_warning_gets_its_own_email():
+    """KarafielDofReaderStale must not disappear into the warning digest.
+
+    It is `severity: warning`, so below the severity routes it would be one
+    line among dozens, under a subject that only counts alerts. The receiver
+    must send email, must not page, and must not override the subject: the
+    default one carries the alert's name.
+    """
+    cfg = _live_alertmanager_config()
+    idx, route = _route_for(cfg, "KarafielDofReaderStale")
+    assert idx < _first_severity_route_index(cfg)
+    assert route.get("matchers") == ['alertname="KarafielDofReaderStale"']
+    assert route.get("continue") is False
+    assert route.get("repeat_interval") == "24h", "one email a day, not one every 4h"
+    # Inherited from the root: any other grouping would drop the name from
+    # Alertmanager's default subject, which is built from the group labels.
+    assert route.get("group_by", cfg["route"]["group_by"]) == ["alertname"]
+    recv = next(r for r in cfg["receivers"] if r["name"] == route["receiver"])
+    assert [k for k in recv if k.endswith("_configs")] == ["email_configs"]
+    for email in recv["email_configs"]:
+        assert "subject" not in {h.lower() for h in email.get("headers") or {}}
+
+
 # ---------------------------------------------------------------------------
 # Other load-time rejections
 # ---------------------------------------------------------------------------
