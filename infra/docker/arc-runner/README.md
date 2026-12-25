@@ -272,9 +272,9 @@ not touch the pools; to roll **them** back, repin the rendered manifests
 
 **What the pools run today.** Both `madfam-runners-blue` and
 `madfam-runners-deploy` are pinned to
-`…/arc-runner:stable@sha256:d12ef5e0f5314a878970d079b3e64e85ee9837f23ea8ad4538f5db9ac38e2cb3`
-(#771 — actions-runner 2.338.0, built and promoted on `main` on 2026-10-17;
-it replaced #656's `2f5876c2…`). That is the build step's
+`…/arc-runner:stable@sha256:5269fcf6227cfbdfc4a98e2a7e59933513e5df21be29a61b4a45da23e74f0f61`
+(#995 — actions-runner 2.338.0 with `/home/runner` at 0755, built and promoted
+on `main` on 2026-12-25; it replaced #771's `d12ef5e0…`). That is the build step's
 `digest` output, i.e. the signed single-platform manifest, and it is what a
 promoted `:stable` resolves to from now on. Pins before #656 (for example
 `c35966ed…`, from #521) used the **manifest list** digest from the build log's
