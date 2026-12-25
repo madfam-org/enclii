@@ -213,7 +213,7 @@ spec:
       initContainers:
       - name: init-dind-externals
         
-        image: ghcr.io/madfam-org/enclii/arc-runner:stable@sha256:d12ef5e0f5314a878970d079b3e64e85ee9837f23ea8ad4538f5db9ac38e2cb3
+        image: ghcr.io/madfam-org/enclii/arc-runner:stable@sha256:5269fcf6227cfbdfc4a98e2a7e59933513e5df21be29a61b4a45da23e74f0f61
         command: ["cp"]
         args: ["-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
         volumeMounts:
@@ -287,7 +287,7 @@ spec:
         command: 
           - /home/runner/run.sh
         image: 
-          ghcr.io/madfam-org/enclii/arc-runner:stable@sha256:d12ef5e0f5314a878970d079b3e64e85ee9837f23ea8ad4538f5db9ac38e2cb3
+          ghcr.io/madfam-org/enclii/arc-runner:stable@sha256:5269fcf6227cfbdfc4a98e2a7e59933513e5df21be29a61b4a45da23e74f0f61
         imagePullPolicy: 
           Always
         resources:
