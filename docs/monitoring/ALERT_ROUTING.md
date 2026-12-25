@@ -22,6 +22,7 @@ State as of 2026-10-18 (times UTC), after the pager-noise changes of
 | `critical` (production target) | a phone through Angelia Courier (Telegram), **and** email | first notice after 10s; email re-sends every 4h while it fires (revenue probes: hourly per product) |
 | `critical` (staging target) | email only, one digest (`staging-receiver`) | warning timings: 3h group interval, 24h repeat |
 | `warning` | one email digest (`warning-receiver`); Courier receives it and skips it by severity | 3h group interval, 24h repeat |
+| `warning`, `KarafielDofReaderStale` only | its own email, named in the subject (`default-receiver`); it does not page | first notice after 30s, 24h repeat |
 | `info` / `none` | nobody (`informational-sink`); visible in the Alertmanager UI and API | — |
 
 A critical alert is treated as staging when its `namespace`, `application`,

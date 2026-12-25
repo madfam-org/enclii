@@ -1829,6 +1829,45 @@ platforms:
         - client_credentials
 
   # ---------------------------------------------------------------------------
+  # Karafiel → Dhanam brand directory (2026-12-24, RFC 0083 lane L3). Karafiel's
+  # api asks Dhanam which company a supplier is, to show its mark beside the
+  # name on signed-in screens: POST /v1/brands/resolve. It reads the shared
+  # directory of companies only (name, mark, letter); no space, movement or
+  # person is behind this route. One edge, one client, one READ scope,
+  # client_credentials only, no browser leg.
+  #
+  # audience `dhanam-api`, ORG-BOUND to madfam-ecosystem: Dhanam refuses a
+  # token without org_id. No grant row is needed. Janua already reserves
+  # dhanam-brands:read. While Dhanam's directory switch is off the route
+  # answers 404 and Karafiel shows the initials.
+  #
+  # The pair lands at secret/karafiel through karafiel/dhanam-brands-client
+  # (LOWERCASE keys), read by Karafiel's DEDICATED karafiel-dhanam-brands
+  # ExternalSecret (optional, api only), which maps them to
+  # DHANAM_BRANDS_CLIENT_ID / DHANAM_BRANDS_CLIENT_SECRET. Not one of the three
+  # clients above: each keeps exactly one scope.
+  #
+  # NOT pinned yet: the first provision run CREATES the client and prints its
+  # jnc_… id; pin it here (both copies).
+  # ---------------------------------------------------------------------------
+  karafiel-dhanam-brands:
+    intake_target: karafiel/dhanam-brands-client
+    intake_key_map:
+      dhanam_brands_client_id: client_id
+      dhanam_brands_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: karafiel-dhanam-brands
+      client_key: karafiel-dhanam-brands  # pragma: allowlist secret
+      audience: dhanam-api
+      description: Machine edge (client_credentials) from Karafiel's api to Dhanam's brand directory (POST /v1/brands/resolve, the company marks shown beside supplier names, RFC 0083). Org-bound to madfam-ecosystem, scope dhanam-brands:read only.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - dhanam-brands:read
+      grant_types:
+        - client_credentials
+
+  # ---------------------------------------------------------------------------
   # Selva → Dhanam cost events (2026-11-11, RFC 0050 ruling C13). Selva's
   # nexus-api sweep (selva-office#363, nexus_api/cost_events) rolls
   # compute_token_ledger up into daily `cost.event.v1` inference events,

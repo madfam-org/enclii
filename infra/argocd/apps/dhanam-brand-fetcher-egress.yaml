@@ -1,0 +1,46 @@
+# =============================================================================
+# Dhanam brand fetcher egress — ArgoCD Application
+# =============================================================================
+# Applies one NetworkPolicy from the PRIVATE internal-devops repository: the
+# only rule that lets Dhanam's daily logo fetcher reach the internet. Its list
+# of refused destinations is infrastructure inventory that must not live in a
+# public repository, so the whole object lives there (internal-devops RFC 0083,
+# rulings LG-14 and LG-17). Dhanam's own application does not declare the
+# object, so it has one owner. Without this Application the namespace's default
+# deny keeps the fetcher off every site.
+#
+# Same pattern as vault-private-egress. This manifest carries repo URL + path
+# only.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dhanam-brand-fetcher-egress
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: dhanam-brand-fetcher-egress
+    app.kubernetes.io/part-of: enclii
+    app.kubernetes.io/component: security
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/madfam-org/internal-devops
+    targetRevision: main
+    path: infra/k8s/production/dhanam-brand-fetcher-egress
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dhanam
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
