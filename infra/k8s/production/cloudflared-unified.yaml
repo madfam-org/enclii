@@ -92,7 +92,7 @@ spec:
     spec:
       containers:
         - name: cloudflared
-          image: cloudflare/cloudflared:2026.1.2@sha256:e6aba36f47b17ba21c62404f826e7be09f089dc0d8978732752204a75d9d7375
+          image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
           args:
             - tunnel
             - --config
@@ -107,6 +107,10 @@ spec:
                 secretKeyRef:
                   name: cloudflared-enclii-token
                   key: token
+            # Since 2026.4.0 the default is "auto" (whatever address family the
+            # resolver returns first). Pods here have IPv4 egress only.
+            - name: TUNNEL_EDGE_IP_VERSION
+              value: "4"
           ports:
             - containerPort: 2000
               name: metrics
