@@ -5,39 +5,37 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/middleware"
-	"github.com/madfam-org/enclii/packages/sdk-go/pkg/types"
 )
 
 // ginAuthzChecker is the production implementation of AuthzChecker.
-// It reads the context values set by the switchyard-api JWT/OIDC auth
-// middleware. We avoid importing the auth package directly to keep this
-// sub-package dependency-light and easier to test.
-type ginAuthzChecker struct{}
-
-// NewGinAuthz returns an AuthzChecker that reads role/user_id from the
-// Gin context keys populated by switchyard-api's auth middleware.
-func NewGinAuthz() AuthzChecker {
-	return &ginAuthzChecker{}
+//
+// It reads the caller's identity from the gin context keys the switchyard-api
+// auth middleware sets, and delegates the administrator decision to the
+// platform-rank resolver it was built with. We avoid importing the api package
+// directly: it imports this one.
+type ginAuthzChecker struct {
+	isPlatformAdmin func(*gin.Context) bool
 }
 
-// IsAdmin returns true iff the caller carries the admin role.
+// NewGinAuthz returns the production AuthzChecker.
 //
-// The switchyard-api auth middleware writes the caller's role as a string
-// into “c.Set("role", ...)“ and the corresponding types.Role constant
-// is “types.RoleAdmin“ (= "admin"). We compare case-sensitively —
-// roles are machine-written, not user input.
+// isPlatformAdmin decides who gets the cross-team view. In production it is
+// api.Handler.CallerIsPlatformAdmin, so this surface and the rest of the API
+// share one definition of the platform rank. A nil resolver means nobody is an
+// administrator.
+func NewGinAuthz(isPlatformAdmin func(*gin.Context) bool) AuthzChecker {
+	return &ginAuthzChecker{isPlatformAdmin: isPlatformAdmin}
+}
+
+// IsAdmin returns true iff the caller holds the ADR-003 platform rank.
+//
+// The administrator view of this surface covers every team, so the role string
+// is not enough: `user_role` is `admin` for a caller who administers only
+// their own team. Such a caller is limited to their own rows, like any other
+// member. The rank is users.is_platform_admin, resolved server-side; see
+// callerIsPlatformAdmin in internal/api/access.go.
 func (g *ginAuthzChecker) IsAdmin(c *gin.Context) bool {
-	v, ok := c.Get("role")
-	if !ok {
-		return false
-	}
-	switch r := v.(type) {
-	case string:
-		return r == string(types.RoleAdmin)
-	case types.Role:
-		return r == types.RoleAdmin
-	}
-	return false
+	return g.isPlatformAdmin != nil && g.isPlatformAdmin(c)
 }
 
 // GinActingTeamReader is the production ActingTeamReader. It defers to
@@ -58,9 +56,11 @@ func (GinActingTeamReader) ActingTeamID(c *gin.Context) (uuid.UUID, bool) {
 
 // ActorSub returns the caller's stable identifier for self-RBAC forcing.
 //
-// In local-auth mode this is the local user UUID (string). In OIDC mode
-// this is the Janua sub. Either way, it's exactly what we need to narrow
-// a non-admin caller to their own audit rows.
+// It is the `user_id` key, which the auth middleware sets to the local user
+// UUID (string) on every path: local session, external token and API token. An
+// external token's subject is resolved to the linked local account first, so
+// this is never the identity provider's sub. audit_logs.actor_id holds the same
+// UUID, which is what narrows a non-admin caller to their own rows.
 func (g *ginAuthzChecker) ActorSub(c *gin.Context) string {
 	v, ok := c.Get("user_id")
 	if !ok {
