@@ -117,6 +117,15 @@ func (h *Handler) callerIsPlatformAdmin(c *gin.Context) bool {
 	return flag
 }
 
+// CallerIsPlatformAdmin exposes callerIsPlatformAdmin to surfaces that live
+// outside this package but serve cross-team data behind this API's auth layer
+// (the consolidated audit surface, internal/audit). They take the answer from
+// here rather than reading a context key: no auth layer is obliged to set
+// `is_platform_admin`, and a role string never proves the rank.
+func (h *Handler) CallerIsPlatformAdmin(c *gin.Context) bool {
+	return h.callerIsPlatformAdmin(c)
+}
+
 // platformAdminFromContext returns the platform rank when it is already known
 // for this request — either resolved earlier in the same request, or set by an
 // auth layer that had the principal record in hand. The second return reports

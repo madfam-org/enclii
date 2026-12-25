@@ -109,7 +109,7 @@ enclii audit export --from 2026-04-01 --to 2026-05-01 | \
 
 ## Notes
 
-- `audit export` requires admin role on the server. Without it, the call returns `403 Forbidden`.
+- `audit export` and the view of other people's entries require the platform administrator rank, because they cover every team. An administrator of one team lists their own entries, like any member, and `audit export` returns `403 Forbidden`.
 - Timestamp filters accept any ISO-8601 string the server can parse (`2026-05-01`, `2026-05-01T12:00:00Z`).
 - The merged view's `source` column tells you which system originated the event (`janua`, `switchyard`, `selva`).
 
