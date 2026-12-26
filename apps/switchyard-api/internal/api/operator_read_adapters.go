@@ -9,6 +9,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
+var policyExceptionGVR = schema.GroupVersionResource{Group: "kyverno.io", Version: "v2", Resource: "policyexceptions"}
+
 var operatorReadActions = map[string]map[string]map[string]bool{
 	"ops": {
 		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true, "backup-policy": true, "backup-dns": true, "backup-space": true, "wal-queue": true, "write-drain": true},
@@ -190,7 +192,7 @@ func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, op
 	case "policy.violations":
 		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"}, operationNamespace(req, "default"))
 	case "policy.exceptions":
-		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "kyverno.io", Version: "v2", Resource: "policyexceptions"}, operationNamespace(req, "default"))
+		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, policyExceptionGVR, operationNamespace(req, "default"))
 	case "runners.arc":
 		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "actions.github.com", Version: "v1alpha1", Resource: "autoscalingrunnersets"}, operationNamespace(req, "arc-runners"))
 	default:

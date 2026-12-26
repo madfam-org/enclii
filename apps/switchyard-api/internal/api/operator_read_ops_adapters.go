@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -26,6 +28,12 @@ func (h *Handler) readDynamicOperatorResources(ctx context.Context, operation, d
 	namespace := operationNamespace(req, defaultNamespace)
 	target := operationTarget(req)
 	resources, err := h.readDynamicResources(ctx, namespace, target, gvr)
+	// Some Kyverno installations serve only v2beta1. Retry the same scoped
+	// read only for a missing API, never for a missing object or a denial.
+	if gvr == policyExceptionGVR && missingPolicyExceptionAPI(err) {
+		gvr.Version = "v2beta1"
+		resources, err = h.readDynamicResources(ctx, namespace, target, gvr)
+	}
 	if err != nil {
 		return operatorReadFailed(operation, domain, action, err)
 	}
@@ -35,6 +43,15 @@ func (h *Handler) readDynamicOperatorResources(ctx context.Context, operation, d
 		"resources": resources,
 		"count":     len(resources),
 	})
+}
+
+func missingPolicyExceptionAPI(err error) bool {
+	var status apierrors.APIStatus
+	if !apierrors.IsNotFound(err) || !errors.As(err, &status) {
+		return false
+	}
+	details := status.Status().Details
+	return details == nil || details.Name == ""
 }
 
 func (h *Handler) readDynamicResources(ctx context.Context, namespace, target string, gvr schema.GroupVersionResource) ([]map[string]any, error) {
