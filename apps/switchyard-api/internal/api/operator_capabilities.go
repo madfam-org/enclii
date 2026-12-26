@@ -40,8 +40,8 @@ var opsCapabilities = []operatorCapability{
 	{
 		Name:        "storage",
 		Status:      "partial",
-		Description: "PVC/PV/Longhorn reads, the Longhorn backup-target read (backup settings with the poll interval, backup volumes in the off-site store with their backup counts, recurring jobs; read-only), object-storage credential drift audit, plus attach-state and repair planning contracts",
-		Actions:     []string{"volumes", "pvc", "longhorn", "backup-target", "r2-audit", "repair-plan", "settings-apply", "prune-detached", "storageclass-apply"},
+		Description: "PVC/PV/Longhorn reads, single-cluster CloudNativePG backup observations, the Longhorn backup-target read (backup settings with the poll interval, backup volumes in the off-site store with their backup counts, recurring jobs; read-only), object-storage credential drift audit, plus attach-state and repair planning contracts",
+		Actions:     []string{"volumes", "pvc", "longhorn", "backup-target", "postgres-backups", "r2-audit", "repair-plan", "settings-apply", "prune-detached", "storageclass-apply"},
 		Scopes:      []string{"namespace", "target"},
 	},
 	{
