@@ -20,6 +20,23 @@ reports/exceptions, and ARC runner-scale-set inventory. If an
 adapter is missing, the API returns `adapter_unconfigured` instead of
 encouraging direct `kubectl`.
 
+## Alert rule checks
+
+`enclii ops inventory alert-rules --json` asks the configured Prometheus
+service for the two alerting rules `LokiUnavailable` and
+`PersistentVolumeExpansionStalled`. The command accepts no selector, query
+or target. It uses the ordinary read-only platform inventory guard.
+
+The response includes the last evaluation, health, alert state, hold duration
+in seconds and pending and firing counts for each rule. A successful read
+with `status=observed` can still report a firing alert or a rule evaluation
+error. Check both health and state. An inactive alert says nothing about
+metric coverage or notification delivery.
+
+Missing, duplicate, stale, incomplete or unexpected results produce
+`status=unknown`. Treat this as an evidence gap. No expression, alert
+annotation, instance label or upstream error text is returned.
+
 ## Worker capacity
 
 `enclii ops capacity` uses the [read-only topology adapter](../../runbooks/DISPATCH_TOPOLOGY.md) with the current platform operator session. One request models one workload. The command never schedules pods or changes reservations.
