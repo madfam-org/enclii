@@ -42,6 +42,7 @@ import (
 
 const (
 	storageWriterAction = "storage-writer-apply"
+	archiveStream       = "labspace-archives"
 
 	// The labels Enclii puts on a writer's subaccount, by which it finds it.
 	storageBoxManagedLabel = "managed-by"
@@ -80,6 +81,14 @@ type storageBoxWriter struct {
 func (w storageBoxWriter) prop(name string) string { return w.VaultPrefix + name }
 
 var storageBoxWriters = map[string]storageBoxWriter{
+	// No continuously mounted credential or schedule. The operator projects
+	// just this key and its host pins for one reviewed archive Job.
+	archiveStream: {
+		Stream:          archiveStream,
+		VaultPrefix:     "storage_box_labspace_archives_",
+		ExternalSecrets: []string{},
+		Consumer:        "a separately reviewed one-off archive Job with checksum readback",
+	},
 	"pgbackrest": {
 		Stream:          "pgbackrest",
 		VaultPrefix:     "storage_box_pgbackrest_",
@@ -181,6 +190,42 @@ func writerSubaccounts(subs []hetzner.Subaccount, stream string) []hetzner.Subac
 	return out
 }
 
+// An archive must never join another writer's home, even on resume.
+// Reject any second account scoped to this directory or a child of it.
+func archiveScopeOK(subs []hetzner.Subaccount) bool {
+	for _, sub := range subs {
+		home := strings.Trim(sub.HomeDirectory, "/")
+		if sub.Labels[storageBoxManagedLabel] != "enclii" || sub.Labels[storageBoxStreamLabel] != archiveStream {
+			if home == "" || home == archiveStream || strings.HasPrefix(home, archiveStream+"/") {
+				return false
+			}
+			continue
+		}
+		if !archiveAccountOK(sub) {
+			return false
+		}
+	}
+	return true
+}
+
+func archiveAccountOK(sub hetzner.Subaccount) bool {
+	a := sub.AccessSettings
+	return sub.ID > 0 && strings.Trim(sub.HomeDirectory, "/") == archiveStream &&
+		sub.Labels[storageBoxManagedLabel] == "enclii" && sub.Labels[storageBoxStreamLabel] == archiveStream &&
+		a.SSHEnabled && !a.ReachableExternally && !a.SambaEnabled && !a.WebDAVEnabled && a.ReadOnly != nil && !*a.ReadOnly
+}
+
+// An existing enrollment must point at the same account and still have
+// everything the one-off projection needs. Never repair it by reenrollment.
+func archiveBindingOK(v writerVault, sub hetzner.Subaccount) bool {
+	if !v.hasCredential() || v.SubaccountID != sub.ID || v.Username == "" || v.Username != sub.Username ||
+		v.Host == "" || v.Host != sub.Server || v.KnownHosts == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339, v.EnrolledAt)
+	return err == nil
+}
+
 func writerSubaccountAccess() hetzner.SubaccountAccess {
 	// SSH (which carries SFTP on port 23) only; the writers and the API run
 	// on Hetzner machines, so nothing outside Hetzner's network needs in.
@@ -208,7 +253,7 @@ func storageWriterSteps(dryRun bool) []operatorOperationStep {
 	return append(steps,
 		operatorOperationStep{Name: "subaccount", Status: "planned", Detail: "create the subaccount with the read-and-write token and wait for Hetzner"},
 		operatorOperationStep{Name: "install-key", Status: "planned", Detail: "log in once with the password over SSH (port 23), run install-ssh-key, pin the box's host keys, log in again with the key alone"},
-		operatorOperationStep{Name: "record", Status: "planned", Detail: "write the username, host and known hosts to Vault and sync the writer's ExternalSecrets"},
+		operatorOperationStep{Name: "record", Status: "planned", Detail: "record the account and host pins in Vault and refresh any standing projections"},
 	)
 }
 
@@ -287,6 +332,18 @@ func (h *Handler) storageWriterLoad(ctx context.Context, operation string, req o
 	data["vault"] = gin.H{"path": storageBoxWriterVaultPath, "property_prefix": writer.VaultPrefix, "state": vault.State}
 	data["external_secrets"] = writer.ExternalSecrets // pragma: allowlist secret -- a variable or object name, not a credential
 
+	if stream == archiveStream {
+		if folder != archiveStream || !archiveScopeOK(subs) || (vault.BoxID != 0 && vault.BoxID != id) {
+			return fail("archive_scope_conflict", "the dedicated archive folder, account access or Vault binding conflicts with the requested scope", http.StatusConflict, nil, nil)
+		}
+		accounts := writerSubaccounts(subs, stream)
+		if vault.State == "ready" && len(accounts) == 1 && !archiveBindingOK(vault, accounts[0]) {
+			return fail("archive_scope_conflict", "the existing archive enrollment does not match the provider account or is incomplete", http.StatusConflict, nil, nil)
+		}
+		if len(accounts) == 0 && (vault.State == "ready" || vault.SubaccountID != 0 || vault.EnrolledAt != "" || vault.KnownHosts != "" || vault.Username != "" || vault.Host != "") {
+			return fail("archive_account_missing", "the previous archive account could not be verified; preserve its credential and review custody", http.StatusConflict, nil, nil)
+		}
+	}
 	labelled := writerSubaccounts(subs, stream)
 	switch {
 	case len(labelled) > 1:
@@ -524,6 +581,9 @@ func (h *Handler) handleStorageWriterApply(ctx context.Context, operation string
 		sub = created
 	}
 
+	if stream == archiveStream && (sub == nil || !archiveAccountOK(*sub)) {
+		return refuse(5, "archive_scope_conflict", "the provider did not confirm the dedicated archive account and its exact access settings", http.StatusConflict, nil, nil)
+	}
 	signerKey, err := storagebox.ParsePrivateKey(privateKey)
 	if err != nil {
 		return refuse(5, "failed", "the writer key in Vault could not be read", http.StatusInternalServerError, []string{err.Error()}, nil)
@@ -572,6 +632,8 @@ func (h *Handler) handleStorageWriterApply(ctx context.Context, operation string
 	resp.Status = "succeeded"
 	resp.Summary = fmt.Sprintf("the %s writer is enrolled on %s as %s through Enclii; its key is installed and the box's host keys are pinned", stream, plan.box.Name, sub.Username)
 	switch stream {
+	case archiveStream:
+		resp.Next = []string{"Enrollment only. Review the one-off archive Job and its input checksums separately. No upload was started."}
 	case "pgbackrest":
 		resp.Next = []string{"repo2 is not active yet: merge the change that activates it (it restarts Postgres once); docs/runbooks/STORAGE_BOX_WRITERS.md"}
 	default:

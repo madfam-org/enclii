@@ -108,7 +108,7 @@ func TestHetznerWriterApply_SendsTheStreamAndRefusesAnUnknownOne(t *testing.T) {
 	for _, args := range [][]string{{"42"}, {"42", "--stream", "longhorn"}} {
 		err := runHetznerCLI(t, cfg, append([]string{"storage-writer-apply"}, args...)...)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--stream must be pgbackrest or cluster-state")
+		assert.Contains(t, err.Error(), "--stream must be pgbackrest or cluster-state or labspace-archives")
 	}
 	assert.Empty(t, *seen, "no request without a stream Enclii can enroll")
 
@@ -116,4 +116,7 @@ func TestHetznerWriterApply_SendsTheStreamAndRefusesAnUnknownOne(t *testing.T) {
 	assert.Equal(t, "POST /v1/providers/hetzner/storage-writer-apply", *seen)
 	assert.True(t, body.DryRun)
 	assert.Equal(t, map[string]string{"target": "42", "stream": "cluster-state", "expect_plan": "plan-fixture-4"}, body.Args)
+	require.NoError(t, runHetznerCLI(t, cfg, "storage-writer-apply", "42", "--stream", "labspace-archives"))
+	assert.True(t, body.DryRun)
+	assert.Equal(t, "labspace-archives", body.Args["stream"])
 }

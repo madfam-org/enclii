@@ -57,8 +57,16 @@ func storageWriterEnrollment(spec storageBoxWriter, boxID int64, subs []hetzner.
 		out["detail"] = "Vault holds a ready credential, but the subaccounts could not be read to confirm it"
 		return out
 	}
+	if spec.Stream == archiveStream && (!archiveScopeOK(subs) || len(writerSubaccounts(subs, spec.Stream)) != 1) {
+		out["detail"] = "archive account isolation could not be confirmed"
+		return out
+	}
 	for _, sub := range writerSubaccounts(subs, spec.Stream) {
 		if sub.ID == vault.SubaccountID {
+			if spec.Stream == archiveStream && !archiveBindingOK(vault, sub) {
+				out["detail"] = "the archive enrollment is incomplete or no longer matches its account"
+				return out
+			}
 			out["enrolled"] = true
 			out["subaccount"] = gin.H{"id": sub.ID, "username": sub.Username}
 			out["enrolled_at"] = vault.EnrolledAt
@@ -99,6 +107,9 @@ func (h *Handler) storageWriterActive(ctx context.Context, spec storageBoxWriter
 		}
 		return true, fmt.Sprintf("pgBackRest repo2 writes to subaccount %s (Postgres archive-push and the pgbackrest-backup-repo2 CronJob)", username)
 	default:
+		if len(spec.ExternalSecrets) == 0 {
+			return false, "no standing projection"
+		}
 		name := spec.ExternalSecrets[0]
 		if _, err := secrets.Get(ctx, name, metav1.GetOptions{}); err != nil {
 			return false, fmt.Sprintf("enrolled as %s; the %s Secret has not synced yet (%v)", username, name, err)
@@ -123,10 +134,11 @@ func podLoadsSecretEnv(pod corev1.Pod, container, secret string) bool {
 
 // storageBoxWriteReport is a writer's termination-message report.
 type storageBoxWriteReport struct {
-	Stream  string `json:"stream"`
-	Wrote   string `json:"wrote"`
-	At      string `json:"at"`
-	Skipped string `json:"skipped"`
+	Verified bool   `json:"verified,omitempty"`
+	Stream   string `json:"stream"`
+	Wrote    string `json:"wrote"`
+	At       string `json:"at"`
+	Skipped  string `json:"skipped"`
 }
 
 type storageBoxRun struct {
@@ -176,6 +188,27 @@ func (h *Handler) storageBoxRuns(ctx context.Context, stream string) ([]storageB
 	return runs, nil
 }
 
+// Only count a completed, verified upload from the current enrollment.
+// Job receipts can expire. A missing receipt is never positive evidence.
+func (h *Handler) archiveWriterStatus(ctx context.Context, enrollment gin.H) (gin.H, gin.H) {
+	writer := gin.H{"kind": "one-off-job", "writes_to_box": false, "detail": "enrolled for a one-off archive Job"}
+	unknown := gin.H{"status": "unmeasured", "detail": "no verified upload from the current archive enrollment is visible"}
+	start, _ := enrollment["enrolled_at"].(string)
+	enrolledAt, err := time.Parse(time.RFC3339, start)
+	if err != nil {
+		return writer, unknown
+	}
+	freshness := h.storageBoxFreshness(ctx, archiveStream)
+	at, _ := freshness["last_write_at"].(string)
+	writtenAt, err := time.Parse(time.RFC3339, at)
+	if err != nil || writtenAt.Before(enrolledAt) || writtenAt.After(time.Now()) {
+		return writer, unknown
+	}
+	writer["writes_to_box"] = true
+	writer["detail"] = "one-off archive Job reported a verified upload"
+	return writer, freshness
+}
+
 // storageBoxFreshness measures a stream from its writer's reports.
 func (h *Handler) storageBoxFreshness(ctx context.Context, stream string) gin.H {
 	spec := storageBoxWriters[stream]
@@ -196,6 +229,9 @@ func (h *Handler) storageBoxFreshness(ctx context.Context, stream string) gin.H 
 		out["last_run"] = last
 	}
 	for _, run := range runs {
+		if stream == archiveStream && !run.report.Verified {
+			continue
+		}
 		if run.exitCode != 0 || run.report.Wrote == "" {
 			continue
 		}

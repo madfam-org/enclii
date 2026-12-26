@@ -75,6 +75,7 @@ var storageBoxStreams = []storageBoxStream{
 	{Name: "longhorn", Folder: "longhorn", Writer: "longhorn"},
 	{Name: "cluster-state", Folder: "cluster-state"},
 	{Name: "secrets-backup", Folder: "secrets-backup"},
+	{Name: archiveStream, Folder: archiveStream},
 }
 
 // hetznerToken reads one single-key intake target from Vault. Empty means
@@ -375,6 +376,13 @@ func (h *Handler) storageBoxStreamRows(ctx context.Context, box *hetzner.Storage
 			enrollment := storageWriterEnrollment(spec, box.ID, subs, subsKnown, vaultData, vaultErr)
 			row["enrollment"] = enrollment
 			if enrolled, _ := enrollment["enrolled"].(bool); enrolled {
+				if spec.Stream == archiveStream {
+					// Enrollment grants no schedule and proves no upload. An
+					// ephemeral projection can be gone by the time we read this.
+					row["writer"], row["freshness"] = h.archiveWriterStatus(ctx, enrollment)
+					rows = append(rows, row)
+					continue
+				}
 				active, detail := h.storageWriterActive(ctx, spec, enrollment)
 				if prior, _ := writer["writes_to_box"].(bool); !prior {
 					writer = gin.H{"kind": "storage-box-subaccount", "writes_to_box": active, "detail": detail}
