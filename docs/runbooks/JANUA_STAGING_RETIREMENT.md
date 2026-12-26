@@ -117,9 +117,52 @@ It never returns a UID, resourceVersion, digest, address, node name, spec body
 or raw error text. `retirement_authorized` and `delete_capability` are always
 `false`. This route cannot authorize anything.
 
-## Not implemented here
+## Disposable rehearsal
 
-Each of these is a later, separately reviewed change:
+The integration workflow exercises the proposed sequence only in tests.
+No command or endpoint runs it in Switchyard. The SQL fixture under
+`internal/januastageretire/testdata` is outside the migration directory.
+
+The ordinary package tests inject stale approvals, lost authority, incomplete
+reads, changed identities, unexpected dependencies, denial, timeouts, lost
+receipts, concurrent calls and replacements during the last read. The
+`janua_retirement_lab` build tag additionally exercises two disposable systems.
+
+- PostgreSQL starts in a private temporary directory with TCP disabled.
+  The tests apply migrations 045, 049 and 053 to fixture tables and prepare a
+  synthetic operation. The prototype journal takes the project lock used by
+  materialization. A separate connection commits each receipt. Tests check
+  that losing the lock after a child request leaves its intent intact,
+  suppresses completion and blocks reuse of the original operation.
+- The GitHub-hosted integration job uses only its single-node Kind cluster.
+  It creates both namespaces, a deny policy, two schema-only Argo CRDs and
+  the six inert objects. The Kubernetes controllers supply the two empty
+  EndpointSlices and two idle ReplicaSets. The test checks conflict responses
+  for stale preconditions before running the sequence against PostgreSQL.
+  The existing workflow destroys the disposable cluster.
+
+The test uses orphan propagation and both UID and resourceVersion on every
+delete. A dependent that remains must have the reviewed UID, a new version
+and only the expected ownership change. A separate fixture decision checks
+that identity and the test reads it again. If a controller removed the child,
+the test records a named absence without claiming it issued a delete.
+The final read must find all six parents absent, no unaccounted children
+or active workloads, and the namespace and baseline intact.
+
+Operator decisions, the Argo controllers and signature admission are
+simulated. The exercise cannot prove that production writers are fenced or
+that the live admission configuration permits the sequence. It creates no
+runtime authority or successor permit. No production data or cluster access
+is required. To run the local database cases as an unprivileged user with
+PostgreSQL binaries on the path, run the following from `apps/switchyard-api`.
+
+```sh
+go test -count=1 -tags janua_retirement_lab -run '^TestRetirementPostgres' ./internal/januastageretire
+```
+
+## Production work still required
+
+Each production change requires separate review.
 
 - A preconditioned delete adapter: `DeleteOptions.preconditions` with the
   previewed `uid` and `resourceVersion`, and `orphan` propagation.

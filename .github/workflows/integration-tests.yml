@@ -183,6 +183,21 @@ jobs:
         env:
           KUBECONFIG: /home/runner/.kube/config
 
+      - name: Exercise held staging retirement on the disposable cluster
+        if: ${{ github.event.inputs.test_suite == 'all' || github.event.inputs.test_suite == '' }}
+        working-directory: apps/switchyard-api
+        env:
+          ENCLII_LAB_RUNNER: ${{ runner.environment }}
+          GOMAXPROCS: '2'
+        run: |
+          set -euo pipefail
+          postgres_bin="$(pg_config --bindir)"
+          test -x "$postgres_bin/initdb"
+          test -x "$postgres_bin/postgres"
+          export PATH="$postgres_bin:$PATH"
+          go test -p=2 -parallel=1 -count=1 -v -timeout=7m -tags janua_retirement_lab \
+            -run '^TestRetirement' ./internal/januastageretire
+
       - name: Collect logs on failure
         if: failure()
         run: |
