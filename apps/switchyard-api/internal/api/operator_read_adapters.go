@@ -9,8 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-var policyExceptionGVR = schema.GroupVersionResource{Group: "kyverno.io", Version: "v2", Resource: "policyexceptions"}
-
 var operatorReadActions = map[string]map[string]map[string]bool{
 	"ops": {
 		"inventory":  {"topology": true, "applications": true, "volumes": true, "network-policies": true, "backup-policy": true, "backup-dns": true, "backup-space": true, "wal-queue": true, "write-drain": true},

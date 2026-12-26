@@ -20,6 +20,8 @@ import (
 	"k8s.io/client-go/dynamic"
 )
 
+var policyExceptionGVR = schema.GroupVersionResource{Group: "kyverno.io", Version: "v2", Resource: "policyexceptions"}
+
 func (h *Handler) readDynamicOperatorResources(ctx context.Context, operation, domain, action string, req operatorOperationRequest, gvr schema.GroupVersionResource, defaultNamespace string) operatorOperationResponse {
 	if h.k8sClient == nil || h.k8sClient.DynamicClient == nil {
 		return operatorReadUnavailable(operation, domain, action, "kubernetes dynamic client is not configured on switchyard-api")
