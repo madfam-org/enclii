@@ -1709,6 +1709,32 @@ data:
     groups:
       - name: logging-delivery
         rules:
+          # A forwarder can buffer while the receiver is already unavailable.
+          # Keep one identity across restarts and deletion. If the exporter or
+          # the whole StatefulSet family disappears, do not blame the receiver.
+          - alert: LokiUnavailable
+            expr: |
+              (
+                max by (namespace, statefulset) (
+                  kube_statefulset_status_replicas_ready{namespace="logging",statefulset="loki"}
+                ) < 1
+                or (
+                  absent(kube_statefulset_status_replicas_ready{namespace="logging",statefulset="loki"})
+                  and on () kube_statefulset_status_replicas_ready{job="kube-state-metrics"}
+                )
+              )
+              and on () (up{job="kube-state-metrics"} == 1)
+            for: 10m
+            labels:
+              severity: critical
+              service: logging
+            annotations:
+              summary: "Loki has no ready replica"
+              description: |
+                Inspect the logging StatefulSet, pod events, startup logs and
+                volume usage. Check Fluent Bit delivery and buffer counts before
+                restarting any forwarder. A restart can discard queued logs.
+              runbook_url: "https://github.com/madfam-org/enclii/blob/main/docs/runbooks/INCIDENT_RESPONSE.md"
           - alert: FluentBitLokiDeliveryFailures
             expr: |
               sum by (namespace, pod) (
@@ -4130,9 +4156,8 @@ data:
   #   or no admission pod .... KyvernoAdmissionControllerDown
   # Already covered and left alone: NodeDiskSpaceWarning/Critical (85%/90%),
   # PodCrashLooping, BackupJobFailed, BackupVerifyFailed, the pgBackRest rules.
-  # Every metric read here had a live series when the rules were written; each
-  # rule was evaluated against the live Prometheus first. Paired warning and
-  # critical rules share an alertname so Alertmanager's critical->warning
+  # The original coverage set was evaluated against live Prometheus.
+  # Paired warning and critical rules share an alertname so Alertmanager's critical->warning
   # inhibition (equal: alertname, service) keeps one notification per state.
   # Fixture tests: tests/scripts/test_critical_coverage_rules.py.
   # =========================================================================
@@ -4200,6 +4225,41 @@ data:
       - name: storage-capacity
         interval: 1m
         rules:
+          # Compare the requested bytes with the bound PV's provisioned size.
+          # Filesystem stats deduct overhead and can stay below the request
+          # even after the controller has finished. Collapse duplicate scrapes
+          # by volume before matching claims, then keep only the claim labels.
+          - alert: PersistentVolumeExpansionStalled
+            expr: |
+              (
+                max by (namespace, persistentvolumeclaim) (
+                  kube_persistentvolumeclaim_resource_requests_storage_bytes
+                )
+                >
+                max by (namespace, persistentvolumeclaim) (
+                  kube_persistentvolumeclaim_info{volumename!=""}
+                  * on (volumename) group_left()
+                  label_replace(
+                    max by (persistentvolume) (kube_persistentvolume_capacity_bytes{persistentvolume!=""}),
+                    "volumename", "$1", "persistentvolume", "(.+)"
+                  )
+                )
+              )
+              and on (namespace, persistentvolumeclaim)
+                (kube_persistentvolumeclaim_status_phase{phase="Bound"} == 1)
+            for: 1h
+            labels:
+              severity: warning
+              service: storage
+              category: disk-capacity
+            annotations:
+              summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} expansion has stalled"
+              description: |
+                The bound volume has been smaller than the requested size for
+                an hour. Review claim events, storage class expansion support
+                and replica scheduling headroom. Check free space separately.
+              runbook_url: "https://github.com/madfam-org/enclii/blob/main/docs/runbooks/LONGHORN_VOLUME_RECOVERY.md"
+
           # Node root/data filesystems are covered by NodeDiskSpaceWarning (85%)
           # and NodeDiskSpaceCritical (90%) in enclii-alerts.yml. This covers the
           # volumes inside them: a full Longhorn volume stops its database or TSDB

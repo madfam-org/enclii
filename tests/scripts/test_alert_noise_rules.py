@@ -778,6 +778,69 @@ def test_promtool_fluent_bit_drops_and_missing_scrapes():
     _run_promtool({name: _rules_key(name)}, "logging-delivery.test.yml", FLUENT_BIT_DELIVERY_TEST)
 
 
+def test_loki_alert_watches_the_deployed_statefulset():
+    workload = next(d for d in _docs(LOKI) if d["kind"] == "StatefulSet")
+    rule = _by_alert(_group(_rules_key("logging-delivery-rules.yml"), "logging-delivery"))["LokiUnavailable"]
+    meta = workload["metadata"]
+    assert f'namespace="{meta["namespace"]}",statefulset="{meta["name"]}"' in rule["expr"]
+    assert rule["for"] == "10m"
+    assert rule["labels"] == {"severity": "critical", "service": "logging"}
+
+
+def test_promtool_loki_readiness_deletion_and_blind_exporter():
+    name = "logging-delivery-rules.yml"
+    body = textwrap.dedent(
+        """
+        rule_files:
+          - logging-delivery-rules.yml
+        evaluation_interval: 1m
+        tests:
+          - interval: 1m
+            input_series:
+              - series: 'up{job="kube-state-metrics"}'
+                values: '1x19'
+              - series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics",namespace="logging",statefulset="loki",instance="a"}'
+                values: '0x11 1x7'
+            alert_rule_test:
+              - eval_time: 9m
+                alertname: LokiUnavailable
+                exp_alerts: []
+              - eval_time: 11m
+                alertname: LokiUnavailable
+                exp_alerts:
+                  - exp_labels: {namespace: logging, statefulset: loki, severity: critical, service: logging}
+                    exp_annotations: {summary: "Loki has no ready replica"}
+              - eval_time: 13m
+                alertname: LokiUnavailable
+                exp_alerts: []
+          - interval: 1m
+            input_series:
+              - series: 'up{job="kube-state-metrics"}'
+                values: '1x12 0x14'
+              - series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics",namespace="other",statefulset="loki"}'
+                values: '1x27'
+            alert_rule_test:
+              - eval_time: 11m
+                alertname: LokiUnavailable
+                exp_alerts:
+                  - exp_labels: {namespace: logging, statefulset: loki, severity: critical, service: logging}
+                    exp_annotations: {summary: "Loki has no ready replica"}
+              - eval_time: 25m
+                alertname: LokiUnavailable
+                exp_alerts: []
+          - interval: 1m
+            input_series:
+              - series: 'up{job="kube-state-metrics"}'
+                values: '1x12'
+            alert_rule_test:
+              - eval_time: 11m
+                alertname: LokiUnavailable
+                exp_alerts: []
+        """
+    )
+    _run_promtool({name: _rules_key(name)}, "loki-readiness.test.yml", body)
+
+
 POD_NOT_READY_TEST = textwrap.dedent(
     """
     rule_files:
