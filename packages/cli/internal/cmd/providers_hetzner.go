@@ -91,7 +91,7 @@ Examples:
     --apply --expect-plan <plan_fingerprint> --reason "weekly snapshots of the backup box"`
 
 // writerStreams are the streams the server can enroll a writer for.
-var writerStreams = []string{"pgbackrest", "cluster-state"}
+var writerStreams = []string{"pgbackrest", "cluster-state", "labspace-archives"}
 
 func validateWriterStream(raw string) (string, error) {
 	value := strings.ToLower(strings.TrimSpace(raw))
@@ -112,7 +112,7 @@ pgbackrest, repo2's cipher passphrase) server-side and keeps them in Vault; no
 person sees them and the password is never projected into the cluster. The
 apply creates the subaccount with the read-and-write token, logs in once with
 the password over SSH (port 23) to install the key, pins the box's host keys,
-and syncs the writer's ExternalSecrets.
+and syncs any standing ExternalSecrets for the writer.
 
   - The dry run plans "create", "resume" (a subaccount whose enrollment did not
     finish; Vault holds its credential) or "noop" (already enrolled).
@@ -120,6 +120,8 @@ and syncs the writer's ExternalSecrets.
     refused: Enclii never resets or deletes a subaccount.
   - cluster-state starts writing at its next run (03:15 UTC). pgbackrest repo2
     is turned on by a separate change that restarts Postgres with it.
+  - labspace-archives is for one-off Jobs. Enrollment neither starts a
+    transfer nor creates a standing secret projection or schedule.
 
 Examples:
   enclii providers hetzner storage-writer-apply <box-id> --stream cluster-state

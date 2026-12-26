@@ -195,7 +195,7 @@ func TestStorageWriterRefusals(t *testing.T) {
 	_, resp, _ := f.call(t, storageWriterAction, operatorOperationRequest{DryRun: true, Args: writerArgs("longhorn", nil)})
 	require.Equal(t, "invalid_request", resp["status"])
 	warnings, _ := json.Marshal(resp["warnings"])
-	require.Contains(t, string(warnings), "cluster-state, pgbackrest")
+	require.Contains(t, string(warnings), "cluster-state, labspace-archives, pgbackrest")
 
 	// A subaccount labelled for the stream whose password Vault never held.
 	f.fake.subs = append(f.fake.subs, map[string]any{"id": 9.0, "username": "u000-sub9", "home_directory": "cluster-state",
@@ -340,4 +340,140 @@ func TestPgBackRestWriterIsActiveOnlyWhenPostgresLoadsRepo2(t *testing.T) {
 
 func TestRedactSecretsScrubsEveryGeneratedValue(t *testing.T) {
 	require.Equal(t, "refused [redacted] for u1 ([redacted])", redactSecrets("refused Pw-123abc for u1 (KEYDATA)", []string{"Pw-123abc", "", "KEYDATA"}))
+}
+
+func TestArchiveEnrollmentIsSeparateFromVerifiedUpload(t *testing.T) {
+	f := newWriterFixture(t, hetznerFixtureWriteToken)
+	dry := operatorOperationRequest{DryRun: true, Args: writerArgs(archiveStream, nil)}
+	code, plan, body := f.call(t, storageWriterAction, dry)
+	require.Equal(t, http.StatusOK, code, body)
+	data := plan["data"].(map[string]any)
+	require.Equal(t, "create", data["mutation"])
+	require.Equal(t, "labspace-archives", data["subaccount_plan"].(map[string]any)["home_directory"])
+	require.Empty(t, data["external_secrets"])
+	require.Empty(t, f.fake.posts)
+	require.Empty(t, f.vaultProp("storage_box_labspace_archives_password"))
+
+	args := writerArgs(archiveStream, map[string]string{"expect_plan": data["plan_fingerprint"].(string)})
+	code, resp, body := f.call(t, storageWriterAction, operatorOperationRequest{Reason: "enroll an archive writer", Args: args})
+	require.Equal(t, http.StatusOK, code, body)
+	require.Equal(t, "succeeded", resp["status"])
+	require.Contains(t, body, "No upload was started")
+	f.requireNoSecretIn(t, body)
+	require.Equal(t, []string{"/storage_boxes/42/subaccounts"}, f.fake.posts)
+	require.Equal(t, "labspace-archives", f.fake.postBodies[0]["home_directory"])
+	require.Equal(t, "ready", f.vaultProp("storage_box_labspace_archives_state"))
+	require.Empty(t, f.vaultProp("storage_box_cluster_state_private_key"))
+	require.Empty(t, f.vaultProp("storage_box_pgbackrest_private_key"))
+	require.Equal(t, 1, f.box.Installed())
+
+	_, again, _ := f.call(t, storageWriterAction, dry)
+	require.Equal(t, "noop", again["status"])
+
+	row := func() map[string]any {
+		_, page, body := f.call(t, "storage", operatorOperationRequest{DryRun: true, Args: map[string]string{"target": "42"}})
+		f.requireNoSecretIn(t, body)
+		for _, raw := range page["data"].(map[string]any)["streams"].([]any) {
+			if stream := raw.(map[string]any); stream["name"] == archiveStream {
+				return stream
+			}
+		}
+		t.Fatal("archive stream missing")
+		return nil
+	}
+	initial := row()
+	require.Equal(t, true, initial["enrollment"].(map[string]any)["enrolled"])
+	require.Equal(t, false, initial["writer"].(map[string]any)["writes_to_box"])
+	require.Equal(t, "unmeasured", initial["freshness"].(map[string]any)["status"])
+
+	now := time.Now().UTC()
+	report := `{"stream":"labspace-archives","wrote":"dated-batch","verified":true}`
+	pods := f.kube.CoreV1().Pods("data")
+	for _, pod := range []*corev1.Pod{
+		writerPod("too-early", archiveStream, now.Add(-time.Hour), 0, report),
+		writerPod("no-confirmation", archiveStream, now, 0, `{"stream":"labspace-archives","wrote":"unverified"}`),
+		writerPod("failed", archiveStream, now, 1, report),
+	} {
+		_, err := pods.Create(context.Background(), pod, metav1.CreateOptions{})
+		require.NoError(t, err)
+	}
+	require.Equal(t, "unmeasured", row()["freshness"].(map[string]any)["status"])
+	_, err := pods.Create(context.Background(), writerPod("read-back", archiveStream, time.Now().UTC(), 0, report), metav1.CreateOptions{})
+	require.NoError(t, err)
+	verified := row()
+	require.Equal(t, true, verified["writer"].(map[string]any)["writes_to_box"])
+	fresh := verified["freshness"].(map[string]any)
+	require.Equal(t, "fresh", fresh["status"])
+	require.Equal(t, "dated-batch", fresh["wrote"])
+	require.NotContains(t, fresh, "max_age_hours")
+
+	// A receipt alone must not keep an incomplete enrollment green.
+	key := "storage_box_labspace_archives_known_hosts"
+	pins := f.vaultProp(key)
+	require.NotEmpty(t, pins)
+	delete(f.vault.data[storageBoxWriterVaultPath], key)
+	_, missingPins, _ := f.call(t, storageWriterAction, dry)
+	require.Equal(t, "archive_scope_conflict", missingPins["status"])
+	require.Equal(t, false, row()["enrollment"].(map[string]any)["enrolled"])
+	f.vault.data[storageBoxWriterVaultPath][key] = pins
+	f.fake.subs = f.fake.subs[:len(f.fake.subs)-1]
+	_, gone, _ := f.call(t, storageWriterAction, dry)
+	require.Equal(t, "archive_account_missing", gone["status"])
+	require.Len(t, f.fake.posts, 1)
+	require.Equal(t, 1, f.box.Installed())
+}
+
+func TestArchivePlanRefusesOverlappingAccess(t *testing.T) {
+	for _, home := range []string{"/", "labspace-archives", "/labspace-archives/existing/"} {
+		t.Run(home, func(t *testing.T) {
+			f := newWriterFixture(t, hetznerFixtureWriteToken)
+			f.fake.subs[0]["home_directory"] = home
+			code, plan, _ := f.call(t, storageWriterAction, operatorOperationRequest{DryRun: true, Args: writerArgs(archiveStream, nil)})
+			require.Equal(t, http.StatusOK, code)
+			require.Equal(t, "archive_scope_conflict", plan["status"])
+			args := writerArgs(archiveStream, map[string]string{"expect_plan": "refused"})
+			code, resp, _ := f.call(t, storageWriterAction, operatorOperationRequest{Reason: "check isolation", Args: args})
+			require.Equal(t, http.StatusConflict, code)
+			require.Equal(t, "archive_scope_conflict", resp["status"])
+			require.Empty(t, f.fake.posts)
+			require.Empty(t, f.vaultProp("storage_box_labspace_archives_password"))
+		})
+	}
+}
+
+func TestArchiveResumeRequiresAnIsolatedAccount(t *testing.T) {
+	for _, change := range []string{"foreign home", "external", "no SSH", "missing permissions", "Samba", "WebDAV", "read only"} {
+		t.Run(change, func(t *testing.T) {
+			f := newWriterFixture(t, hetznerFixtureWriteToken)
+			sub := f.fake.subs[0]
+			sub["home_directory"] = archiveStream
+			sub["labels"] = map[string]any{"managed-by": "enclii", "enclii.dev/stream": archiveStream}
+			flags := map[string]any{"ssh_enabled": true, "readonly": false}
+			sub["access_settings"] = flags
+			switch change {
+			case "foreign home":
+				sub["home_directory"] = "cluster-state"
+			case "external":
+				flags["reachable_externally"] = true
+			case "no SSH":
+				flags["ssh_enabled"] = false
+			case "missing permissions":
+				delete(flags, "readonly")
+			case "Samba":
+				flags["samba_enabled"] = true
+			case "WebDAV":
+				flags["webdav_enabled"] = true
+			case "read only":
+				flags["readonly"] = true
+			}
+			code, plan, _ := f.call(t, storageWriterAction, operatorOperationRequest{DryRun: true, Args: writerArgs(archiveStream, nil)})
+			require.Equal(t, http.StatusOK, code)
+			require.Equal(t, "archive_scope_conflict", plan["status"])
+			args := writerArgs(archiveStream, map[string]string{"expect_plan": "refused"})
+			code, resp, _ := f.call(t, storageWriterAction, operatorOperationRequest{Reason: "check isolation", Args: args})
+			require.Equal(t, http.StatusConflict, code)
+			require.Equal(t, "archive_scope_conflict", resp["status"])
+			require.Empty(t, f.fake.posts)
+		})
+	}
 }

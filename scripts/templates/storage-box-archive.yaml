@@ -1,0 +1,214 @@
+# Dormant one-off template. Keep outside Kustomizations and scheduled workloads.
+# Enroll the writer first. Review the projection and network policy before
+# creating the suspended Job. Bind a fresh name, mode, date and packet digest.
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: storage-box-labspace-archives
+  namespace: data
+  labels:
+    app.kubernetes.io/name: storage-box-labspace-archives
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: enclii
+    app.kubernetes.io/managed-by: enclii
+    enclii.dev/storage-box-stream: labspace-archives
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    name: vault-store
+    kind: ClusterSecretStore
+  target:
+    name: storage-box-labspace-archives
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  # Explicit entries, not a template over `dataFrom`: a missing property must
+  # fail the sync (see platform-infra/pgbackrest-repo2.externalsecret.yaml).
+  data:
+    - secretKey: host  # pragma: allowlist secret -- Secret key or object name, not a credential
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_labspace_archives_host
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: username  # pragma: allowlist secret -- Secret key or object name, not a credential
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_labspace_archives_username
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: id_ed25519  # pragma: allowlist secret -- Secret key name, not a credential
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_labspace_archives_private_key
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+    - secretKey: known_hosts  # pragma: allowlist secret -- Secret key or object name, not a credential
+      remoteRef:
+        key: secret/enclii
+        property: storage_box_labspace_archives_known_hosts
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: storage-box-labspace-archives
+  namespace: data
+spec:
+  podSelector:
+    matchLabels:
+      app: storage-box-labspace-archives
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - ports:
+        - {protocol: TCP, port: 23}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: storage-box-archives-
+  namespace: data
+  labels:
+    enclii.dev/storage-box-stream: labspace-archives
+spec:
+  suspend: true
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app: storage-box-labspace-archives
+        enclii.dev/storage-box-stream: labspace-archives
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      containers:
+        - name: writer
+          image: docker.io/alpine/git:2.45.2@sha256:16ad8e788e1d3b0c30f18da8dde5c0ace3b187445a62d8af893b003ca1e70592
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          terminationMessagePolicy: File
+          stdin: true
+          stdinOnce: true
+          tty: false
+          env:
+            - {name: HOME, value: /work}
+            - {name: MODE, value: ""}
+            - {name: BATCH, value: ""}
+            - {name: PACKET_SHA256, value: ""}
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 50m
+            limits:
+              memory: 384Mi
+              cpu: 250m
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: box, mountPath: /box, readOnly: true}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+                set -eu
+                umask 077
+                export LC_ALL=C
+                fail() { echo "Archive verification failed at $1." >&2; exit 1; }
+
+                # Bind all names and bytes to the independently reviewed preparation plan.
+                [ "${#PACKET_SHA256}" -eq 64 ] || fail plan
+                case "$PACKET_SHA256" in *[!a-f0-9]*) fail plan ;; esac
+                case "$BATCH" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) fail batch ;; esac
+                case "$MODE" in publish|verify) ;; *) fail mode ;; esac
+                cd /work
+                mkdir source restored
+                head -c 83886081 > payload.tar
+                [ "$(wc -c < payload.tar)" -le 83886080 ] || fail size
+                printf '%s  payload.tar\n' "$PACKET_SHA256" | sha256sum -c - >/dev/null || fail packet
+                tar -tf payload.tar > names
+                [ "$(wc -l < names)" -le 33 ] || fail count
+                # Never extract untrusted paths, links or permissions from the archive.
+                while IFS= read -r name; do
+                  case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) fail name ;; esac
+                  [ "${#name}" -le 96 ] && [ ! -e "source/$name" ] || fail duplicate
+                  tar -xOf payload.tar "$name" > "source/$name"
+                  [ -s "source/$name" ] || fail member
+                done < names
+                rm payload.tar
+                [ -s source/SHA256SUMS ] || fail manifest
+                awk 'length($1)!=64 || $1 ~ /[^a-f0-9]/ || NF!=2 || $2=="SHA256SUMS" || $0!=$1"  "$2 {exit 1} {print $2}' source/SHA256SUMS > manifest-files || fail manifest
+                sort manifest-files > files
+                grep -vx SHA256SUMS names | sort > expected
+                [ -s files ] && cmp -s files expected || fail inventory
+                (cd source && sha256sum -c SHA256SUMS >/dev/null) || fail files
+
+                host=$(cat /box/host)
+                user=$(cat /box/username)
+                case "$user" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*) fail account ;; esac
+                case "$host" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9.-]*) fail server ;; esac
+                install -m 600 /box/id_ed25519 ./key
+                transfer() {
+                  sftp -q -P 23 -i /work/key -o IdentitiesOnly=yes -o BatchMode=yes \
+                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/box/known_hosts \
+                    -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=30 \
+                    -b "$1" "$user@$host" >/dev/null 2>&1
+                }
+
+                if [ "$MODE" = publish ]; then
+                  # An existing directory aborts batch mode before any put. Never resume a
+                  # partial transfer by overwriting files. Publish the checksum index last.
+                  printf 'mkdir %s\ncd %s\n' "$BATCH" "$BATCH" > publish.batch
+                  while IFS= read -r name; do printf 'put source/%s %s\n' "$name" "$name"; done < files >> publish.batch
+                  printf 'put source/SHA256SUMS SHA256SUMS\n' >> publish.batch
+                  transfer publish.batch || fail publish
+                fi
+
+                # A new session reads every member back from the box. Verify-only never puts.
+                printf 'cd %s\n' "$BATCH" > restore.batch
+                while IFS= read -r name; do printf 'get %s restored/%s\n' "$name" "$name"; done < names >> restore.batch
+                transfer restore.batch || fail readback
+                rm key
+                cmp -s source/SHA256SUMS restored/SHA256SUMS || fail index
+                (cd restored && sha256sum -c SHA256SUMS >/dev/null) || fail readback
+                for bundle in restored/*.bundle; do
+                  [ -f "$bundle" ] || continue
+                  git bundle list-heads "$bundle" >/dev/null 2>&1 || fail bundle
+                done
+                if [ "$MODE" = publish ]; then
+                  printf '{"stream":"labspace-archives","wrote":"%s","verified":true,"at":"%s"}' "$BATCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /dev/termination-log
+                else
+                  printf '{"stream":"labspace-archives","skipped":"verify-only","verified":true}' > /dev/termination-log
+                fi
+      volumes:
+        - name: work
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: box
+          secret:
+            secretName: storage-box-labspace-archives  # pragma: allowlist secret -- object name
+            defaultMode: 0440
+            optional: false

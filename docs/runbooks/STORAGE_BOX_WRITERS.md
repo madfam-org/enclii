@@ -6,7 +6,7 @@
 > internal-devops RFC 0102 and `access/storage-box-runbook.md`. Policy:
 > `docs/PUBLIC_REPO_BOUNDARY.md` (repo-boundary contract).
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-26
 
 The operating organization's Hetzner Storage Box becomes a live second backup
 target (internal-devops RFC 0102, owner rulings of 2026-12-16):
@@ -59,6 +59,60 @@ password over SSH on port 23 and runs Hetzner's `install-ssh-key`, which writes
 the key in the formats both of the box's SSH services read. Over SFTP a
 subaccount sees its home directory as `/home`.
 
+## One-off archive batches
+
+The `labspace-archives` stream is a separate, unscheduled writer. It has its
+own subaccount, folder and `storage_box_labspace_archives_` Vault properties.
+Enrollment grants no upload authorization. It starts no Job and installs no
+standing credential projection. A conflicting home, externally accessible
+account or missing previous binding stops enrollment. Never reuse a stream
+credential to work around a refusal.
+
+1. Review the input in private. Use a flat directory with one to 32 regular
+   files and a `SHA256SUMS` file. Each line has a lowercase SHA-256 digest,
+   two spaces and a unique filename. Use ASCII letters, digits, underscores,
+   dots and hyphens with a letter or digit first. The complete packet must fit
+   in 80 MiB. Run the offline planner and compare its manifest hash with the
+   independently approved one.
+
+   ```bash
+   python3 scripts/prepare-storage-box-archive.py "$SOURCE_DIR" --batch "$UTC_DATE"
+   ```
+
+2. Plan `storage-writer-apply` with `--stream labspace-archives`. Confirm the
+   box, the dedicated home and the SSH-only settings before applying the
+   reviewed fingerprint. Confirm enrollment with a new dry run.
+3. Review the [dormant template](../../scripts/templates/storage-box-archive.yaml)
+   separately for this transfer. It lives outside the GitOps tree. After
+   enrollment, project the four explicit fields only for the transfer window.
+   Check a fresh Ready ExternalSecret before authorizing a Job. The egress
+   policy allows DNS and the Storage Box SSH port. Check for other policies
+   that might make the effective egress wider.
+4. Bind a new suspended Job to the reviewed `BATCH` date, `PACKET_SHA256`
+   and `MODE` of `publish` or `verify`. Inspect the admitted object, image,
+   mounts and account scope. Release only that Job, then feed the same
+   planner with `--emit-reviewed` and the exact packet digest directly to its
+   sole non-TTY stdin. Never log, redirect to disk or publish the packet.
+   The provider enrollment action cannot attach an input stream. Without an
+   approved private operator transport, stop after the plan. Any exceptional
+   access must be documented for that specific transfer.
+5. Check the successful Job and verified termination report. Publishing
+   reserves a new directory, uploads the manifest last and reads every member
+   back in a separate session. An existing directory blocks every put. An
+   interrupted write leaves a partial batch for review. Never delete or
+   overwrite it to force a retry. A separate `verify` Job can read and compare
+   an existing batch without writing or advancing its last-write date.
+6. Record the checksum, recovery evidence and outcome privately. Clean up
+   only projections and policies introduced for this operation. Keep the
+   original material until an independent restore is verified. A Job receipt
+   establishes byte equality at that time. A thin Git bundle still requires
+   its prerequisite objects for a full restore.
+
+The detail page counts only verified, successful uploads from the current
+enrollment. There is no periodic deadline for this stream. When no qualifying
+Job receipt remains, the page reports unmeasured. Retain the private receipt
+even after the cluster has collected the completed Job.
+
 ## Enroll a writer
 
 Tenant zero only, like every hetzner operation. Dry run, review, then apply the
@@ -84,7 +138,7 @@ Hetzner's network, read-write. The apply:
 3. logs in over SSH with the password, runs `install-ssh-key`, records every
    host key the box offers, and logs in again with the key alone to prove it;
 4. writes `username`, `host`, `known_hosts` and `state=ready` to Vault and
-   force-syncs the stream's ExternalSecrets.
+   force-syncs any standing ExternalSecrets for the stream.
 
 The reply lists the box's host-key fingerprints. Compare them with the ones
 Hetzner publishes for Storage Boxes if in doubt; they are pinned from here on.

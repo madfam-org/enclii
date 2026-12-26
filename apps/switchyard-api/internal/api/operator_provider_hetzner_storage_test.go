@@ -297,7 +297,7 @@ func TestHetznerStorageReadsOneBoxSectionBySection(t *testing.T) {
 		row := raw.(map[string]any)
 		streams[row["name"].(string)] = row
 	}
-	require.Len(t, streams, 4)
+	require.Len(t, streams, 5)
 	status := func(name string) string {
 		return streams[name]["freshness"].(map[string]any)["status"].(string)
 	}
@@ -305,6 +305,7 @@ func TestHetznerStorageReadsOneBoxSectionBySection(t *testing.T) {
 	require.Equal(t, "no_writer", status("longhorn"), "the backup target is S3, not this box")
 	require.Equal(t, "no_writer", status("cluster-state"))
 	require.Equal(t, "no_writer", status("secrets-backup"))
+	require.Equal(t, "no_writer", status(archiveStream))
 	require.Equal(t, true, streams["longhorn"]["present_on_box"])
 	require.Equal(t, false, streams["secrets-backup"]["present_on_box"])
 
