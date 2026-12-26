@@ -190,7 +190,7 @@ func (h *Handler) handleOpsReadOperation(ctx context.Context, domain, action, op
 	case "policy.violations":
 		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"}, operationNamespace(req, "default"))
 	case "policy.exceptions":
-		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "kyverno.io", Version: "v2", Resource: "policyexceptions"}, operationNamespace(req, "default"))
+		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, policyExceptionGVR, operationNamespace(req, "default"))
 	case "runners.arc":
 		return h.readDynamicOperatorResources(ctx, operation, domain, action, req, schema.GroupVersionResource{Group: "actions.github.com", Version: "v1alpha1", Resource: "autoscalingrunnersets"}, operationNamespace(req, "arc-runners"))
 	default:
