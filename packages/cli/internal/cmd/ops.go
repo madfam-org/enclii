@@ -216,6 +216,7 @@ func newOpsStorageCommand(cfg *config.Config) *cobra.Command {
 	cmd.AddCommand(newOpsStorageLocalDrillCommand())
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "pvc", "Inspect PVC/PV binding and attach state"))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "longhorn", "Inspect Longhorn volume health and scheduling"))
+	cmd.AddCommand(newOpsStoragePostgresBackupsCommand(cfg))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "backup-target", "Read Longhorn's backup settings (poll interval), the backup volumes in the off-site store and the recurring jobs"))
 	cmd.AddCommand(newOpsReadCommand(cfg, "storage", "r2-audit", "Audit R2 credentials: incomplete, shared, or mismatched buckets"))
 	cmd.AddCommand(newOpsActionCommand(cfg, "storage", "repair-plan", "Generate or apply a storage repair plan"))
@@ -333,6 +334,24 @@ func newOpsRunnersCommand(cfg *config.Config) *cobra.Command {
 	cmd := &cobra.Command{Use: "runners", Short: "ARC and CI runner workflows"}
 	cmd.AddCommand(newOpsReadCommand(cfg, "runners", "arc", "Inspect ARC runner scale sets and ephemeral runners"))
 	cmd.AddCommand(newOpsActionCommand(cfg, "runners", "drain", "Drain or pause runner capacity safely"))
+	return cmd
+}
+
+func newOpsStoragePostgresBackupsCommand(cfg *config.Config) *cobra.Command {
+	var flags operationFlags
+	cmd := &cobra.Command{
+		Use:   "postgres-backups CLUSTER --namespace NAMESPACE",
+		Short: "Read CloudNativePG backup timestamps and archiving status for one cluster",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(flags.namespace) == "" || strings.TrimSpace(args[0]) == "" {
+				return fmt.Errorf("a namespace and cluster name are required")
+			}
+			return runOperation(cmd, cfg, opsPath("storage", "postgres-backups"), "ops.storage.postgres-backups", flags, map[string]string{"target": args[0]})
+		},
+	}
+	addReadFlags(cmd, &flags)
+	cmd.Flags().StringVarP(&flags.namespace, "namespace", "n", "", "Kubernetes namespace of the database cluster")
 	return cmd
 }
 

@@ -107,6 +107,7 @@ The attachment node is where a workload mounts a volume. Storage hosts can be di
 | `enclii ops jobs list|trigger|suspend` | CronJob inspection, audited triggers and durable service-job holds; independent verified-target Jobs use the [closed API request](../../runbooks/ENCLII_VERIFIED_TARGET_JOBS.md) |
 | `enclii ops storage volumes|pvc|longhorn|repair-plan|settings-apply|prune-detached|storageclass-apply|r2-audit` | PVC/PV/Longhorn inspection, repair planning, CPU settings (O-5), orphan prune (O-4), StorageClass reconcile, R2 credential audit (incomplete, shared, or mismatched buckets) |
 | `enclii ops storage replica-placement` | Count replica hosts and model one host offline |
+| `enclii ops storage postgres-backups` | Read one database cluster's reported backup times and continuous archiving condition |
 | `enclii ops storage backup-target` | Read-only: Longhorn's backup settings (the poll interval among them), the backup volumes held in the off-site store with their backup counts, and the recurring jobs ([below](#ops-storage-backup-target)) |
 | `enclii ops secrets external|vault|refresh|sync|sync-sweep|rotate|vault-backfill` | ExternalSecrets and Vault readiness workflows |
 | `enclii ops addons backup-credential` | Server-side provisioning of the addon backup bucket and its bucket-scoped R2 credential into Vault; no human holds it ([below](#ops-addons-backup-credential)) |
@@ -908,6 +909,35 @@ token cannot grant a permission it does not itself hold).
 |------|-------------|
 | `--expect-plan` | `plan_hash` of the reviewed dry run; required with `--apply` |
 | `--rotate` | Mint a new token even though Vault holds one (pass it to the dry run and the apply) |
+
+## `ops storage postgres-backups`
+
+Read the [CloudNativePG Cluster status](https://cloudnative-pg.io/docs/1.29/cloudnative-pg.v1/#clusterstatus)
+for one named cluster in one namespace. Both are required. This platform
+operation makes a single Kubernetes GET with the existing Cluster permission.
+It does not connect to Postgres, read a storage object or run a backup.
+
+```sh
+enclii ops storage postgres-backups example-db -n example --json
+```
+
+Check `data.status` first. An unreadable or deleting Cluster, invalid timestamps,
+a malformed answer or no recorded backup time returns `unknown` without
+partial results. An `observed` result means the controller reported at least
+one backup timestamp. The timestamp can describe a failure alone.
+
+Compare `last_successful_backup` with `last_failed_backup` and `observed_at`.
+Check the age against the expected schedule. Fields the controller has not
+reported are omitted. Where available, `last_successful_backup_by_method`
+separates object store, plugin and volume snapshot observations.
+`first_recoverability_point` is the controller's earliest reported recovery
+point. `continuous_archiving` is True, False or Unknown.
+
+A scheduled resource can be synced without a successful backup. A volume
+snapshot cannot establish that an off-site database backup succeeded. A
+recent backup still requires an independent restore test to verify recovery.
+The report omits storage locations, condition messages, object contents and
+provider error text.
 
 ## `ops storage backup-target`
 
