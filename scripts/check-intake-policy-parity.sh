@@ -70,6 +70,27 @@ if [ "$src_count" -eq 0 ]; then
   exit 1
 fi
 
+# KV v2 subkeys has a separate ACL from data and metadata. The fixed
+# depth-one Coupler presence reader needs exactly one read-only grant.
+# Check the rendered policy source, so a comment cannot satisfy the gate.
+if ! awk '
+  /^cat >"\$POLICY_HCL" / { policy = 1; next }
+  /^EOF$/ { policy = 0 }
+  policy && $1 == "path" && $2 ~ /^"secret\/subkeys\// {
+    if ($2 ~ /[*+]/) bad = 1
+    if ($2 == "\"secret/subkeys/coupler\"") {
+      count++
+      if (NF != 3 || $3 != "{" || getline <= 0 ||
+          $0 !~ /^[[:space:]]*capabilities[[:space:]]*=[[:space:]]*\[[[:space:]]*"read"[[:space:]]*\][[:space:]]*$/ ||
+          getline <= 0 || $0 !~ /^[[:space:]]*}[[:space:]]*$/) bad = 1
+    }
+  }
+  END { exit (bad || count != 1) }
+' "$POLICY_SCRIPT"; then
+  echo 'FAIL: the Coupler presence reader requires exactly one read-only secret/subkeys/coupler grant and no subkeys wildcard.'
+  exit 1
+fi
+
 missing=$(comm -23 <(printf '%s\n' "$registry_paths") <(printf '%s\n' "$policy_paths") || true)
 missing_src=$(comm -23 <(printf '%s\n' "$gosrc_paths") <(printf '%s\n' "$policy_paths") || true)
 

@@ -761,6 +761,9 @@ path "secret/data/curata/*" {
 path "secret/metadata/curata/*" {
   capabilities = ["read", "list"]
 }
+path "secret/subkeys/coupler" {
+  capabilities = ["read"]
+}
 EOF
 
 log "Writing Vault policy ${POLICY_NAME}..."
