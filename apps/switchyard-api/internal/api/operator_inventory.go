@@ -19,6 +19,11 @@ func (h *Handler) readPlatformInventory(ctx context.Context, action, operation s
 	var data any
 	var err error
 	switch action {
+	case "alert-rules":
+		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.alert-rules" {
+			return operatorReadFailed("ops.inventory.alert-rules", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
+		}
+		data = h.inventoryAlertRules(ctx)
 	case "write-drain":
 		if !req.DryRun || len(req.Scope) != 0 || len(req.Args) != 0 || operation != "ops.inventory.write-drain" {
 			return operatorReadFailed("ops.inventory.write-drain", "inventory", action, errors.New("fixed inventory read requires an unscoped dry run"))
