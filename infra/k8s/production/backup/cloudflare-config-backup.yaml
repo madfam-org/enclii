@@ -4,7 +4,7 @@
 # Architecture: Single container (aws-cli, which includes curl) exports DNS records,
 #               tunnel list, and tunnel configs via Cloudflare API, then uploads to R2.
 #
-# Schedule: 1:15 AM UTC daily
+# Schedule: 01:15 controller-local time daily
 #
 # Usage:
 #   1. Create cloudflare-api-credentials secret (see cloudflare-api-secrets.yaml.template)

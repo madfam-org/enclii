@@ -92,7 +92,7 @@ var storageBoxWriters = map[string]storageBoxWriter{
 		Stream:          "cluster-state",
 		VaultPrefix:     "storage_box_cluster_state_",
 		ExternalSecrets: []string{"storage-box-cluster-state"},
-		Consumer:        "the storage-box-cluster-state CronJob (03:15 UTC), which copies the day's k3s datastore archive",
+		Consumer:        "the storage-box-cluster-state CronJob (03:15 controller-local time), which copies the newest dated k3s datastore archive",
 		MaxAge:          26 * time.Hour,
 	},
 }

@@ -14,7 +14,7 @@
 > missing Enclii adapter gap.
 
 
-> **Last Updated:** 2026-10-07
+> **Last Updated:** 2026-12-26
 > **Owner:** Platform oncall
 > **Scope:** In-cluster Postgres (`data/postgres`), single-node today
 > **P1.1 deliverable** — moves Postgres RPO from 24h (daily `pg_dump`) to ~1min.
@@ -23,6 +23,11 @@
 ---
 
 ## 1. How it works (one screen)
+
+Check the jobs with `enclii ops jobs list -n data --json` before planning a
+maintenance window. The full and differential jobs use the Kubernetes
+controller manager's local time. Check the [reported schedule zone](../cli/commands/ops.md#cronjob-schedule-times)
+and compare the two most recent status timestamps for each job.
 
 ```
   Postgres (data/postgres, primary)
@@ -40,8 +45,8 @@
 
   Scheduled (CronJobs in data namespace):
     pgbackrest-check       */15 * * * *  (every 15 min)
-    pgbackrest-backup-diff 0 2 * * 1-6   (Mon-Sat 02:00 UTC)
-    pgbackrest-backup-full 0 2 * * 0     (Sunday 02:00 UTC)
+    pgbackrest-backup-diff 0 2 * * 1-6   (Mon-Sat 02:00 controller-local)
+    pgbackrest-backup-full 0 2 * * 0     (Sunday 02:00 controller-local)
 
   Alerts (prometheus-rules ConfigMap in
   infra/k8s/production/monitoring/prometheus.yaml; rewritten 2026-09-24
@@ -167,7 +172,7 @@ a fresh stanza — see `pgbackrest --help stanza-upgrade`.
 
 ### Step 4 — Force a first full backup
 
-Don't wait for Sunday 02:00 UTC:
+During initial setup, take the first full backup before the next Sunday run.
 
 ```bash
 kubectl -n data exec deploy/postgres -c pgbackrest -- \

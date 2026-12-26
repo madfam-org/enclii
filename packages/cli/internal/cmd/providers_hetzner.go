@@ -118,7 +118,7 @@ and syncs the writer's ExternalSecrets.
     finish; Vault holds its credential) or "noop" (already enrolled).
   - A subaccount labelled for the stream whose password Vault does not hold is
     refused: Enclii never resets or deletes a subaccount.
-  - cluster-state starts writing at its next run (03:15 UTC). pgbackrest repo2
+  - cluster-state runs at 03:15 controller-local time. pgbackrest repo2
     is turned on by a separate change that restarts Postgres with it.
 
 Examples:

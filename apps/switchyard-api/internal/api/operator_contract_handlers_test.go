@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/madfam-org/enclii/apps/switchyard-api/internal/config"
@@ -216,6 +217,75 @@ func TestHandleOpsAppsRetireApplyDeletesApplicationWithOrphanPropagation(t *test
 
 	_, err = dynClient.Resource(argoApplicationGVR).Namespace("argocd").Get(context.Background(), "legacy-crm", metav1.GetOptions{})
 	require.True(t, k8serrors.IsNotFound(err))
+}
+
+func TestHandleOpsJobsListTimeZones(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	utc, regional, suspended := "Etc/UTC", "America/Mexico_City", true
+	last := metav1.NewTime(time.Date(2026, time.July, 6, 1, 0, 0, 0, time.UTC))
+	job := func(name string, zone *string) *batchv1.CronJob {
+		return &batchv1.CronJob{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "test"},
+			Spec:       batchv1.CronJobSpec{Schedule: "0 2 * * *", TimeZone: zone},
+		}
+	}
+	local := job("local", nil)
+	local.Status.LastScheduleTime = &last
+	local.Status.Active = []corev1.ObjectReference{{Name: "active-job"}}
+	regionalJob := job("regional", &regional)
+	regionalJob.Spec.Suspend = &suspended
+	client := k8sfake.NewSimpleClientset(job("utc", &utc), regionalJob, local)
+	handler := &Handler{k8sClient: &k8sclient.Client{KubeClient: client}}
+	router := gin.New()
+	router.POST("/v1/ops/:domain/:action", handler.HandleOpsOperation)
+
+	for _, tc := range []struct {
+		target string
+		verb   string
+		names  []string
+		zones  []any
+	}{
+		{"", "list", []string{"local", "regional", "utc"}, []any{nil, regional, utc}},
+		{"regional", "get", []string{"regional"}, []any{regional}},
+		{"local", "get", []string{"local"}, []any{nil}},
+	} {
+		t.Run(tc.verb+"_"+tc.target, func(t *testing.T) {
+			client.ClearActions()
+			body, err := json.Marshal(operatorOperationRequest{
+				Operation: "ops.jobs.list", DryRun: true,
+				Scope: map[string]string{"namespace": "test"},
+				Args:  map[string]string{"target": tc.target},
+			})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/v1/ops/jobs/list", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var reply struct {
+				Data struct{ CronJobs []map[string]any }
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+			require.Len(t, reply.Data.CronJobs, len(tc.names))
+			for i, row := range reply.Data.CronJobs {
+				assert.Equal(t, tc.names[i], row["name"])
+				assert.Equal(t, "0 2 * * *", row["schedule"])
+				require.Contains(t, row, "timeZone")
+				assert.Equal(t, tc.zones[i], row["timeZone"])
+				assert.Equal(t, tc.names[i] == "regional", row["suspended"])
+				if tc.names[i] == "local" {
+					assert.Equal(t, "2026-07-06T01:00:00Z", row["lastScheduleTime"])
+					assert.Equal(t, []any{"active-job"}, row["active"])
+					assert.NotContains(t, row, "lastSuccessfulTime")
+				}
+			}
+			actions := client.Actions()
+			require.Len(t, actions, 1)
+			assert.Equal(t, tc.verb, actions[0].GetVerb())
+			assert.Equal(t, "test", actions[0].GetNamespace())
+			assert.Equal(t, "cronjobs", actions[0].GetResource().Resource)
+		})
+	}
 }
 
 func TestHandleOpsJobsTriggerApplyUsesCronJobTemplate(t *testing.T) {

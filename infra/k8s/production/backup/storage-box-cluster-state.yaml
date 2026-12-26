@@ -11,7 +11,7 @@
 #
 # Why a copy job and not a second upload in k3s-datastore-backup: that job is
 # privileged (hostPID, nsenter) and its PolicyException covers it alone. This
-# one is unprivileged and runs after it (01:30 UTC + upload); it refuses to
+# one is unprivileged and runs after it (01:30 controller-local + upload); it refuses to
 # copy an archive older than yesterday, so a failed k3s backup shows up here
 # as a failed write, never as a fresh-looking copy of an old file.
 #
@@ -176,8 +176,8 @@ metadata:
     app.kubernetes.io/part-of: enclii
     enclii.dev/storage-box-stream: cluster-state
 spec:
-  # 03:15 UTC: after k3s-datastore-backup (01:30, which may wait up to 3 h for
-  # the control-plane node) has usually uploaded the day's archive.
+  # Both jobs use controller-local time. The 01:30 datastore backup usually
+  # finishes by 03:15 but may wait up to 3 h for the control-plane node.
   schedule: "15 3 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
