@@ -214,8 +214,17 @@ spec:
                   # No ON_ERROR_STOP: pg_dumpall output is not transactional,
                   # and the bootstrap role always "already exists". Errors are
                   # collected and judged against the allowlist instead.
-                  gunzip -c /shared/backup.sql.gz | ${PSQL} -d postgres -q >/dev/null 2>/tmp/restore.err || true
-                  grep -E '^(psql:.*)?ERROR: ' /tmp/restore.err | grep -v -E "${RESTORE_ERROR_ALLOWLIST}" > /tmp/unexpected.err || true
+                  # A broken stream or client can leave enough tables to pass
+                  # the inventory checks. Require both commands to finish.
+                  gunzip -c /shared/backup.sql.gz | ${PSQL} -d postgres -q >/dev/null 2>/tmp/restore.err \
+                    || fail "dump decompression or psql failed"
+                  # No matches is success. An invalid filter, read error or
+                  # fatal diagnostic must never look like an empty error list.
+                  awk -v allow="${RESTORE_ERROR_ALLOWLIST}" '
+                    BEGIN { if ("" ~ allow) exit 1 }
+                    /^(psql:.*)?(FATAL|PANIC):/ { exit 1 }
+                    /^(psql:.*)?ERROR:/ && $0 !~ allow { print }
+                  ' /tmp/restore.err > /tmp/unexpected.err || fail "cannot verify restore diagnostics"
                   if [ -s /tmp/unexpected.err ]; then
                     echo "  Unexpected restore errors: $(wc -l < /tmp/unexpected.err)"
                     sed -n '1,40p' /tmp/unexpected.err
@@ -226,18 +235,22 @@ spec:
                   Q="${PSQL} -v ON_ERROR_STOP=1 -tA"
                   MISSING=0
                   while read -r DB; do
-                    if [ "$(${Q} -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '${DB}'")" != "1" ]; then
+                    FOUND=$(${Q} -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '${DB}'") \
+                      || fail "cannot check declared database ${DB}"
+                    if [ "${FOUND}" != "1" ]; then
                       echo "  MISSING database: ${DB}"; MISSING=$((MISSING + 1))
                     fi
                   done < /tmp/expected-dbs.txt
                   [ "${MISSING}" -eq 0 ] || fail "${MISSING} declared databases are missing after restore"
                   TABLE_COUNT=0
-                  for DB_NAME in $(${Q} -d postgres -c "SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY 1"); do
+                  ${Q} -d postgres -c "SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY 1" \
+                    > /tmp/restored-dbs.txt || fail "cannot list restored databases"
+                  while IFS= read -r DB_NAME; do
                     DB_TABLES=$(${Q} -d "${DB_NAME}" -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'") \
                       || fail "cannot query restored database ${DB_NAME}"
                     echo "  ${DB_NAME}: ${DB_TABLES} user tables"
                     TABLE_COUNT=$((TABLE_COUNT + DB_TABLES))
-                  done
+                  done < /tmp/restored-dbs.txt
                   echo "  User tables found: ${TABLE_COUNT}"
                   [ "${TABLE_COUNT}" -ge "${MIN_USER_TABLES}" ] || fail "only ${TABLE_COUNT} user tables restored (< ${MIN_USER_TABLES})"
                   echo "  Restored cluster size: $(du -sh "${PGDATA}" | cut -f1)"
