@@ -66,6 +66,7 @@ REQUIRED = {
     "monitoring blind on a node": ("NodeExporterMissing", {"warning"}),
     "object-state rules blind": ("KubeStateMetricsDown", {"critical"}),
     "volume full": ("PersistentVolumeFillingUp", {"warning", "critical"}),
+    "volume expansion stalled": ("PersistentVolumeExpansionStalled", {"warning"}),
     "platform crash loop": ("PlatformPodCrashLooping", {"critical"}),
     "backup CronJob failed": ("BackupCronJobFailed", {"critical"}),
     "public certificate expiry": ("ProbedTLSCertificateExpiring", {"warning", "critical"}),
@@ -294,6 +295,61 @@ def test_promtool_volume_rules():
               exp_annotations: {summary: "PVC monitoring/full is 97% full"}
             - exp_labels: {severity: critical, service: storage, category: disk-capacity, namespace: monitoring, persistentvolumeclaim: full}
               exp_annotations: {summary: "PVC monitoring/full is 97% full"}
+        """,
+    ))
+
+
+def test_promtool_stalled_expansion_matches_only_the_bound_volume():
+    # Same claim name in two namespaces, duplicate scrapes of the smaller
+    # volume, a pending claim and a missing PV. Only a sustained shortfall
+    # on a bound claim warns. The warning clears when the PV catches up.
+    _run_promtool(_test(
+        """
+        - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="app",persistentvolumeclaim="db"}'
+          values: '16x70'
+        - series: 'kube_persistentvolumeclaim_info{namespace="app",persistentvolumeclaim="db",volumename="vol-a"}'
+          values: '1x70'
+        - series: 'kube_persistentvolumeclaim_status_phase{namespace="app",persistentvolumeclaim="db",phase="Bound"}'
+          values: '1x70'
+        - series: 'kube_persistentvolume_capacity_bytes{persistentvolume="vol-a",instance="first"}'
+          values: '10x62 16x7'
+        - series: 'kube_persistentvolume_capacity_bytes{persistentvolume="vol-a",instance="second"}'
+          values: '10x62 16x7'
+        - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="other",persistentvolumeclaim="db"}'
+          values: '30x70'
+        - series: 'kube_persistentvolumeclaim_info{namespace="other",persistentvolumeclaim="db",volumename="vol-b"}'
+          values: '1x70'
+        - series: 'kube_persistentvolumeclaim_status_phase{namespace="other",persistentvolumeclaim="db",phase="Bound"}'
+          values: '1x70'
+        - series: 'kube_persistentvolume_capacity_bytes{persistentvolume="vol-b"}'
+          values: '30x70'
+        - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="app",persistentvolumeclaim="pending"}'
+          values: '50x70'
+        - series: 'kube_persistentvolumeclaim_info{namespace="app",persistentvolumeclaim="pending",volumename="vol-c"}'
+          values: '1x70'
+        - series: 'kube_persistentvolumeclaim_status_phase{namespace="app",persistentvolumeclaim="pending",phase="Bound"}'
+          values: '0x70'
+        - series: 'kube_persistentvolume_capacity_bytes{persistentvolume="vol-c"}'
+          values: '10x70'
+        - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="app",persistentvolumeclaim="missing"}'
+          values: '90x70'
+        - series: 'kube_persistentvolumeclaim_info{namespace="app",persistentvolumeclaim="missing",volumename="vol-d"}'
+          values: '1x70'
+        - series: 'kube_persistentvolumeclaim_status_phase{namespace="app",persistentvolumeclaim="missing",phase="Bound"}'
+          values: '1x70'
+        """,
+        """
+        - eval_time: 59m
+          alertname: PersistentVolumeExpansionStalled
+          exp_alerts: []
+        - eval_time: 61m
+          alertname: PersistentVolumeExpansionStalled
+          exp_alerts:
+            - exp_labels: {namespace: app, persistentvolumeclaim: db, severity: warning, service: storage, category: disk-capacity}
+              exp_annotations: {summary: "PVC app/db expansion has stalled"}
+        - eval_time: 65m
+          alertname: PersistentVolumeExpansionStalled
+          exp_alerts: []
         """,
     ))
 
