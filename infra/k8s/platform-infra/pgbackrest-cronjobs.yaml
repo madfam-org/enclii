@@ -7,8 +7,8 @@
 #                             reachable. Its signal is the CronJob's last
 #                             successful time (kube-state-metrics), alerted
 #                             by PgBackRestCheckNotSucceeding.
-#   2. pgbackrest-backup-full  - Sunday 02:00 UTC; full backup (keep 7).
-#   3. pgbackrest-backup-diff  - Mon-Sat 02:00 UTC; differential (keep 3).
+#   2. pgbackrest-backup-full  - Sunday 02:00 controller-local time (keep 7).
+#   3. pgbackrest-backup-diff  - Mon-Sat 02:00 controller-local time (keep 3).
 #
 # Design notes:
 #   - All three exec into the running Postgres pod via kubectl. We avoid
@@ -225,7 +225,7 @@ metadata:
     app.kubernetes.io/component: backup-full
     app.kubernetes.io/part-of: enclii
 spec:
-  # Sunday 02:00 UTC — off-peak for most timezones we care about.
+  # Sunday 02:00 in the controller manager’s local time zone.
   schedule: "0 2 * * 0"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
@@ -278,7 +278,7 @@ spec:
               emptyDir:
                 sizeLimit: 32Mi
 ---
-# Differential backup — Mon-Sat 02:00 UTC.
+# Differential backup runs Mon-Sat at 02:00 controller-local time.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

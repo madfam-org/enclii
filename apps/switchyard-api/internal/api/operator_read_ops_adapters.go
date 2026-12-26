@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -732,15 +733,15 @@ func (h *Handler) readCronJobs(ctx context.Context, req operatorOperationRequest
 		if err != nil {
 			return nil, err
 		}
-		items = []gin.H{cronJobSummary(cronJob.Name, cronJob.Namespace, cronJob.Labels, cronJob.Spec.Schedule, cronJob.Spec.Suspend, cronJob.Status.Active, cronJob.Status.LastScheduleTime, cronJob.Status.LastSuccessfulTime)}
+		items = []gin.H{cronJobSummary(cronJob)}
 	} else {
 		list, err := h.opsKubeClient().BatchV1().CronJobs(namespace).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return nil, err
 		}
 		items = make([]gin.H, 0, len(list.Items))
-		for _, cronJob := range list.Items {
-			items = append(items, cronJobSummary(cronJob.Name, cronJob.Namespace, cronJob.Labels, cronJob.Spec.Schedule, cronJob.Spec.Suspend, cronJob.Status.Active, cronJob.Status.LastScheduleTime, cronJob.Status.LastSuccessfulTime))
+		for i := range list.Items {
+			items = append(items, cronJobSummary(&list.Items[i]))
 		}
 	}
 	sort.Slice(items, func(left, right int) bool {
@@ -749,29 +750,27 @@ func (h *Handler) readCronJobs(ctx context.Context, req operatorOperationRequest
 	return gin.H{"namespace": namespace, "target": target, "cronJobs": items, "count": len(items)}, nil
 }
 
-func cronJobSummary(name, namespace string, labels map[string]string, schedule string, suspend *bool, activeRefs []corev1.ObjectReference, lastScheduleTime, lastSuccessfulTime *metav1.Time) gin.H {
-	active := make([]string, 0, len(activeRefs))
-	for _, ref := range activeRefs {
+func cronJobSummary(job *batchv1.CronJob) gin.H {
+	active := make([]string, 0, len(job.Status.Active))
+	for _, ref := range job.Status.Active {
 		active = append(active, ref.Name)
 	}
-	suspended := false
-	if suspend != nil {
-		suspended = *suspend
-	}
 	out := gin.H{
-		"name":        name,
-		"namespace":   namespace,
-		"labels":      labels,
-		"schedule":    schedule,
-		"suspended":   suspended,
+		"name":      job.Name,
+		"namespace": job.Namespace,
+		"labels":    job.Labels,
+		"schedule":  job.Spec.Schedule,
+		// A nil zone means controller-local time, even when status timestamps use UTC.
+		"timeZone":    job.Spec.TimeZone,
+		"suspended":   job.Spec.Suspend != nil && *job.Spec.Suspend,
 		"active":      active,
 		"activeCount": len(active),
 	}
-	if lastScheduleTime != nil {
-		out["lastScheduleTime"] = lastScheduleTime.Time.Format(time.RFC3339)
+	if last := job.Status.LastScheduleTime; last != nil {
+		out["lastScheduleTime"] = last.Time.Format(time.RFC3339)
 	}
-	if lastSuccessfulTime != nil {
-		out["lastSuccessfulTime"] = lastSuccessfulTime.Time.Format(time.RFC3339)
+	if last := job.Status.LastSuccessfulTime; last != nil {
+		out["lastSuccessfulTime"] = last.Time.Format(time.RFC3339)
 	}
 	return out
 }

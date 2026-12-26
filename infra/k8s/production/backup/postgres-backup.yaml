@@ -118,7 +118,7 @@ metadata:
     app.kubernetes.io/component: backup
     app.kubernetes.io/part-of: enclii
 spec:
-  # Run daily at 3 AM UTC
+  # Run daily at 03:00 controller-local time
   schedule: "0 3 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3

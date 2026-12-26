@@ -36,7 +36,7 @@ enclii secrets intake enclii/hetzner-storage-write   # Console permission "Read 
 | Stream | Box folder | Writer (namespace `data`) | When | Credential (Vault `secret/enclii`) | Projected to |
 |--------|------------|---------------------------|------|------------------------------------|--------------|
 | `pgbackrest` | `/pgbackrest` | Postgres `archive_command` (WAL, continuous) and CronJob `pgbackrest-backup-repo2` | WAL as written; backup 03:30 UTC (full Sunday, diff otherwise) | `storage_box_pgbackrest_*` | Secrets `pgbackrest-repo2` (env) and `pgbackrest-repo2-ssh` (key files) |
-| `cluster-state` | `/cluster-state` | CronJob `storage-box-cluster-state`: copies the day's k3s datastore archive from R2 | 03:15 UTC | `storage_box_cluster_state_*` | Secret `storage-box-cluster-state` |
+| `cluster-state` | `/cluster-state` | CronJob `storage-box-cluster-state`: copies the newest dated k3s datastore archive from R2 | 03:15 controller-local time | `storage_box_cluster_state_*` | Secret `storage-box-cluster-state` |
 
 `longhorn` and `secrets-backup` have no writer; the page keeps reporting them
 as `no_writer`.
@@ -160,8 +160,10 @@ Network: switchyard-api reaches the box on TCP 23
 
 ## Cluster-state: after enrollment
 
-Nothing else to do: the next 03:15 UTC run of `storage-box-cluster-state`
-copies the newest dated archive (`k3s-YYYYMMDD.tar.gz`) and keeps the newest
+Check `enclii ops jobs list storage-box-cluster-state -n data --json` for the
+[configured time zone](../cli/commands/ops.md#cronjob-schedule-times) and most
+recent successful run. The controller schedules the job at 03:15 local time.
+The next run copies the newest dated archive (`k3s-YYYYMMDD.tar.gz`) and keeps the newest
 14 on the box. It refuses to copy an archive older than yesterday, so a broken
 `k3s-datastore-backup` shows up as a failed write here, not as a fresh copy of
 an old file. The archive holds the k3s datastore, and with it the cluster's

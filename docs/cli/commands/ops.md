@@ -120,6 +120,19 @@ The attachment node is where a workload mounts a volume. Storage hosts can be di
 | `enclii ops policy violations|exceptions|waiver-plan|cosign-enable` | Kyverno policy visibility, waivers, cosign namespace enforce (O-11) |
 | `enclii ops runners arc|drain` | ARC runner-set inspection and drain planning |
 
+## CronJob schedule times
+
+`enclii ops jobs list -n example --json` returns each job's `schedule` and
+`timeZone` in `data.cronJobs`. Add a job name after `list` to check one job.
+
+- A named zone such as `Etc/UTC` is the job's explicit `spec.timeZone`.
+- A JSON `null` means the controller manager uses its own local time zone.
+- An absent field means this server did not report the setting.
+
+Compare `lastScheduleTime` and `lastSuccessfulTime` as timestamps with offsets.
+A timestamp ending in `Z` identifies an instant. It does not establish the time
+zone of the next scheduled run. See [Kubernetes CronJob time zones](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#time-zones).
+
 ## Examples
 
 ```bash

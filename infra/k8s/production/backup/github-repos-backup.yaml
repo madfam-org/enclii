@@ -4,7 +4,7 @@
 # Architecture: initContainer (alpine/git) clones + bundles all org repos →
 #               main container (aws-cli) uploads bundles to R2
 #
-# Schedule: 1:00 AM UTC daily
+# Schedule: 01:00 controller-local time daily
 #
 # Usage:
 #   1. Create github-backup-credentials secret (see github-backup-secrets.yaml.template)
