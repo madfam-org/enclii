@@ -267,6 +267,14 @@ spec:
                 # haven't been provisioned yet. pgBackRest backups will
                 # fail loudly in that state, but the main DB stays up.
                 optional: true
+            # repo2, the Storage Box over SFTP (RFC 0102 IR-10). Every repo2
+            # option comes from this Secret, which exists only once Enclii has
+            # enrolled the pgbackrest writer (pgbackrest-repo2.externalsecret.yaml).
+            # Absent, Postgres archives to repo1 only. Read at pod start, so
+            # repo2 takes effect at the first restart after enrollment.
+            - secretRef:
+                name: pgbackrest-repo2
+                optional: true
           # WAL archiving config passed via individual -c flags (the
           # alternative path the prior comment recommended). The
           # /etc/postgresql/conf.d/wal-archive.conf file is still
@@ -347,6 +355,10 @@ spec:
               mountPath: /var/lib/pgbackrest
             - name: pgbackrest-logs
               mountPath: /var/log/pgbackrest
+            # repo2's key and known hosts (empty until enrollment).
+            - name: pgbackrest-repo2-ssh
+              mountPath: /etc/pgbackrest-repo2
+              readOnly: true
             - name: postgres-wal-config
               mountPath: /etc/postgresql/conf.d/wal-archive.conf
               subPath: wal-archive.conf
@@ -445,6 +457,23 @@ spec:
               set -e
               echo "[$(date -Iseconds)] pgbackrest sidecar starting"
               echo "[$(date -Iseconds)] version: $(pgbackrest version)"
+              # repo2 (the Storage Box, RFC 0102 IR-10): a pod that loads it
+              # creates its stanza at start, so archive-push reaches repo2 from
+              # the first WAL segment instead of failing until the nightly
+              # repo2 backup. stanza-create is idempotent: it validates repo1's
+              # stanza and creates the missing one. Postgres may still be
+              # starting, so retry for two minutes; a failure is only logged
+              # (pgbackrest-backup-repo2 runs stanza-create again).
+              if [ "${PGBACKREST_REPO2_TYPE:-}" = "sftp" ]; then
+                for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                  if pgbackrest --stanza=main --log-level-console=info stanza-create; then
+                    echo "[$(date -Iseconds)] repo2 stanza ready"
+                    break
+                  fi
+                  echo "[$(date -Iseconds)] stanza-create attempt ${attempt} failed; retrying"
+                  sleep 10
+                done
+              fi
               while true; do
                 if pgbackrest --stanza=main check >/dev/null 2>&1; then
                   touch /tmp/pgbackrest-healthy
@@ -499,6 +528,10 @@ spec:
                 # haven't been provisioned yet. pgBackRest backups will
                 # fail loudly in that state, but the main DB stays up.
                 optional: true
+            # repo2 (Storage Box); see the postgres container above.
+            - secretRef:
+                name: pgbackrest-repo2
+                optional: true
           volumeMounts:
             # Need PGDATA access for `check` / `backup` / `restore` commands.
             - name: postgres-storage
@@ -514,6 +547,9 @@ spec:
               mountPath: /var/log/pgbackrest
             - name: pgbackrest-tmp
               mountPath: /tmp
+            - name: pgbackrest-repo2-ssh
+              mountPath: /etc/pgbackrest-repo2
+              readOnly: true
             # Shared with postgres container — sidecar reads the
             # libpq unix socket created by postgres at /.s.PGSQL.5432.
             - name: postgres-socket
@@ -596,6 +632,15 @@ spec:
         - name: pgbackrest-tmp
           emptyDir:
             sizeLimit: 64Mi
+        # repo2's SSH material (pgbackrest-repo2.externalsecret.yaml). Optional:
+        # an empty directory until Enclii enrolls the pgbackrest writer. 0440
+        # with the pod's fsGroup 999, so both containers (uid 999) read it and
+        # nobody else in the pod does.
+        - name: pgbackrest-repo2-ssh
+          secret:
+            secretName: pgbackrest-repo2-ssh  # pragma: allowlist secret -- Secret object name, not a credential
+            optional: true
+            defaultMode: 0440
         # Shared between postgres + pgbackrest sidecar so the latter
         # can reach the libpq unix socket. Memory medium keeps the
         # socket inode in tmpfs (no PVC round-trip).
