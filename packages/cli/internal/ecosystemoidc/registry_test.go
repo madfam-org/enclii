@@ -112,6 +112,39 @@ func TestEveryPlatformIntakeTargetExistsInSwitchyardRegistry(t *testing.T) {
 	}
 }
 
+func TestLoadRegistry_MoneyMovesKarafiel(t *testing.T) {
+	reg, err := LoadRegistry("")
+	require.NoError(t, err)
+	const name = "money-moves-karafiel"
+	const scope = "karafiel:money-moves-read"
+	p, ok := reg.Platforms[name]
+	require.True(t, ok)
+	require.NoError(t, validatePlatform(p))
+	assert.Equal(t, "money-moves/karafiel-client", p.IntakeTarget)
+	assert.Empty(t, p.SessionIntakeTarget)
+	assert.Nil(t, p.LocalDelivery)
+	assert.Equal(t, map[string]string{
+		"karafiel_client_id":     "client_id",
+		"karafiel_client_secret": "client_secret",
+	}, p.IntakeKeyMap)
+	c := p.JanuaClient
+	assert.Equal(t, name, c.Name)
+	assert.Equal(t, name, c.ClientKey)
+	assert.Equal(t, "karafiel-api", c.Audience)
+	assert.Equal(t, "1a6233ef-185f-43ee-9181-e2591fbb2643", c.OrganizationID)
+	assert.Equal(t, []string{scope}, c.AllowedScopes)
+	assert.Equal(t, []string{"client_credentials"}, c.GrantTypes)
+	assert.Empty(t, c.RedirectURIs)
+	require.NotNil(t, c.IsConfidential)
+	assert.True(t, c.confidential())
+	for other, platform := range reg.Platforms {
+		if other != name {
+			assert.NotContains(t, platform.JanuaClient.AllowedScopes, scope, other)
+			assert.NotEqual(t, p.IntakeTarget, platform.IntakeTarget, other)
+		}
+	}
+}
+
 func TestLoadRegistry_nautaBothClientsPinned(t *testing.T) {
 	reg, err := LoadRegistry("")
 	require.NoError(t, err)
@@ -1173,7 +1206,7 @@ func TestReviewedRegistryGrantKindsDoNotDependOnTenant(t *testing.T) {
 		}
 	}
 	require.Equal(t, 33, humans)   // Includes the analytics screens' staff sign-in (RFC 0104 INV-46). Includes the two isolated Karafiel staging login clients, the eight SSO wave 1 clients, forj-web, crea-portal, Nuit One, Polygloss, Curata, Kalya and the Yantra4D admin panel.
-	require.Equal(t, 52, machines) // Includes the ops agents' CEQ brand kits sync client (internal-devops RFC 0110 DL-4). Includes Karafiel's reader of Dhanam's brand directory (RFC 0083). Includes the ops agents' Kalya premises reader (internal-devops RFC 0105). Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2), Nauta's converge-dash estate census reader (RFC 0094 P4) and the thirteen RFC 0051 COGS MCP consumer clients.
+	require.Equal(t, 53, machines) // Includes the Money Moves corporate status reader. Includes the ops agents' CEQ brand kits sync client (internal-devops RFC 0110 DL-4). Includes Karafiel's reader of Dhanam's brand directory (RFC 0083). Includes the ops agents' Kalya premises reader (internal-devops RFC 0105). Includes the CEQ CPU worker (RFC 0061) and the three Panal publishers (Karafiel, Avala, Dhanam → Nauta). Includes the three RFC 0050 COGS writer/reader edges (HCM → Nauta, HCM → Dhanam, Pravara → Dhanam), Karafiel's bank-ledger reader and scheduled-payments writer, Selva's cost-events writer, the two PhyndCRM native MCP readers (Selva, ops agents), Tulana's Dhanam COGS MCP reader, Nauta's three COGS MCP readers for MADFAM's Lean Canvas (RFC 0081 C2), Nauta's converge-dash estate census reader (RFC 0094 P4) and the thirteen RFC 0051 COGS MCP consumer clients.
 	p := reg.Platforms["selva-yantra4d"]
 	require.Empty(t, p.JanuaClient.OrganizationID)
 	kind, err := p.JanuaClient.kind()
