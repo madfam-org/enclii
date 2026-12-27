@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -200,17 +201,93 @@ func (l *labCluster) remove(ctx context.Context, target drillTarget, opts metav1
 	return l.Resource(target.Resource).Namespace(target.Namespace).Delete(ctx, target.Name, opts)
 }
 
-func (l *labCluster) absent(ctx context.Context, target drillTarget) error {
-	return wait.PollUntilContextTimeout(ctx, 150*time.Millisecond, 20*time.Second, true, func(ctx context.Context) (bool, error) {
-		live, err := l.Get(ctx, target.Resource, target.Namespace, target.Name)
+// The v1.28 garbage collector discovers new resource types every 30s.
+// A successful LIST during seed only proves the API server serves the CRD.
+// Allow two discovery periods plus a margin for these two types only, and
+// only while the same deleting object is waiting on the orphan finalizer.
+// Never repeat the DELETE or remove a finalizer here.
+func waitLabAbsent(ctx context.Context, target drillTarget, get func(context.Context) (*unstructured.Unstructured, error)) error {
+	const standard = 20 * time.Second
+	limit := standard
+	if target.Resource == ApplicationsResource || target.Resource == AppProjectsResource {
+		limit = 65 * time.Second
+	}
+	start := time.Now()
+	return wait.PollUntilContextTimeout(ctx, 150*time.Millisecond, limit, true, func(ctx context.Context) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		live, err := get(ctx)
 		if apierrors.IsNotFound(err) {
 			return true, nil
 		}
-		if err != nil || live.GetUID() != target.UID {
+		if err != nil || live == nil || target.UID == "" || live.GetUID() != target.UID {
 			return false, errDrillHold
+		}
+		if time.Since(start) >= standard {
+			finalizers := live.GetFinalizers()
+			if live.GetDeletionTimestamp() == nil || len(finalizers) != 1 || finalizers[0] != metav1.FinalizerOrphanDependents {
+				return false, errDrillHold
+			}
 		}
 		return false, nil
 	})
+}
+
+func TestRetirementLabDiscovery(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		parent int
+		after  time.Duration
+		change string
+		want   error
+	}{
+		{"application after discovery", 0, 30 * time.Second, "absent", nil},
+		{"project after second discovery", 5, 60 * time.Second, "absent", nil},
+		{"unchanged service deadline", 1, 30 * time.Second, "absent", context.DeadlineExceeded},
+		{"stalled discovery", 0, 70 * time.Second, "absent", context.DeadlineExceeded},
+		{"foreign finalizer", 0, 21 * time.Second, "foreign", errDrillHold},
+		{"not deleting", 5, 21 * time.Second, "active", errDrillHold},
+		{"replacement", 0, 25 * time.Second, "replace", errDrillHold},
+		{"read failure", 5, 25 * time.Second, "error", errDrillHold},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				target := drillTarget{Coordinate: Order()[tc.parent], UID: "fixture"}
+				start := time.Now()
+				stamp := metav1.NewTime(start)
+				live := &unstructured.Unstructured{}
+				live.SetUID(target.UID)
+				live.SetDeletionTimestamp(&stamp)
+				live.SetFinalizers([]string{metav1.FinalizerOrphanDependents})
+				err := waitLabAbsent(t.Context(), target, func(context.Context) (*unstructured.Unstructured, error) {
+					if time.Since(start) >= tc.after {
+						switch tc.change {
+						case "absent":
+							return nil, apierrors.NewNotFound(target.Resource.GroupResource(), target.Name)
+						case "foreign":
+							live.SetFinalizers([]string{metav1.FinalizerOrphanDependents, "example.test/hold"})
+						case "active":
+							live.SetDeletionTimestamp(nil)
+						case "replace":
+							live.SetUID("replacement")
+						case "error":
+							return nil, context.Canceled
+						}
+					}
+					return live, nil
+				})
+				require.ErrorIs(t, err, tc.want)
+				elapsed := time.Since(start)
+				if tc.want == context.DeadlineExceeded {
+					require.Less(t, elapsed, tc.after)
+				} else {
+					require.GreaterOrEqual(t, elapsed, tc.after)
+					require.Less(t, elapsed, tc.after+time.Second)
+				}
+			})
+		})
+	}
 }
 
 func TestRetirementKind(t *testing.T) {
@@ -231,9 +308,21 @@ func TestRetirementKind(t *testing.T) {
 		return in
 	}
 	d.flow.remove = l.remove
-	d.flow.waitAbsent = l.absent
+	d.flow.waitAbsent = func(ctx context.Context, target drillTarget) error {
+		start := time.Now()
+		err := waitLabAbsent(ctx, target, func(ctx context.Context) (*unstructured.Unstructured, error) {
+			return l.Get(ctx, target.Resource, target.Namespace, target.Name)
+		})
+		t.Logf("absence check for %s took %s, confirmed=%t", target.Kind, time.Since(start).Round(time.Millisecond), err == nil)
+		return err
+	}
 	d.flow.reviewChild = l.childReview
-	require.NoError(t, d.flow.run(t.Context(), d.approval))
+	err = d.flow.run(t.Context(), d.approval)
+	if err != nil && len(j.mirror.events) > 0 {
+		last := j.mirror.events[len(j.mirror.events)-1]
+		t.Logf("last receipt %d: %s %s", j.seq, last.Target.Kind, last.Event)
+	}
+	require.NoError(t, err)
 	j.verify(t, d, true)
 	observed := 0
 	for _, event := range j.mirror.events {
