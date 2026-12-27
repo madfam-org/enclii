@@ -1867,6 +1867,27 @@ platforms:
       grant_types:
         - client_credentials
 
+  # Keep ForgeSight's directory client separate from its browser logins.
+  # Proposals can create global entries. Staff access and the precise machine
+  # subject and organisation checks are independent rollout requirements.
+  forgesight-dhanam-brands:
+    intake_target: forgesight/dhanam-brands-client
+    intake_key_map:
+      dhanam_brands_client_id: client_id
+      dhanam_brands_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: forgesight-dhanam-brands
+      client_key: forgesight-dhanam-brands  # pragma: allowlist secret
+      audience: dhanam-api
+      description: ForgeSight resolves company domains, reads shared hosts and proposes candidates to the Dhanam brand directory (RFC 0083). Bound to madfam-ecosystem.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - dhanam-brands:read
+        - dhanam-brands:propose
+      grant_types:
+        - client_credentials
+
   # ---------------------------------------------------------------------------
   # Selva → Dhanam cost events (2026-11-11, RFC 0050 ruling C13). Selva's
   # nexus-api sweep (selva-office#363, nexus_api/cost_events) rolls

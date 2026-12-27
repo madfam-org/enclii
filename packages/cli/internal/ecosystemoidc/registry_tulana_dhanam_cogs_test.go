@@ -104,7 +104,7 @@ func TestLoadRegistry_dhanamBrandScopeHolders(t *testing.T) {
 		sort.Strings(holders[scope])
 	}
 	assert.Equal(t, map[string][]string{
-		"dhanam-brands:read":    {"karafiel-dhanam-brands", "tulana-dhanam-cogs"},
-		"dhanam-brands:propose": {"tulana-dhanam-cogs"},
+		"dhanam-brands:read":    {"forgesight-dhanam-brands", "karafiel-dhanam-brands", "tulana-dhanam-cogs"},
+		"dhanam-brands:propose": {"forgesight-dhanam-brands", "tulana-dhanam-cogs"},
 	}, holders)
 }

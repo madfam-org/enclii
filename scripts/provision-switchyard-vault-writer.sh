@@ -270,6 +270,11 @@ path "secret/data/fashion-cabinet" {
 path "secret/data/fashion-cabinet/*" {
   capabilities = ["create", "update", "patch", "read"]
 }
+# The ForgeSight brand client has its own document. MergeSecretData reads
+# and posts this exact path. The application document stays out of scope.
+path "secret/data/forgesight-dhanam-brands" {
+  capabilities = ["create", "update", "read"]
+}
 path "secret/data/forj" {
   capabilities = ["create", "update", "patch", "read"]
 }

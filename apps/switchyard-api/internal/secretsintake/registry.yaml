@@ -2729,6 +2729,20 @@ targets:
     generate:
       disabled: true
 
+  # Isolate the Janua pair from the application document. The intake writer
+  # must read its target before it can merge either property.
+  forgesight/dhanam-brands-client:
+    label: ForgeSight → Dhanam brand directory
+    description: Janua client_credentials pair for dhanam-brands:read and dhanam-brands:propose. Filed by `enclii secrets provision oidc --platform forgesight-dhanam-brands`.
+    vault_path: secret/forgesight-dhanam-brands
+    namespace: forgesight
+    external_secret: forgesight-dhanam-brands-credentials  # pragma: allowlist secret
+    keys:
+      - dhanam_brands_client_id
+      - dhanam_brands_client_secret
+    generate:
+      disabled: true
+
   dhanam/karafiel-callback-secret:
     label: Dhanam callback key for Karafiel
     description: HMAC key Karafiel's worker signs its cfdi-issued callback to Dhanam with (X-Dhanam-Timestamp + X-Dhanam-Signature-V2) and Dhanam's api verifies, projected by dhanam-secrets-karafiel-callback. Karafiel holds a read-only copy through its own ExternalSecret karafiel-dhanam-callback-signing (namespace karafiel). Mint server-side with --generate karafiel_dhanam_signing_secret.
