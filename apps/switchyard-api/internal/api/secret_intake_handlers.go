@@ -48,18 +48,6 @@ type secretIntakeStatus struct {
 	Members     []sharedGroupMemberStatus `json:"members,omitempty"`
 }
 
-type secretIntakeSubmitRequest struct {
-	WaybillInitialize bool              `json:"waybill_initialize,omitempty"`
-	Target            string            `json:"target"`
-	Values            map[string]string `json:"values"`
-	// Generate names keys Switchyard should mint itself with crypto/rand. The
-	// value is written to Vault and never returned, logged, or echoed — the
-	// point is that a strong shared key can exist without any human, agent or
-	// terminal scrollback ever holding a copy of it.
-	Generate []string `json:"generate,omitempty"`
-	Reason   string   `json:"reason"`
-}
-
 // ListSecretIntakeTargets GET /v1/secrets/intake/targets
 func (h *Handler) ListSecretIntakeTargets(c *gin.Context) {
 	targets, err := secretsintake.ListTargets()
@@ -86,7 +74,7 @@ func (h *Handler) ListSecretIntakeTargets(c *gin.Context) {
 	out := make([]row, 0, len(targets))
 	for _, t := range targets {
 		out = append(out, row{
-			InitializationOnly: t.ID == waybillIntakeTarget,
+			InitializationOnly: t.ID == waybillIntakeTarget || t.ID == secretsintake.ForgeSightBrandPilotTarget,
 			ID:                 t.ID,
 			Label:              t.Label,
 			Description:        t.Description,
@@ -197,7 +185,20 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 			return
 		}
 	}
-	if waybill || signingAuthority || telesiaSessionBootstrap || (target.Generate != nil && target.Generate.Profile != "") {
+	pilot := target.ID == secretsintake.ForgeSightBrandPilotTarget
+	if pilot {
+		// Never fall back to a merge or the group initializer. Both can carry
+		// forward unrelated properties from a pre-existing document.
+		initializer, ok := h.vaultClient.(forgeSightBrandPilotInitializer)
+		if !ok || target.VaultPath != secretsintake.ForgeSightBrandPilotPath {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initializer_disabled"})
+			return
+		}
+		vaultVersion, err = initializer.InitializeForgeSightBrandPilot(ctx, req.Values)
+		if err == nil && vaultVersion != 1 {
+			err = lockbox.ErrSecretInitializationOutcomeUnknown
+		}
+	} else if waybill || signingAuthority || telesiaSessionBootstrap || (target.Generate != nil && target.Generate.Profile != "") {
 		initializer, ok := h.vaultClient.(vaultSecretInitializer)
 		if !ok {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initializer_disabled", "message": "atomic secret initialization is unavailable"})
@@ -213,6 +214,10 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, lockbox.ErrSecretInitializationConflict) {
+			if pilot {
+				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Pilot custody exists or changed. Stop and request owner review."})
+				return
+			}
 			if waybill {
 				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Waybill custody exists or changed. Inspect the existing binding before proceeding. No rotation was attempted."})
 				return
@@ -228,6 +233,10 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "staging custody already exists or changed; no retry or rotation was performed"})
 			return
 		}
+		if pilot {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initialization_failed", "message": "Pilot creation refused. Check custody and policy before proceeding."})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "vault_merge_failed", "message": "failed to write to Vault"})
 		return
 	}
@@ -235,7 +244,7 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	now := time.Now().UTC()
 	intakeID := fmt.Sprintf("int_%d", now.UnixNano())
 	refreshed := false
-	if target.ExternalSecret != "" && target.Namespace != "" && h.k8sClient != nil && h.k8sClient.DynamicClient != nil {
+	if !pilot && target.ExternalSecret != "" && target.Namespace != "" && h.k8sClient != nil && h.k8sClient.DynamicClient != nil {
 		_, refreshErr := h.patchExternalSecretAnnotationsAtVersion(ctx, target.Namespace, target.ExternalSecret, map[string]string{
 			"force-sync":                      fmt.Sprintf("%d", now.Unix()),
 			"enclii.dev/last-ops-operation":   "ops.secrets.intake",
@@ -275,16 +284,29 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 		status.Status = "initialized"
 		status.Message = "Waybill custody initialized. Verify a fresh Ready=True and SecretSynced before caller rollout. Do not resubmit."
 	}
+	if pilot {
+		status.Status = "initialized"
+		status.Message = "Pilot custody initialized. No refresh requested. Keep marks off until separately approved and verified. Do not resubmit."
+	}
 	if err := h.saveIntakeStatus(ctx, status); err != nil {
 		// Vault write succeeded; status cache failure is non-fatal
-		if waybill {
+		if waybill || pilot {
 			status.Message += " Status cache unavailable."
 		} else {
 			status.Message = "Secret merged into Vault; status cache unavailable"
 		}
 	}
 
-	c.JSON(http.StatusAccepted, status)
+	c.JSON(http.StatusAccepted, status.receipt())
+}
+
+// Preserve authenticated operator attribution in the internal journal. The
+// same person may be on the pilot roster, so omit it from both receipt views.
+func (s secretIntakeStatus) receipt() secretIntakeStatus {
+	if s.TargetID == secretsintake.ForgeSightBrandPilotTarget {
+		s.ActorSub = ""
+	}
+	return s
 }
 
 // GetSecretIntakeStatus GET /v1/secrets/intake/:id
@@ -299,10 +321,15 @@ func (h *Handler) GetSecretIntakeStatus(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not_found", "message": "intake id not found or expired"})
 		return
 	}
-	c.JSON(http.StatusOK, status)
+	c.JSON(http.StatusOK, status.receipt())
 }
 
 func validateIntakeValues(target secretsintake.Target, values map[string]string) (map[string]interface{}, []string, error) {
+	if target.ID == secretsintake.ForgeSightBrandPilotTarget {
+		if _, err := secretsintake.ForgeSightBrandPilotProperties(values); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := secretsintake.ValidateNautaInternationalDetails(target.ID, values); err != nil {
 		return nil, nil, err
 	}

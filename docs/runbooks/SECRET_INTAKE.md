@@ -1,6 +1,6 @@
 # Secret Intake (chat-safe credential handoff)
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-27
 
 Isolated training and API-only Janua staging targets are documented in
 [Isolated training custody](ISOLATED_TRAINING_CUSTODY.md). These declarations
@@ -55,6 +55,11 @@ require separate live provisioning and readiness receipts.
 > credit grants section adds a target id, a key NAME, a Vault path and
 > Kubernetes object names only. No grant, amount, date or provider account
 > detail appears here; the declaration lives only in Vault.
+
+> **Boundary checkpoint (2026-12-27, platform on-call)**
+> The ForgeSight pilot documents field names, the routing contract and approval
+> steps only. Keep all values in managed custody and any private approval
+> records in internal-devops under the [repository boundary](../PUBLIC_REPO_BOUNDARY.md).
 
 Operators supply production credentials through Enclii without pasting values into
 agent chat or git. Switchyard merges keys into Vault once; agents poll `intake_id`
@@ -152,6 +157,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `ops-agents/ceq-brand-kits-client` | `secret/ops-agents` | `ceq_brand_kits_client_id`, `ceq_brand_kits_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-ceq-brand-kits`; see [CEQ brand kits sync client](#ceq-brand-kits-sync-client-2026-12-24)) |
 | `karafiel/dhanam-bank-ledger-client` | `secret/karafiel` | `dhanam_bank_ledger_client_id`, `dhanam_bank_ledger_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-bank-ledger`; see [Karafiel bank-ledger reader and Selva cost events](#karafiel-bank-ledger-reader-and-selva-cost-events-2026-11-11)) |
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
+| `forgesight/brand-pilot` | `secret/forgesight-brand-pilot` | [Owner-approved pilot](#forgesight-brand-pilot) with three masked inputs and a single create-only write |
 | `forgesight/dhanam-brands-client` | `secret/forgesight-dhanam-brands` | `dhanam_brands_client_id`, `dhanam_brands_client_secret` via [dedicated Janua provisioning](#forgesight-brand-directory-client) |
 | `karafiel/dhanam-brands-client` | `secret/karafiel` | `dhanam_brands_client_id`, `dhanam_brands_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-brands`; scope `dhanam-brands:read`, RFC 0083 lane L3; ExternalSecret `karafiel-dhanam-brands`, api only, optional) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
@@ -1667,6 +1673,43 @@ the global directory. An organisation claim alone cannot restrict that directory
    verify MADFAM staff membership on every request and deny unknown, other-tenant,
    non-staff, anonymous and machine viewers. Keep the job and embeds off if any
    check, scoped source approval or required terms review is outstanding.
+
+### ForgeSight brand pilot
+
+This target creates custody only. Keep marks and directory jobs off. An
+authorised owner must independently approve one MADFAM organisation mapping,
+one current human staff member and one eligible existing supplier owned by that
+ForgeSight organisation. Check the exact source identity and eligibility in the
+authoritative private systems. Names, email domains and administrative roles
+cannot establish these relationships. Intake checks format only.
+
+| Masked operator field and eventual environment key | KV v2 property | Required input |
+|---|---|---|
+| `FORGESIGHT_BRANDS_ORG_MAP` | `forgesight_brands_org_map` | Janua organisation UUID, a colon, then ForgeSight organisation UUID |
+| `FORGESIGHT_BRANDS_VENDOR_IDS` | `forgesight_brands_vendor_ids` | One approved local supplier UUID |
+| `FORGESIGHT_BRANDS_STAFF_IDS` | `forgesight_brands_staff_ids` | One approved human Janua subject UUID |
+
+1. Confirm every serving Switchyard replica advertises `forgesight/brand-pilot`
+   as initialization-only with generation disabled. The owner must separately
+   approve and verify a create-only grant on `secret/data/forgesight-brand-pilot`.
+   The writer needs no read, update, list, metadata or child access on this path.
+2. Use the existing managed Enclii intake with its hidden terminal prompts.
+   Use only the fixed reason `ForgeSight brand pilot initialization`. Enter all
+   three fields in one submission using canonical lowercase, hyphenated, nonzero
+   UUIDs without spaces or lists. Never put identifiers in arguments, files,
+   tickets, chat, logs or examples. Keep machine credentials in the separate
+   directory client target. No generation, activation flags or extra fields.
+3. Expect one conditional create (CAS zero), version 1, status `initialized`,
+   three key names and no refresh request. Any existing document, conflict,
+   refused write or uncertain receipt requires owner inspection. Do not retry,
+   merge, delete or rotate. Generic CLI readiness wording refers only to intake.
+4. The planned ExternalSecret `forgesight-brand-pilot` in namespace
+   `forgesight` must map each property explicitly from `secret/forgesight-brand-pilot`.
+   Reader policy, projection, migration, terms, tenant and staff isolation,
+   supplier eligibility, live verification and activation each remain separate
+   gates. Limit any future job to the organisation mapping and supplier field.
+   Keep staff membership confined to the API. If the pilot changes or eligibility
+   lapses, switch marks and jobs off first and require a reviewed replacement.
 
 ### phynd-crm lead-intake key (2026-11-15)
 
