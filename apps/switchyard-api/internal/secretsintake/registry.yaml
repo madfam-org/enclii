@@ -3042,6 +3042,18 @@ targets:
     generate:
       disabled: true
 
+  money-moves/karafiel-client:
+    label: Money Moves → Karafiel corporate status reader
+    description: One organization-bound Janua pair for karafiel:money-moves-read only. Provision with `enclii secrets provision oidc --platform money-moves-karafiel`.
+    vault_path: secret/money-moves
+    namespace: money-moves
+    external_secret: money-moves-karafiel  # pragma: allowlist secret -- ExternalSecret name
+    keys:
+      - karafiel_client_id
+      - karafiel_client_secret
+    generate:
+      disabled: true
+
 # Shared groups: one server-generated value that several targets must hold
 # identically. `enclii secrets intake group <id>` mints it once (crypto/rand,
 # hex-encoded, never returned) and writes it to every member with a
