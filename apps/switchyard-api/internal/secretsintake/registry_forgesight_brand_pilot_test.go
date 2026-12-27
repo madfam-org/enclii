@@ -16,13 +16,13 @@ func TestForgeSightBrandPilotTarget(t *testing.T) {
 	require.Equal(t, "secret/forgesight-brand-pilot", target.VaultPath)
 	require.Equal(t, "forgesight", target.Namespace)
 	require.Equal(t, "forgesight-brand-pilot", target.ExternalSecret)
-	require.Equal(t, []string{"FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_VENDOR_IDS", "FORGESIGHT_BRANDS_STAFF_IDS"}, target.Keys)
+	require.Equal(t, []string{"FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_VENDOR_IDS", "FORGESIGHT_BRANDS_STAFF_IDS", "FORGESIGHT_BRANDS_MACHINE_BINDING"}, target.Keys)
 	require.Equal(t, &GeneratePolicy{Disabled: true}, target.Generate)
 	for _, alter := range []func(*Target){
 		func(other *Target) { other.VaultPath = "secret/unrelated" },
 		func(other *Target) { other.Namespace = "other" },
 		func(other *Target) { other.ExternalSecret = "" },
-		func(other *Target) { other.Keys = other.Keys[:2] },
+		func(other *Target) { other.Keys = other.Keys[:3] },
 		func(other *Target) { other.Generate = nil },
 		func(other *Target) { other.Generate = &GeneratePolicy{Bytes: 32} },
 		func(other *Target) { other.Generate = &GeneratePolicy{Disabled: true, Group: "other"} },
@@ -47,13 +47,15 @@ func TestForgeSightBrandPilotTarget(t *testing.T) {
 func TestForgeSightBrandPilotProperties(t *testing.T) {
 	id := func(n int) string { return fmt.Sprintf("%08x-0000-4000-8000-%012x", n, n) }
 	const org, vendor, staff = "FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_VENDOR_IDS", "FORGESIGHT_BRANDS_STAFF_IDS"
-	values := map[string]string{org: id(10) + ":" + id(11), vendor: id(12), staff: id(13)}
+	const binding = "FORGESIGHT_BRANDS_MACHINE_BINDING"
+	values := map[string]string{org: id(10) + ":" + id(11), vendor: id(12), staff: id(13), binding: "jnc_" + "Pilot-0_" + ":" + id(10)}
 	properties, err := ForgeSightBrandPilotProperties(values)
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{
-		"forgesight_brands_org_map":    values[org],
-		"forgesight_brands_vendor_ids": values[vendor],
-		"forgesight_brands_staff_ids":  values[staff],
+		"forgesight_brands_org_map":         values[org],
+		"forgesight_brands_vendor_ids":      values[vendor],
+		"forgesight_brands_staff_ids":       values[staff],
+		"forgesight_brands_machine_binding": values[binding],
 	}, properties)
 
 	reject := func(input map[string]string) {
@@ -69,6 +71,31 @@ func TestForgeSightBrandPilotProperties(t *testing.T) {
 		}
 	}
 	reject(nil)
+	// An owner reviews the exact client in the management plane. The intake
+	// enforces the pinned client shape and Janua half of the organization pair.
+	for _, length := range []int{8, 32, 56} {
+		good := maps.Clone(values)
+		good[binding] = "jnc_" + strings.Repeat("X", length) + ":" + id(10)
+		mapped, err := ForgeSightBrandPilotProperties(good)
+		require.NoError(t, err)
+		require.Equal(t, good[binding], mapped["forgesight_brands_machine_binding"])
+	}
+	for _, invalid := range []string{
+		id(10), ":" + id(10), "jnc_" + strings.Repeat("a", 7) + ":" + id(10),
+		"jnc_" + strings.Repeat("a", 57) + ":" + id(10),
+		strings.Replace(values[binding], "jnc_", "other_", 1),
+		strings.Replace(values[binding], "Pilot", "Pílot", 1),
+		strings.Replace(values[binding], "Pilot", "P.lot", 1),
+		strings.Replace(values[binding], "Pilot", "P lot", 1),
+		strings.Replace(values[binding], id(10), id(11), 1),
+		strings.Replace(values[binding], id(10), id(14), 1),
+		strings.Replace(values[binding], id(10), strings.ToUpper(id(10)), 1),
+		values[binding] + ":" + id(10), values[binding] + "," + values[binding],
+	} {
+		mixed := maps.Clone(values)
+		mixed[binding] = invalid
+		reject(mixed)
+	}
 	for key, value := range values {
 		missing := maps.Clone(values)
 		delete(missing, key)

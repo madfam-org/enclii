@@ -19,9 +19,10 @@ func (f pilotTransport) RoundTrip(r *http.Request) (*http.Response, error) { ret
 func TestForgeSightPilotOnlyCreatesOneCompleteDocument(t *testing.T) {
 	id := func(n int) string { return fmt.Sprintf("%08x-0000-4000-8000-%012x", n, n) }
 	values := map[string]string{
-		"FORGESIGHT_BRANDS_ORG_MAP":    id(1) + ":" + id(2),
-		"FORGESIGHT_BRANDS_VENDOR_IDS": id(3),
-		"FORGESIGHT_BRANDS_STAFF_IDS":  id(4),
+		"FORGESIGHT_BRANDS_ORG_MAP":         id(1) + ":" + id(2),
+		"FORGESIGHT_BRANDS_VENDOR_IDS":      id(3),
+		"FORGESIGHT_BRANDS_STAFF_IDS":       id(4),
+		"FORGESIGHT_BRANDS_MACHINE_BINDING": "jnc_" + "Fixture1" + ":" + id(1),
 	}
 	for _, tc := range []struct {
 		name     string
@@ -51,9 +52,10 @@ func TestForgeSightPilotOnlyCreatesOneCompleteDocument(t *testing.T) {
 				require.Equal(t, map[string]any{
 					"options": map[string]any{"cas": float64(0)},
 					"data": map[string]any{
-						"forgesight_brands_org_map":    id(1) + ":" + id(2),
-						"forgesight_brands_vendor_ids": id(3),
-						"forgesight_brands_staff_ids":  id(4),
+						"forgesight_brands_org_map":         id(1) + ":" + id(2),
+						"forgesight_brands_vendor_ids":      id(3),
+						"forgesight_brands_staff_ids":       id(4),
+						"forgesight_brands_machine_binding": "jnc_" + "Fixture1" + ":" + id(1),
 					},
 				}, payload)
 				if tc.status == 0 {

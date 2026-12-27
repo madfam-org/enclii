@@ -38,7 +38,7 @@ func validateGenerationPolicy(t Target) error {
 		projection := t.ExternalSecret
 		if t.VaultPath != ForgeSightBrandPilotPath || t.Namespace != "forgesight" ||
 			projection != ForgeSightBrandPilotProjection ||
-			!slices.Equal(t.Keys, []string{"FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_VENDOR_IDS", "FORGESIGHT_BRANDS_STAFF_IDS"}) ||
+			!slices.Equal(t.Keys, []string{"FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_VENDOR_IDS", "FORGESIGHT_BRANDS_STAFF_IDS", "FORGESIGHT_BRANDS_MACHINE_BINDING"}) ||
 			t.Generate == nil || *t.Generate != (GeneratePolicy{Disabled: true}) {
 			return fmt.Errorf("target %q requires the fixed supplied-only ForgeSight pilot", t.ID)
 		}

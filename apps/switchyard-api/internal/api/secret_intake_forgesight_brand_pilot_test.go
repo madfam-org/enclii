@@ -39,6 +39,11 @@ func TestForgeSightPilotNoFallbackOrPartialIntake(t *testing.T) {
 	require.False(t, generic.initialized || generic.merged)
 	for _, change := range []func(*secretIntakeSubmitRequest){
 		func(r *secretIntakeSubmitRequest) { delete(r.Values, "FORGESIGHT_BRANDS_STAFF_IDS") },
+		func(r *secretIntakeSubmitRequest) { delete(r.Values, "FORGESIGHT_BRANDS_MACHINE_BINDING") },
+		func(r *secretIntakeSubmitRequest) { r.Values["FORGESIGHT_BRANDS_MACHINE_BINDING"] = "private-fixture" },
+		func(r *secretIntakeSubmitRequest) {
+			r.Values["FORGESIGHT_BRANDS_MACHINE_BINDING"] = "jnc_" + "Fixture1" + ":" + r.Values["FORGESIGHT_BRANDS_VENDOR_IDS"]
+		},
 		func(r *secretIntakeSubmitRequest) { r.Values["FORGESIGHT_BRANDS_ENABLED"] = "private-fixture" },
 		func(r *secretIntakeSubmitRequest) { r.Values["FORGESIGHT_BRANDS_VENDOR_IDS"] += ",private-fixture" },
 		func(r *secretIntakeSubmitRequest) { r.Values["FORGESIGHT_BRANDS_ORG_MAP"] = "private-fixture" },
@@ -101,7 +106,7 @@ func TestForgeSightPilotCreateAndReceipts(t *testing.T) {
 		require.Equal(t, 1, status.VaultVersion)
 		require.False(t, status.ExternalSecretRefreshed)
 		require.Empty(t, status.KeysGenerated)
-		require.Equal(t, []string{"FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_STAFF_IDS", "FORGESIGHT_BRANDS_VENDOR_IDS"}, status.KeysWritten)
+		require.Equal(t, []string{"FORGESIGHT_BRANDS_MACHINE_BINDING", "FORGESIGHT_BRANDS_ORG_MAP", "FORGESIGHT_BRANDS_STAFF_IDS", "FORGESIGHT_BRANDS_VENDOR_IDS"}, status.KeysWritten)
 		t.Cleanup(func() { intakeStatusFallback.Delete(status.IntakeID) })
 		internal, err := h.loadIntakeStatus(t.Context(), status.IntakeID)
 		require.NoError(t, err)

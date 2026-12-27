@@ -1678,38 +1678,53 @@ the global directory. An organisation claim alone cannot restrict that directory
 
 This target creates custody only. Keep marks and directory jobs off. An
 authorised owner must independently approve one MADFAM organisation mapping,
-one current human staff member and one eligible existing supplier owned by that
-ForgeSight organisation. Check the exact source identity and eligibility in the
-authoritative private systems. Names, email domains and administrative roles
-cannot establish these relationships. Intake checks format only.
+one current human staff member, one eligible existing supplier owned by that
+ForgeSight organisation and the expected Janua machine binding. Check the
+exact source identity and eligibility in the authoritative private systems.
+Names, email domains and administrative roles cannot establish these
+relationships. Check the independently reviewed public client pin against the
+active Janua organisation assignment and approved brand scopes. Derive the
+expected binding from that review. Never copy it from the credential target or
+from a running workload. Intake checks the format and agreement between the
+two Janua organisation fields. Only the owner can attest that the client is
+active and approved.
 
 | Masked operator field and eventual environment key | KV v2 property | Required input |
 |---|---|---|
 | `FORGESIGHT_BRANDS_ORG_MAP` | `forgesight_brands_org_map` | Janua organisation UUID, a colon, then ForgeSight organisation UUID |
 | `FORGESIGHT_BRANDS_VENDOR_IDS` | `forgesight_brands_vendor_ids` | One approved local supplier UUID |
 | `FORGESIGHT_BRANDS_STAFF_IDS` | `forgesight_brands_staff_ids` | One approved human Janua subject UUID |
+| `FORGESIGHT_BRANDS_MACHINE_BINDING` | `forgesight_brands_machine_binding` | Approved public client identifier, a colon, then the same Janua organisation UUID as in the first field |
 
-1. Confirm every serving Switchyard replica advertises `forgesight/brand-pilot`
-   as initialization-only with generation disabled. The owner must separately
-   approve and verify a create-only grant on `secret/data/forgesight-brand-pilot`.
-   The writer needs no read, update, list, metadata or child access on this path.
+1. Confirm every serving Switchyard replica advertises
+   `forgesight/brand-pilot` as initialization-only with all four keys and
+   generation disabled. The owner must separately approve and verify a
+   create-only grant on `secret/data/forgesight-brand-pilot`. The writer needs
+   no read, update, list, metadata or child access on this path.
 2. Use the existing managed Enclii intake with its hidden terminal prompts.
-   Use only the fixed reason `ForgeSight brand pilot initialization`. Enter all
-   three fields in one submission using canonical lowercase, hyphenated, nonzero
-   UUIDs without spaces or lists. Never put identifiers in arguments, files,
-   tickets, chat, logs or examples. Keep machine credentials in the separate
-   directory client target. No generation, activation flags or extra fields.
+   Use only the fixed reason `ForgeSight brand pilot initialization`. Enter
+   all four fields in one submission. Use canonical lowercase, hyphenated,
+   nonzero UUIDs without spaces or lists. Keep the case of the client
+   identifier. It must have the reviewed pin format, `jnc_` followed by 8 to
+   56 ASCII letters, digits, underscores or hyphens. Never put identifiers in
+   arguments, files, tickets, chat, logs or examples. Keep machine credentials
+   in the separate directory client target. No generation, activation flags or
+   extra fields.
 3. Expect one conditional create (CAS zero), version 1, status `initialized`,
-   three key names and no refresh request. Any existing document, conflict,
+   four key names and no refresh request. Any existing document, conflict,
    refused write or uncertain receipt requires owner inspection. Do not retry,
-   merge, delete or rotate. Generic CLI readiness wording refers only to intake.
+   merge, delete or rotate. Generic CLI readiness wording refers only to
+   intake.
 4. The planned ExternalSecret `forgesight-brand-pilot` in namespace
-   `forgesight` must map each property explicitly from `secret/forgesight-brand-pilot`.
-   Reader policy, projection, migration, terms, tenant and staff isolation,
-   supplier eligibility, live verification and activation each remain separate
-   gates. Limit any future job to the organisation mapping and supplier field.
-   Keep staff membership confined to the API. If the pilot changes or eligibility
-   lapses, switch marks and jobs off first and require a reviewed replacement.
+   `forgesight` must map each property explicitly from
+   `secret/forgesight-brand-pilot`. Reader policy, projection, migration,
+   terms, tenant and staff isolation, supplier eligibility, live verification
+   and activation each remain separate gates. Project the approved binding,
+   organisation mapping and supplier ID to both consumers. Keep staff
+   membership confined to the API. Verify the dedicated machine client and its
+   approved organisation before any request. If the pilot changes or
+   eligibility lapses, switch marks and jobs off first and require a reviewed
+   replacement.
 
 ### phynd-crm lead-intake key (2026-11-15)
 

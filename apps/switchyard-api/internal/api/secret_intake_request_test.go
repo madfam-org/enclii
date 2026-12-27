@@ -17,9 +17,10 @@ func pilotIntakeFixture() secretIntakeSubmitRequest {
 		Target: "forgesight/brand-pilot",
 		Reason: "ForgeSight brand pilot initialization",
 		Values: map[string]string{
-			"FORGESIGHT_BRANDS_ORG_MAP":    id(1) + ":" + id(2),
-			"FORGESIGHT_BRANDS_VENDOR_IDS": id(3),
-			"FORGESIGHT_BRANDS_STAFF_IDS":  id(4),
+			"FORGESIGHT_BRANDS_ORG_MAP":         id(1) + ":" + id(2),
+			"FORGESIGHT_BRANDS_VENDOR_IDS":      id(3),
+			"FORGESIGHT_BRANDS_STAFF_IDS":       id(4),
+			"FORGESIGHT_BRANDS_MACHINE_BINDING": "jnc_" + "Fixture1" + ":" + id(1),
 		},
 	}
 }
@@ -37,6 +38,8 @@ func TestForgeSightPilotWireContract(t *testing.T) {
 		add(`"target":"unrelated"`),
 		add(`"reason":"private-fixture"`),
 		add(`"generate":[]`),
+		strings.Replace(body, `"FORGESIGHT_BRANDS_MACHINE_BINDING":`, `"FORGESIGHT_BRANDS_MACHINE_BINDING":"private-fixture","FORGESIGHT_BRANDS_MACHINE_BINDING":`, 1),
+		strings.Replace(body, `"FORGESIGHT_BRANDS_MACHINE_BINDING":`, `"other":"private-fixture","FORGESIGHT_BRANDS_MACHINE_BINDING":`, 1),
 		add(`"waybill_initialize":false`),
 		add(`"extra":"private-fixture"`),
 		add(`"values":{"FORGESIGHT_BRANDS_STAFF_IDS":"private-fixture"}`),

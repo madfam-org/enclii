@@ -2749,8 +2749,9 @@ targets:
     label: ForgeSight brand pilot
     description: >-
       MADFAM owner approval required. Supply one organisation pair, one
-      existing supplier and one human staff subject together. Initial creation
-      only. Use the reason "ForgeSight brand pilot initialization".
+      existing supplier, one human staff subject and the approved public
+      client binding together. Initial creation only. Use the reason
+      "ForgeSight brand pilot initialization".
     vault_path: secret/forgesight-brand-pilot
     namespace: forgesight
     external_secret: forgesight-brand-pilot  # pragma: allowlist secret
@@ -2758,6 +2759,7 @@ targets:
       - FORGESIGHT_BRANDS_ORG_MAP
       - FORGESIGHT_BRANDS_VENDOR_IDS
       - FORGESIGHT_BRANDS_STAFF_IDS
+      - FORGESIGHT_BRANDS_MACHINE_BINDING
     generate:
       disabled: true
 

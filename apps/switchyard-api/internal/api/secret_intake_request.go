@@ -37,17 +37,21 @@ func (r *secretIntakeSubmitRequest) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// Both the envelope and values have three unique, case-sensitive fields.
+// Require three unique envelope fields and four unique selection fields.
 // ForgeSightBrandPilotProperties checks the exact inner names and contents.
 func pilotRequestObject(d *json.Decoder, values bool) bool {
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
 		return false
 	}
+	fields := 3
+	if values {
+		fields = 4
+	}
 	seen := map[string]bool{}
 	for d.More() {
 		tok, err := d.Token()
 		key, ok := tok.(string)
-		if err != nil || !ok || seen[key] || len(seen) == 3 {
+		if err != nil || !ok || seen[key] || len(seen) == fields {
 			return false
 		}
 		seen[key] = true
@@ -69,5 +73,5 @@ func pilotRequestObject(d *json.Decoder, values bool) bool {
 		}
 	}
 	end, err := d.Token()
-	return err == nil && end == json.Delim('}') && len(seen) == 3
+	return err == nil && end == json.Delim('}') && len(seen) == fields
 }
