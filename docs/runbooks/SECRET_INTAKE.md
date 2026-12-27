@@ -1800,6 +1800,13 @@ enclii --profile admin secrets provision oidc --platform money-moves-karafiel \
   --reason "Review corporate status client"
 ```
 
+The writer needs the exact Money Moves KV path in live Vault. A green
+policy parity check proves the checked-in policy only. A Vault operator must
+apply the reviewed writer policy in policy-only mode and confirm the live
+path with `ASSERT_PATH=money-moves` per the Vault operations guide. Stop
+before issuing a client if that confirmation is missing. No writer token
+rotation is required.
+
 After Switchyard serves the target and the operator has approved the plan,
 run a separate live provision with the same reviewed registry and the approved
 audit reason. Omitting `--dry-run` applies the change. Janua issues the pair. Enclii

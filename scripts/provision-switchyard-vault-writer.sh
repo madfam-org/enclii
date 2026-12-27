@@ -761,6 +761,14 @@ path "secret/data/curata/*" {
 path "secret/metadata/curata/*" {
   capabilities = ["read", "list"]
 }
+# money-moves/karafiel-client reads or merges one exact KV record.
+# Verify the policy-only apply with ASSERT_PATH=money-moves before provisioning.
+path "secret/data/money-moves" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/money-moves" {
+  capabilities = ["read"]
+}
 path "secret/subkeys/coupler" {
   capabilities = ["read"]
 }
