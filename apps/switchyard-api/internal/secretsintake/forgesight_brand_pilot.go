@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	ForgeSightBrandPilotTarget = "forgesight/brand-pilot"
-	ForgeSightBrandPilotPath   = "secret/forgesight-brand-pilot"
-	ForgeSightBrandPilotReason = "ForgeSight brand pilot initialization"
+	ForgeSightBrandPilotTarget     = "forgesight/brand-pilot"
+	ForgeSightBrandPilotPath       = "secret/forgesight-brand-pilot"
+	ForgeSightBrandPilotProjection = "forgesight-brand-pilot"
+	ForgeSightBrandPilotReason     = "ForgeSight brand pilot initialization"
 )
 
 var ErrInvalidForgeSightBrandPilot = errors.New("supply exactly one approved organisation pair, supplier and staff subject together using the documented pilot reason")

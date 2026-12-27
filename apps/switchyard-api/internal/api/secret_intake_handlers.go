@@ -187,17 +187,12 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	}
 	pilot := target.ID == secretsintake.ForgeSightBrandPilotTarget
 	if pilot {
-		// Never fall back to a merge or the group initializer. Both can carry
-		// forward unrelated properties from a pre-existing document.
 		initializer, ok := h.vaultClient.(forgeSightBrandPilotInitializer)
 		if !ok || target.VaultPath != secretsintake.ForgeSightBrandPilotPath {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initializer_disabled"})
 			return
 		}
-		vaultVersion, err = initializer.InitializeForgeSightBrandPilot(ctx, req.Values)
-		if err == nil && vaultVersion != 1 {
-			err = lockbox.ErrSecretInitializationOutcomeUnknown
-		}
+		vaultVersion, err = initializeForgeSightPilot(ctx, initializer, req.Values)
 	} else if waybill || signingAuthority || telesiaSessionBootstrap || (target.Generate != nil && target.Generate.Profile != "") {
 		initializer, ok := h.vaultClient.(vaultSecretInitializer)
 		if !ok {
@@ -213,11 +208,11 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initialization_outcome_unknown", "message": "initialization receipt unavailable; inspect custody before proceeding, do not retry"})
 			return
 		}
+		if pilot {
+			reportForgeSightPilotFailure(c, err)
+			return
+		}
 		if errors.Is(err, lockbox.ErrSecretInitializationConflict) {
-			if pilot {
-				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Pilot custody exists or changed. Stop and request owner review."})
-				return
-			}
 			if waybill {
 				c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Waybill custody exists or changed. Inspect the existing binding before proceeding. No rotation was attempted."})
 				return
@@ -231,10 +226,6 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 				return
 			}
 			c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "staging custody already exists or changed; no retry or rotation was performed"})
-			return
-		}
-		if pilot {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initialization_failed", "message": "Pilot creation refused. Check custody and policy before proceeding."})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "vault_merge_failed", "message": "failed to write to Vault"})
@@ -298,6 +289,24 @@ func (h *Handler) SubmitSecretIntake(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusAccepted, status.receipt())
+}
+
+// Neither a merge nor a group initializer can establish a new, whole document.
+// Require the dedicated writer and the first version receipt.
+func initializeForgeSightPilot(ctx context.Context, writer forgeSightBrandPilotInitializer, values map[string]string) (int, error) {
+	version, err := writer.InitializeForgeSightBrandPilot(ctx, values)
+	if err == nil && version != 1 {
+		return 0, lockbox.ErrSecretInitializationOutcomeUnknown
+	}
+	return version, err
+}
+
+func reportForgeSightPilotFailure(c *gin.Context, err error) {
+	if errors.Is(err, lockbox.ErrSecretInitializationConflict) {
+		c.JSON(http.StatusConflict, gin.H{"error": "vault_initialization_conflict", "message": "Pilot custody exists or changed. Stop and request owner review."})
+		return
+	}
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": "vault_initialization_failed", "message": "Pilot creation refused. Check custody and policy before proceeding."})
 }
 
 // Preserve authenticated operator attribution in the internal journal. The
