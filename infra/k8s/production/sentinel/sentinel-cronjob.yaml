@@ -60,7 +60,7 @@ data:
     echo "📍 CHECK 1: Kubernetes Database Service Exposure"
     echo "   Rule: No database Service uses NodePort or LoadBalancer"
 
-    EXPOSED_DB_SERVICES=$(kubectl get services -A -o json 2>/dev/null | \
+    EXPOSED_DB_SERVICES=$(kubectl --request-timeout=30s get services -A -o json 2>/dev/null | \
         list_matches '.items[] |
         select(.spec.type == "NodePort" or .spec.type == "LoadBalancer") |
         . as $svc |
@@ -167,7 +167,7 @@ data:
     echo "📍 CHECK 4: Kubernetes Tunnel Ownership"
     echo "   Rule: cloudflared runs only in cloudflare-tunnel namespace"
 
-    CLOUDFLARED_PODS=$(kubectl get pods -A -l app=cloudflared -o json 2>/dev/null | \
+    CLOUDFLARED_PODS=$(kubectl --request-timeout=30s get pods -A -l app=cloudflared -o json 2>/dev/null | \
         list_matches '.items[] | "\(.metadata.namespace)/\(.metadata.name):\(.status.phase)"') || incomplete 'tunnel inventory'
     UNAPPROVED_TUNNELS=$(echo "$CLOUDFLARED_PODS" | grep -v '^cloudflare-tunnel/' || [ $? -eq 1 ]) || incomplete 'tunnel inventory'
     APPROVED_RUNNING_TUNNELS=$(echo "$CLOUDFLARED_PODS" | grep '^cloudflare-tunnel/.*:Running$' || [ $? -eq 1 ]) || incomplete 'tunnel inventory'
@@ -198,8 +198,8 @@ data:
         local namespace=$2
         local deployment=$3
         local desired ready
-        desired=$(kubectl -n "$namespace" get deployment "$deployment" -o jsonpath='{.spec.replicas}' 2>/dev/null) || incomplete 'deployment readiness'
-        ready=$(kubectl -n "$namespace" get deployment "$deployment" -o jsonpath='{.status.readyReplicas}' 2>/dev/null) || incomplete 'deployment readiness'
+        desired=$(kubectl --request-timeout=30s -n "$namespace" get deployment "$deployment" -o jsonpath='{.spec.replicas}' 2>/dev/null) || incomplete 'deployment readiness'
+        ready=$(kubectl --request-timeout=30s -n "$namespace" get deployment "$deployment" -o jsonpath='{.status.readyReplicas}' 2>/dev/null) || incomplete 'deployment readiness'
         # Kubernetes omits readyReplicas when none are ready.
         ready=${ready:-0}
         [[ "$desired" =~ ^[0-9]+$ && "$ready" =~ ^[0-9]+$ ]] || incomplete 'deployment readiness'
@@ -223,7 +223,7 @@ data:
     echo "   Rule: Redis accessed via K8s internal DNS only"
 
     # Drain the read after five lines so pipefail can still catch a late error.
-    EXTERNAL_REDIS=$(kubectl get deployments -A -o json 2>/dev/null | \
+    EXTERNAL_REDIS=$(kubectl --request-timeout=30s get deployments -A -o json 2>/dev/null | \
         list_matches '.items[].spec.template.spec.containers[]?.env[]? |
         select((.name // "") | test("REDIS")) |
         select((.value // "") | test("95\\.217|0\\.0\\.0\\.0|localhost:6379")) |

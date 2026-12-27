@@ -20,9 +20,15 @@ fixture() {
 }
 
 kubectl() {
+    # A stalled read must time out even when the inventory fits on one page.
+    if [[ "$1" != --request-timeout=30s ]]; then
+        echo missing-request-timeout >> unexpected
+        return 1
+    fi
+    shift
     case "$*" in
-        "--request-timeout=30s get --raw "*)
-            printf '%s\n' "$4" >> requests
+        "get --raw "*)
+            printf '%s\n' "$3" >> requests
             local n
             n=$(wc -l < requests)
             cat "page-$((n))" || return 1
