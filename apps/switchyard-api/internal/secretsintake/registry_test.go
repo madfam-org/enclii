@@ -13,7 +13,7 @@ import (
 func TestLoadRegistry(t *testing.T) {
 	reg, err := LoadRegistry()
 	require.NoError(t, err)
-	assert.Len(t, reg, 200)
+	assert.Len(t, reg, 201)
 	assert.Contains(t, reg, "ceq/vast-api-key")
 	assert.Contains(t, reg, "karafiel/web-oidc-janua")
 	adminSession := reg["karafiel/admin-session"]
@@ -23,6 +23,19 @@ func TestLoadRegistry(t *testing.T) {
 	tgt := reg["ceq/vast-api-key"]
 	assert.Equal(t, "secret/ceq", tgt.VaultPath)
 	assert.Equal(t, "ceq-orchestrator-secrets", tgt.ExternalSecret)
+}
+
+func TestMoneyMovesKarafielIntake(t *testing.T) {
+	target, err := GetTarget("money-moves/karafiel-client")
+	require.NoError(t, err)
+	assert.Equal(t, "secret/money-moves", target.VaultPath)
+	assert.Equal(t, "money-moves", target.Namespace)
+	assert.Equal(t, "money-moves-karafiel", target.ExternalSecret)
+	assert.Equal(t, []string{"karafiel_client_id", "karafiel_client_secret"}, target.Keys)
+	require.NotNil(t, target.Generate)
+	assert.True(t, target.Generate.Disabled, "only Janua issues the pair")
+	assert.Contains(t, target.Description, "--platform money-moves-karafiel")
+	assert.Contains(t, target.Description, "karafiel:money-moves-read")
 }
 
 func TestGetTarget(t *testing.T) {
@@ -38,7 +51,7 @@ func TestGetTarget(t *testing.T) {
 func TestListTargetsSorted(t *testing.T) {
 	list, err := ListTargets()
 	require.NoError(t, err)
-	require.Len(t, list, 200)
+	require.Len(t, list, 201)
 	for i := 1; i < len(list); i++ {
 		assert.Less(t, list[i-1].ID, list[i].ID, "targets should be sorted by id")
 	}
@@ -147,6 +160,7 @@ func TestListTargetsSorted(t *testing.T) {
 		"madfam-crawler/api-key-tezca",
 		"madfam-crawler/api-key-tulana",
 		"madfam-site/phynd-crm-lead-intake",
+		"money-moves/karafiel-client",
 		"monitoring/alertmanager-smtp",
 		"monitoring/grafana-admin",
 		"nauta/converge-dash-cogs-client",
