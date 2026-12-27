@@ -70,10 +70,44 @@ data:
     echo "📍 CHECK 2: CrashLoopBackOff Pods"
     echo "   Rule: No pods in CrashLoopBackOff > 10 minutes"
 
-    CRASHLOOP_PODS=$(kubectl get pods -A -o json 2>/dev/null | \
-        jq -r '.items[] |
-        select(any(.status.containerStatuses[]?; .state.waiting.reason == "CrashLoopBackOff")) |
-        "\(.metadata.namespace)/\(.metadata.name)"' || true)
+    # A normal kubectl list assembles all pages before printing JSON. Keep
+    # one page in flight and project both checks from the same snapshot.
+    # An empty page may still have a continuation token.
+    pod_pages() {
+        local endpoint='/api/v1/pods?limit=50' cursor='' page next i
+        for ((i=0; i<256; i++)); do
+            page=$(kubectl --request-timeout=30s get --raw "$endpoint$cursor" 2>/dev/null |
+                jq -sce '
+                    if length != 1 then error("expected one pod page") else .[0] end |
+                    if .kind != "PodList" or (.items | type) != "array" or
+                       (.metadata | type) != "object" or
+                       (.metadata.continue != null and (.metadata.continue | type) != "string")
+                    then error("invalid pod page") else . end |
+                    def pod_name: "\(.metadata.namespace)/\(.metadata.name)";
+                    {
+                        next: ((.metadata.continue // "") | @uri),
+                        crash: [.items[] |
+                            select(any(.status.containerStatuses[]?; .state.waiting.reason == "CrashLoopBackOff")) |
+                            pod_name],
+                        host: [.items[] |
+                            select(any(.spec.containers[]?.ports[]?; .hostPort != null)) |
+                            pod_name]
+                    }') || return 1
+            next=$(printf '%s\n' "$page" | jq -er '.next') || return 1
+            printf '%s\n' "$page"
+            [[ -n "$next" ]] || return 0
+            [[ "$cursor" != "&continue=$next" ]] || return 1
+            cursor="&continue=$next"
+        done
+        # Bound retries if a server never terminates the list.
+        return 1
+    }
+
+    if ! POD_FINDINGS=$(pod_pages | jq -c 'del(.next)'); then
+        echo "   ERROR: Incomplete pod inventory, audit aborted" >&2
+        exit 1
+    fi
+    CRASHLOOP_PODS=$(printf '%s\n' "$POD_FINDINGS" | jq -r '.crash[]')
 
     if [ -n "$CRASHLOOP_PODS" ]; then
         echo "   ❌ VIOLATION: Pods in CrashLoopBackOff detected"
@@ -96,10 +130,7 @@ data:
     # No exemptions: Traefik is a ClusterIP Service, so k3s ServiceLB no
     # longer runs svclb-traefik-* hostPort pods. Any hostPort pod, including
     # a returning svclb pod, is a violation.
-    HOSTPORT_PODS=$(kubectl get pods -A -o json 2>/dev/null | \
-        jq -r '.items[] |
-        select(any(.spec.containers[]?.ports[]?; .hostPort != null)) |
-        "\(.metadata.namespace)/\(.metadata.name)"' || true)
+    HOSTPORT_PODS=$(printf '%s\n' "$POD_FINDINGS" | jq -r '.host[]')
 
     if [ -n "$HOSTPORT_PODS" ]; then
         echo "   ❌ VIOLATION: Pods using hostPort detected"
