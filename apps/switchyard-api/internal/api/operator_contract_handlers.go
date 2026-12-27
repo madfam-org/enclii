@@ -106,6 +106,10 @@ func (h *Handler) writeOperatorResult(c *gin.Context, status int, resp operatorO
 }
 
 func (h *Handler) handleOperatorOperation(c *gin.Context, prefix, domain, action string, capabilities []operatorCapability) {
+	if prefix == "ops" && domain == "jobs" && action == "pause-retired-cleanup" {
+		h.pauseRetiredCleanup(c)
+		return
+	}
 	if prefix == "ops" && domain == "jobs" && action == "run-target" {
 		h.RunJobForVerifiedTarget(c)
 		return

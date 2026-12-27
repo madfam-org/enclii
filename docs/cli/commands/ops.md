@@ -105,6 +105,7 @@ The attachment node is where a workload mounts a volume. Storage hosts can be di
 | `enclii ops logging delivery` | Platform operator read of Fluent Bit delivery and buffer telemetry ([below](#ops-logging-delivery)) |
 | `enclii ops pods restart` | Audited rollout restart of a Deployment, StatefulSet or DaemonSet, or recreation of one controller-owned pod; in project namespaces, of one CloudNativePG instance pod ([below](#ops-pods-restart)) |
 | `enclii ops jobs list|trigger|suspend` | CronJob inspection, audited triggers and durable service-job holds; independent verified-target Jobs use the [closed API request](../../runbooks/ENCLII_VERIFIED_TARGET_JOBS.md) |
+| `enclii ops jobs pause-retired-cleanup` | Review a pause of the [retired ReplicaSet cleanup schedule](#retired-replicaset-cleanup) |
 | `enclii ops storage volumes|pvc|longhorn|repair-plan|settings-apply|prune-detached|storageclass-apply|r2-audit` | PVC/PV/Longhorn inspection, repair planning, CPU settings (O-5), orphan prune (O-4), StorageClass reconcile, R2 credential audit (incomplete, shared, or mismatched buckets) |
 | `enclii ops storage replica-placement` | Count replica hosts and model one host offline |
 | `enclii ops storage postgres-backups` | Read one database cluster's reported backup times and continuous archiving condition |
@@ -365,6 +366,29 @@ All Switchyard replicas must run the hold-aware reconciler before an operator
 applies the first hold; an old replica does not participate in this protocol.
 Do not roll back to an unaware build while holds exist. GitOps-managed workloads
 are outside this adapter's scope; change their desired manifests instead.
+
+## Retired ReplicaSet cleanup
+
+[PR 925](https://github.com/madfam-org/enclii/pull/925) removed the original
+cleanup manifest to preserve Deployment rollback history. A manually installed
+schedule may remain. This action is separate from a Switchyard service hold.
+
+A platform administrator can request a read-only plan with
+`enclii ops jobs pause-retired-cleanup --json`. The target is fixed to
+`enclii/replicaset-cleanup`. It accepts no namespace, project or service.
+Review the UID, resource version, schedule and suspension status. An active
+run, a replacement or a mismatch with the retired workload stops the request.
+
+Applying the plan requires separate authorization. Supply the reviewed values
+with `--expect-uid` and `--expect-resource-version`, plus `--apply` and an
+audit reason via `--reason`. Switchyard records the request before the patch,
+tests both values in the same patch, sets only `spec.suspend` to true and
+reads the job again. If confirmation fails, inspect a fresh plan before
+considering a retry. Keep the request audit ID if the result write fails.
+
+Suspension prevents future scheduled runs. It leaves existing Jobs, rollback
+history and permissions untouched. It does not prevent other manual triggers
+or persist through recreation. Do not trigger this retired job.
 
 ## Pod Log Controls
 

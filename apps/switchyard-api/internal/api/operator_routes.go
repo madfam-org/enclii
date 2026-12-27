@@ -26,7 +26,7 @@ func (h *Handler) RequirePlatformOperator() gin.HandlerFunc {
 
 // During the additive inventory rollout, existing operator routes retain
 // their original admin role guard. Inventory is new and requires platform rank
-// immediately, as do jobs suspend, apps bind-target/tracking, pods restart
+// immediately, as do jobs suspend/pause-retired-cleanup, apps bind-target/tracking, pods restart
 // and addons hibernate/delete-retired/backup-credential/cpu-request/memory, and secrets
 // provision-cloudflare-analytics (it mints a provider credential), and providers
 // cloudflare r2 and redirect-apply: a tenant admin must not reach another tenant's workloads, and the
@@ -47,7 +47,8 @@ func registerOperatorRoutes(protected *gin.RouterGroup, h *Handler) {
 	ops.GET("/apps/bind-target/:idempotency_id", platformOperator, opsTenantZero, h.ReadServiceDeploymentTargetReceipt)
 	ops.GET("/secrets/telesia-web-custody", platformOperator, opsTenantZero, h.ReadTelesiaWebSecretCustody)
 	ops.POST("/:domain/:action", func(c *gin.Context) {
-		if c.Param("domain") == "inventory" || c.Param("domain") == "logging" || (c.Param("domain") == "jobs" && (c.Param("action") == "suspend" || c.Param("action") == "run-target")) ||
+		if c.Param("domain") == "inventory" || c.Param("domain") == "logging" ||
+			(c.Param("domain") == "jobs" && (c.Param("action") == "suspend" || c.Param("action") == "run-target" || c.Param("action") == "pause-retired-cleanup")) ||
 			(c.Param("domain") == "apps" && (c.Param("action") == "bind-target" || c.Param("action") == "tracking" ||
 				c.Param("action") == "sync" || c.Param("action") == "sync-sweep" || c.Param("action") == "retire" || c.Param("action") == "rollback")) ||
 			(c.Param("domain") == "pods" && c.Param("action") == "restart") ||
