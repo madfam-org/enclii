@@ -1992,6 +1992,26 @@ platforms:
       grant_types:
         - client_credentials
 
+  # The corporate status projection is a separate read. It has no web flow,
+  # no user scopes, and no access to contracts, documents or the COGS MCP.
+  # Pin the public client id after first provision and before enabling reads.
+  money-moves-karafiel:
+    intake_target: money-moves/karafiel-client
+    intake_key_map:
+      karafiel_client_id: client_id
+      karafiel_client_secret: client_secret  # pragma: allowlist secret
+    janua_client:
+      name: money-moves-karafiel
+      client_key: money-moves-karafiel  # pragma: allowlist secret
+      audience: karafiel-api
+      description: Read only. Corporate status for Money Moves with the single karafiel:money-moves-read scope and an explicit client binding in Karafiel.
+      is_confidential: true
+      organization_id: 1a6233ef-185f-43ee-9181-e2591fbb2643
+      allowed_scopes:
+        - karafiel:money-moves-read
+      grant_types:
+        - client_credentials
+
   # ---------------------------------------------------------------------------
   # Nauta → COGS MCP readers for MADFAM's own Lean Canvas (2026-12-07,
   # RFC 0081 phase C2). Nauta's API (nauta-web) reads MADFAM's own figures from

@@ -1856,6 +1856,39 @@ or namespace-wide refresh.
 Enable Waybill enforcement only after all three callers have loaded the key
 and their usage and metering checks pass.
 
+### Money Moves corporate status
+
+The `money-moves-karafiel` machine client has one scope,
+`karafiel:money-moves-read`, on `karafiel-api`. Its organization binding and
+Karafiel's separate client binding are both required. Browser sign-in and
+consent to read individual accounts use separate public clients.
+
+Check scope holders before provisioning. From the reviewed Enclii checkout,
+inspect the local plan. This command makes no changes.
+
+```sh
+enclii --profile admin secrets provision oidc --platform money-moves-karafiel \
+  --registry config/ecosystem-oidc-provision.yaml --dry-run \
+  --reason "Review corporate status client"
+```
+
+The writer needs the exact Money Moves KV path in live Vault. A green
+policy parity check proves the checked-in policy only. A Vault operator must
+apply the reviewed writer policy in policy-only mode and confirm the live
+path with `ASSERT_PATH=money-moves` per the Vault operations guide. Stop
+before issuing a client if that confirmation is missing. No writer token
+rotation is required.
+
+After Switchyard serves the target and the operator has approved the plan,
+run a separate live provision with the same reviewed registry and the approved
+audit reason. Omitting `--dry-run` applies the change. Janua issues the pair. Enclii
+files it at `money-moves/karafiel-client` in `secret/money-moves` with keys
+`karafiel_client_id` and `karafiel_client_secret`. The dedicated
+`money-moves-karafiel` ExternalSecret projects only these keys. Keep both
+read switches off until the public client ID is pinned, the tenant binding
+is reviewed and Enclii confirms the projection. On an uncertain creation
+outcome, inspect the public metadata before any retry.
+
 ## Server-side generation
 
 For a shared internal key that **no human needs to read** — a smoke-gate key, a
