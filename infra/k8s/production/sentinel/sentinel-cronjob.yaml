@@ -37,20 +37,55 @@ data:
     echo ""
 
     incomplete() {
-        echo "   ERROR: Incomplete $1, audit aborted" >&2
+        # Fixed labels and integers only. Never log a URL, response or tool stderr.
+        printf '   ERROR: Incomplete %s, audit aborted (phase=%s code=%d page=%d)\n' "$1" "$2" "$3" "$4" >&2
         exit 1
     }
 
-    # A complete list may have no matches. Require one list first, then
-    # apply the fixed filter for this check without jq -e on its output.
-    list_matches() {
-        jq -nr '
-            input |
-            if any(inputs; true) or (.items | type) != "array" or
-               any(.items[]; type != "object") or
-               (.metadata.continue != null and .metadata.continue != "")
-            then error("invalid list") else . end |
-            ('"$1"')' 2>/dev/null
+    read_failed() {
+        local label=$1 page=$2 client=$3 parser=$4
+        # jq exits 4 for bad JSON and 5 for invalid data. A broken local
+        # tool can also break the client's pipe, so classify that first.
+        if (( client == 126 || client == 127 )); then
+            incomplete "$label" local-tool "$client" "$page"
+        elif (( parser != 0 && parser != 4 && parser != 5 )); then
+            incomplete "$label" local-tool "$parser" "$page"
+        elif (( client != 0 )); then
+            incomplete "$label" client-read "$client" "$page"
+        else
+            incomplete "$label" bad-page "$parser" "$page"
+        fi
+    }
+
+    # Use known API paths without discovery. Require one typed document
+    # and retain both pipeline statuses even after a valid response body.
+    read_object() {
+        kubectl --request-timeout=30s get --raw "$3" 2>/dev/null |
+            jq -rcse --arg version "$4" --arg kind "$5" '
+                if length != 1 then error("expected one document") else .[0] end |
+                if .apiVersion != $version or .kind != $kind or (.metadata | type) != "object"
+                then error("invalid object") else . end |
+                ('"$6"')' 2>/dev/null || read_failed "$1" "$2" "${PIPESTATUS[@]}"
+    }
+
+    # Keep only the projection of one page. An empty page can still have a
+    # continuation token. Do not publish findings until the whole list succeeds.
+    inventory() {
+        local label=$1 endpoint=$2 version=$3 kind=$4 filter=$5
+        local cursor='' page next i
+        for ((i=1; i<=256; i++)); do
+            page=$(read_object "$label" "$i" "$endpoint$cursor" "$version" "$kind" '
+                if (.items | type) != "array" or any(.items[]; type != "object") or
+                   (.metadata.continue != null and (.metadata.continue | type) != "string")
+                then error("invalid list") else . end |
+                {next: ((.metadata.continue // "") | @uri), matches: [('"$filter"')]}') || return 1
+            next=$(printf '%s\n' "$page" | jq -er '.next' 2>/dev/null) || incomplete "$label" local-tool "$?" "$i"
+            printf '%s\n' "$page" | jq -cr '.matches[]' 2>/dev/null || incomplete "$label" local-tool "$?" "$i"
+            [[ -n "$next" ]] || return 0
+            [[ "$cursor" != "&continue=$next" ]] || incomplete "$label" bad-page 1 "$i"
+            cursor="&continue=$next"
+        done
+        incomplete "$label" bad-page 1 256
     }
 
     # --------------------------------------------
@@ -60,14 +95,14 @@ data:
     echo "📍 CHECK 1: Kubernetes Database Service Exposure"
     echo "   Rule: No database Service uses NodePort or LoadBalancer"
 
-    EXPOSED_DB_SERVICES=$(kubectl --request-timeout=30s get services -A -o json 2>/dev/null | \
-        list_matches '.items[] |
+    EXPOSED_DB_SERVICES=$(inventory 'service inventory' '/api/v1/services?limit=50' v1 ServiceList '
+        .items[] |
         select(.spec.type == "NodePort" or .spec.type == "LoadBalancer") |
         . as $svc |
         .spec.ports[]? |
         .port as $port |
         select([5432,6379,3306,27017] | index($port)) |
-        "\($svc.metadata.namespace)/\($svc.metadata.name):\(.port) \($svc.spec.type)"') || incomplete 'service inventory'
+        "\($svc.metadata.namespace)/\($svc.metadata.name):\(.port) \($svc.spec.type)"') || exit 1
 
     if [ -n "$EXPOSED_DB_SERVICES" ]; then
         echo "   ❌ VIOLATION: Database Service exposed outside the cluster"
@@ -87,44 +122,18 @@ data:
     echo "📍 CHECK 2: CrashLoopBackOff Pods"
     echo "   Rule: No pods in CrashLoopBackOff > 10 minutes"
 
-    # A normal kubectl list assembles all pages before printing JSON. Keep
-    # one page in flight and project both checks from the same snapshot.
-    # An empty page may still have a continuation token.
-    pod_pages() {
-        local endpoint='/api/v1/pods?limit=50' cursor='' page next i
-        for ((i=0; i<256; i++)); do
-            page=$(kubectl --request-timeout=30s get --raw "$endpoint$cursor" 2>/dev/null |
-                jq -sce '
-                    if length != 1 then error("expected one pod page") else .[0] end |
-                    if .kind != "PodList" or (.items | type) != "array" or
-                       (.metadata | type) != "object" or
-                       (.metadata.continue != null and (.metadata.continue | type) != "string")
-                    then error("invalid pod page") else . end |
-                    def pod_name: "\(.metadata.namespace)/\(.metadata.name)";
-                    {
-                        next: ((.metadata.continue // "") | @uri),
-                        crash: [.items[] |
-                            select(any(.status.containerStatuses[]?; .state.waiting.reason == "CrashLoopBackOff")) |
-                            pod_name],
-                        host: [.items[] |
-                            select(any(.spec.containers[]?.ports[]?; .hostPort != null)) |
-                            pod_name]
-                    }') || return 1
-            next=$(printf '%s\n' "$page" | jq -er '.next') || return 1
-            printf '%s\n' "$page"
-            [[ -n "$next" ]] || return 0
-            [[ "$cursor" != "&continue=$next" ]] || return 1
-            cursor="&continue=$next"
-        done
-        # Bound retries if a server never terminates the list.
-        return 1
-    }
-
-    if ! POD_FINDINGS=$(pod_pages | jq -c 'del(.next)'); then
-        echo "   ERROR: Incomplete pod inventory, audit aborted" >&2
-        exit 1
-    fi
-    CRASHLOOP_PODS=$(printf '%s\n' "$POD_FINDINGS" | jq -r '.crash[]')
+    # Project both checks from the same snapshot.
+    POD_FINDINGS=$(inventory 'pod inventory' '/api/v1/pods?limit=50' v1 PodList '
+        def pod_name: "\(.metadata.namespace)/\(.metadata.name)";
+        {
+            crash: [.items[] |
+                select(any(.status.containerStatuses[]?; .state.waiting.reason == "CrashLoopBackOff")) |
+                pod_name],
+            host: [.items[] |
+                select(any(.spec.containers[]?.ports[]?; .hostPort != null)) |
+                pod_name]
+        }') || exit 1
+    CRASHLOOP_PODS=$(printf '%s\n' "$POD_FINDINGS" | jq -r '.crash[]' 2>/dev/null) || incomplete 'pod inventory' local-tool "$?" 0
 
     if [ -n "$CRASHLOOP_PODS" ]; then
         echo "   ❌ VIOLATION: Pods in CrashLoopBackOff detected"
@@ -147,7 +156,7 @@ data:
     # No exemptions: Traefik is a ClusterIP Service, so k3s ServiceLB no
     # longer runs svclb-traefik-* hostPort pods. Any hostPort pod, including
     # a returning svclb pod, is a violation.
-    HOSTPORT_PODS=$(printf '%s\n' "$POD_FINDINGS" | jq -r '.host[]')
+    HOSTPORT_PODS=$(printf '%s\n' "$POD_FINDINGS" | jq -r '.host[]' 2>/dev/null) || incomplete 'pod inventory' local-tool "$?" 0
 
     if [ -n "$HOSTPORT_PODS" ]; then
         echo "   ❌ VIOLATION: Pods using hostPort detected"
@@ -167,10 +176,16 @@ data:
     echo "📍 CHECK 4: Kubernetes Tunnel Ownership"
     echo "   Rule: cloudflared runs only in cloudflare-tunnel namespace"
 
-    CLOUDFLARED_PODS=$(kubectl --request-timeout=30s get pods -A -l app=cloudflared -o json 2>/dev/null | \
-        list_matches '.items[] | "\(.metadata.namespace)/\(.metadata.name):\(.status.phase)"') || incomplete 'tunnel inventory'
-    UNAPPROVED_TUNNELS=$(echo "$CLOUDFLARED_PODS" | grep -v '^cloudflare-tunnel/' || [ $? -eq 1 ]) || incomplete 'tunnel inventory'
-    APPROVED_RUNNING_TUNNELS=$(echo "$CLOUDFLARED_PODS" | grep '^cloudflare-tunnel/.*:Running$' || [ $? -eq 1 ]) || incomplete 'tunnel inventory'
+    tunnel_matches() {
+        grep "$@" 2>/dev/null || {
+            local code=$?
+            [[ "$code" -eq 1 ]] || incomplete 'tunnel inventory' local-tool "$code" 0
+        }
+    }
+    CLOUDFLARED_PODS=$(inventory 'tunnel inventory' '/api/v1/pods?limit=50&labelSelector=app%3Dcloudflared' v1 PodList '
+        .items[] | "\(.metadata.namespace)/\(.metadata.name):\(.status.phase)"') || exit 1
+    UNAPPROVED_TUNNELS=$(printf '%s\n' "$CLOUDFLARED_PODS" | tunnel_matches -v '^cloudflare-tunnel/') || exit 1
+    APPROVED_RUNNING_TUNNELS=$(printf '%s\n' "$CLOUDFLARED_PODS" | tunnel_matches '^cloudflare-tunnel/.*:Running$') || exit 1
 
     if [ -n "$UNAPPROVED_TUNNELS" ]; then
         echo "   ❌ VIOLATION: cloudflared pod outside cloudflare-tunnel namespace"
@@ -197,12 +212,15 @@ data:
         local name=$1
         local namespace=$2
         local deployment=$3
-        local desired ready
-        desired=$(kubectl --request-timeout=30s -n "$namespace" get deployment "$deployment" -o jsonpath='{.spec.replicas}' 2>/dev/null) || incomplete 'deployment readiness'
-        ready=$(kubectl --request-timeout=30s -n "$namespace" get deployment "$deployment" -o jsonpath='{.status.readyReplicas}' 2>/dev/null) || incomplete 'deployment readiness'
-        # Kubernetes omits readyReplicas when none are ready.
-        ready=${ready:-0}
-        [[ "$desired" =~ ^[0-9]+$ && "$ready" =~ ^[0-9]+$ ]] || incomplete 'deployment readiness'
+        local counts desired ready
+        # One snapshot for both numbers. Kubernetes omits readyReplicas at zero.
+        counts=$(read_object 'deployment readiness' 1 "/apis/apps/v1/namespaces/$namespace/deployments/$deployment" apps/v1 Deployment '
+            if (.spec.replicas | type) != "number" or
+               (.status.readyReplicas != null and (.status.readyReplicas | type) != "number")
+            then error("invalid replica count") else "\(.spec.replicas):\(.status.readyReplicas // 0)" end') || exit 1
+        [[ "$counts" =~ ^[0-9]+:[0-9]+$ ]] || incomplete 'deployment readiness' bad-page 1 1
+        desired=${counts%%:*}
+        ready=${counts#*:}
         if [ "$desired" -gt 0 ] && [ "$ready" -ge "$desired" ]; then
             echo "   ✅ $name: $ready/$desired ready"
         else
@@ -223,16 +241,17 @@ data:
     echo "   Rule: Redis accessed via K8s internal DNS only"
 
     # Drain the read after five lines so pipefail can still catch a late error.
-    EXTERNAL_REDIS=$(kubectl --request-timeout=30s get deployments -A -o json 2>/dev/null | \
-        list_matches '.items[].spec.template.spec.containers[]?.env[]? |
+    EXTERNAL_REDIS=$(inventory 'deployment inventory' '/apis/apps/v1/deployments?limit=50' apps/v1 DeploymentList '
+        .items[].spec.template.spec.containers[]?.env[]? |
         select((.name // "") | test("REDIS")) |
         select((.value // "") | test("95\\.217|0\\.0\\.0\\.0|localhost:6379")) |
-        .value' | jq -Rr 'select(input_line_number <= 5)') || incomplete 'deployment inventory'
+        "Redis endpoint (redacted)"' |
+        { jq -Rr 'select(input_line_number <= 5)' 2>/dev/null || incomplete 'deployment inventory' local-tool "$?" 0; }) || exit 1
 
     if [ -n "$EXTERNAL_REDIS" ]; then
         echo "   ❌ VIOLATION: External Redis URLs detected"
-        echo "$EXTERNAL_REDIS" | while read url; do
-            echo "      - $url"
+        echo "$EXTERNAL_REDIS" | while read finding; do
+            echo "      - $finding"
         done
         VIOLATIONS=$((VIOLATIONS + 1))
     else
