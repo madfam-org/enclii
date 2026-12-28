@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/madfam-org/enclii/apps/switchyard-api/internal/secretsintake"
 )
 
 var ErrSecretInitializationConflict = errors.New("secret initialization conflict")
@@ -54,8 +56,27 @@ func (v *VaultClient) InitializeSecretData(ctx context.Context, path string, upd
 		}
 		snapshot.Data.Data[key] = value
 	}
+	return v.writeInitialization(ctx, client, endpoint, snapshot.Data.Data, snapshot.Data.Metadata.Version)
+}
+
+// InitializeForgeSightBrandPilot is a one-time, whole-document create. The
+// dedicated grant cannot read existing values. An existing document (including
+// unrelated or deleted custody) must never be merged, updated or retried.
+func (v *VaultClient) InitializeForgeSightBrandPilot(ctx context.Context, values map[string]string) (int, error) {
+	if v == nil || !v.enabled || v.httpClient == nil {
+		return 0, errors.New("pilot initialization unavailable")
+	}
+	data, err := secretsintake.ForgeSightBrandPilotProperties(values)
+	if err != nil {
+		return 0, err
+	}
+	endpoint := v.address + "/v1/" + vaultKVv2DataPath(secretsintake.ForgeSightBrandPilotPath)
+	return v.writeInitialization(ctx, v.initializationHTTPClient(), endpoint, data, 0)
+}
+
+func (v *VaultClient) writeInitialization(ctx context.Context, client *http.Client, endpoint string, data map[string]any, version int) (int, error) {
 	payload, err := json.Marshal(map[string]interface{}{
-		"data": snapshot.Data.Data, "options": map[string]int{"cas": snapshot.Data.Metadata.Version},
+		"data": data, "options": map[string]int{"cas": version},
 	})
 	if err != nil {
 		return 0, fmt.Errorf("encode initialization request")
@@ -65,7 +86,7 @@ func (v *VaultClient) InitializeSecretData(ctx context.Context, path string, upd
 		return 0, fmt.Errorf("create initialization write request")
 	}
 	v.setInitializationHeaders(write)
-	resp, err = client.Do(write)
+	resp, err := client.Do(write)
 	if err != nil {
 		return 0, ErrSecretInitializationOutcomeUnknown
 	}
@@ -81,7 +102,7 @@ func (v *VaultClient) InitializeSecretData(ctx context.Context, path string, upd
 		return 0, ErrSecretInitializationOutcomeUnknown
 	}
 	var written vaultKVWriteResponse
-	if err := decodeInitializationJSON(resp.Body, &written); err != nil || written.Data.Version != snapshot.Data.Metadata.Version+1 {
+	if err := decodeInitializationJSON(resp.Body, &written); err != nil || written.Data.Version != version+1 {
 		return 0, ErrSecretInitializationOutcomeUnknown
 	}
 	return written.Data.Version, nil

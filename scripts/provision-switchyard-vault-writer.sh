@@ -275,6 +275,11 @@ path "secret/data/fashion-cabinet/*" {
 path "secret/data/forgesight-dhanam-brands" {
   capabilities = ["create", "update", "read"]
 }
+# The owner-approved pilot is initialized in one CAS-zero write. This grant
+# cannot read or change an existing cohort. Application still requires review.
+path "secret/data/forgesight-brand-pilot" {
+  capabilities = ["create"]
+}
 path "secret/data/forj" {
   capabilities = ["create", "update", "patch", "read"]
 }

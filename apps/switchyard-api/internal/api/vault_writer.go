@@ -23,6 +23,11 @@ type vaultSecretInitializer interface {
 	InitializeSecretData(ctx context.Context, path string, updates map[string]interface{}) (int, error)
 }
 
+// One fixed path, a new document only. No caller-selected destination.
+type forgeSightBrandPilotInitializer interface {
+	InitializeForgeSightBrandPilot(ctx context.Context, values map[string]string) (int, error)
+}
+
 // SetVaultClient wires the optional Vault writer used by audited secret
 // backfill operations. Nil leaves Vault mutations disabled.
 func (h *Handler) SetVaultClient(client VaultSecretWriter) {

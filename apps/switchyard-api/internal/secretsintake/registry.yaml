@@ -2743,6 +2743,26 @@ targets:
     generate:
       disabled: true
 
+  # Masked operator prompts use the exact uppercase names. The one-time KV
+  # document uses lowercase properties, separate from the Janua client.
+  forgesight/brand-pilot:
+    label: ForgeSight brand pilot
+    description: >-
+      MADFAM owner approval required. Supply one organisation pair, one
+      existing supplier, one human staff subject and the approved public
+      client binding together. Initial creation only. Use the reason
+      "ForgeSight brand pilot initialization".
+    vault_path: secret/forgesight-brand-pilot
+    namespace: forgesight
+    external_secret: forgesight-brand-pilot  # pragma: allowlist secret
+    keys:
+      - FORGESIGHT_BRANDS_ORG_MAP
+      - FORGESIGHT_BRANDS_VENDOR_IDS
+      - FORGESIGHT_BRANDS_STAFF_IDS
+      - FORGESIGHT_BRANDS_MACHINE_BINDING
+    generate:
+      disabled: true
+
   dhanam/karafiel-callback-secret:
     label: Dhanam callback key for Karafiel
     description: HMAC key Karafiel's worker signs its cfdi-issued callback to Dhanam with (X-Dhanam-Timestamp + X-Dhanam-Signature-V2) and Dhanam's api verifies, projected by dhanam-secrets-karafiel-callback. Karafiel holds a read-only copy through its own ExternalSecret karafiel-dhanam-callback-signing (namespace karafiel). Mint server-side with --generate karafiel_dhanam_signing_secret.

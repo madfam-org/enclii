@@ -43,8 +43,12 @@ func TestForgeSightDhanamBrandsWriterPolicy(t *testing.T) {
 	body, _, ok = strings.Cut(body, "\nEOF\n")
 	require.True(t, ok)
 	rules := regexp.MustCompile(`(?m)^[ \t]*path\s+"[^"]*forgesight[^"]*"\s*\{[^}]*\}`).FindAllString(body, -1)
-	require.Len(t, rules, 1)
+	require.Len(t, rules, 2)
 	assert.Equal(t, strings.Fields(`path "secret/data/forgesight-dhanam-brands" {
         capabilities = ["create", "update", "read"]
     }`), strings.Fields(rules[0]))
+	// A separate one-time pilot has no read, patch or update permission.
+	assert.Equal(t, strings.Fields(`path "secret/data/forgesight-brand-pilot" {
+        capabilities = ["create"]
+    }`), strings.Fields(rules[1]))
 }

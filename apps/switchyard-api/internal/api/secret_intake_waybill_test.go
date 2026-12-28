@@ -56,7 +56,7 @@ func TestWaybillIntakeDiscovery(t *testing.T) {
 			ids = append(ids, r.ID)
 		}
 	}
-	require.Equal(t, []string{waybillIntakeTarget}, ids)
+	require.Equal(t, []string{waybillIntakeTarget, "forgesight/brand-pilot"}, ids)
 }
 
 func TestWaybillIntakeRefusesGenericWrites(t *testing.T) {
