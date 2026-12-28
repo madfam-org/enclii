@@ -48,8 +48,12 @@ kubectl() {
     printf '%s\n' "$4" >> "$resource.requests"
     n=$(wc -l < "$resource.requests")
     if (( n > 1 )); then resource="$resource-$((n))"; fi
+    if [[ -e "$resource.stderr" ]]; then
+        cat "$resource.stderr" >&2 || return 88
+    fi
     cat "$resource.out" || return 1
     if [[ -e "fail-$resource" ]]; then
+        if [[ -e "$resource.stderr" ]]; then return 1; fi
         echo "private client error: $4" >&2
         return 19
     fi
@@ -191,7 +195,72 @@ def assert_incomplete(tmp_path):
 def test_failed_reads_abort_even_with_valid_output(tmp_path, read):
     (tmp_path / f"fail-{read}").touch()
     result = assert_incomplete(tmp_path)
+    assert "client class=unknown" in result.stderr
     assert "phase=client-read code=19 page=1" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "message, category",
+    [
+        ("Error from server (Forbidden): private", "forbidden"),
+        ("warning: private\nYou must be logged in to the server", "unauthenticated"),
+        ("error loading config file: private", "client-config"),
+        ("private: permission denied", "permission-denied"),
+        ("Error from server (TooManyRequests): private", "throttled"),
+        ("private: context deadline exceeded", "timeout"),
+        ("private: x509: certificate has expired", "tls"),
+        ("private: no such host", "name-resolution"),
+        ("private?timeout=30s: connection refused", "refused"),
+        ("private: no route to host", "unreachable"),
+        ("Error from server (NotFound): private", "not-found"),
+        ("Error from server (ServiceUnavailable): private", "server"),
+        ("private: client class=untrusted\nphase=injected", "unknown"),
+        ("", "unknown"),
+    ],
+)
+def test_failed_client_only_emits_fixed_class_and_status(tmp_path, message, category):
+    (tmp_path / "services.out").write_text("")
+    (tmp_path / "services.stderr").write_text(message)
+    (tmp_path / "fail-services").touch()
+    result = assert_incomplete(tmp_path)
+    assert result.stderr.splitlines() == [
+        f"   ERROR: client class={category}",
+        "   ERROR: Incomplete service inventory, audit aborted (phase=client-read code=1 page=1)",
+    ]
+
+
+@pytest.mark.parametrize("marker_first", [True, False])
+def test_client_classification_bounds_and_drains_an_unbroken_line(tmp_path, marker_first):
+    marker = "Error from server (Forbidden): private"
+    # More than a pipe buffer. Closing the reader early would make the stub
+    # return 88. A match only beyond the first 4 KiB must stay unknown.
+    tail = "x" * (512 * 1024)
+    message = marker + tail if marker_first else "x" * 4096 + marker + tail
+    (tmp_path / "services.stderr").write_text(message)
+    (tmp_path / "fail-services").touch()
+    result = assert_incomplete(tmp_path)
+    category = "forbidden" if marker_first else "unknown"
+    assert f"client class={category}" in result.stderr
+    assert "phase=client-read code=1 page=1" in result.stderr
+    assert len(result.stderr) < 200
+
+
+def test_client_failure_with_truncated_page_preserves_status_and_page(tmp_path):
+    (tmp_path / "services.out").write_text(page(token="private", kind="ServiceList"))
+    (tmp_path / "services-2.out").write_text('{"kind":')
+    (tmp_path / "services-2.stderr").write_text("private: TLS handshake timeout")
+    (tmp_path / "fail-services-2").touch()
+    result = assert_incomplete(tmp_path)
+    assert "client class=timeout" in result.stderr
+    assert "phase=client-read code=1 page=2" in result.stderr
+
+
+def test_client_warnings_do_not_change_success_or_emit_a_class(tmp_path):
+    (tmp_path / "services.stderr").write_text("private: warning about a timeout")
+    result, _ = audit(tmp_path, page())
+    assert result.returncode == 0
+    assert result.stderr == ""
+    assert "private" not in result.stdout
 
 
 def test_local_tool_failure_reports_only_phase_code_and_page(tmp_path):
@@ -225,6 +294,7 @@ def test_unreadable_response_has_no_verdict(tmp_path, read, response):
     (tmp_path / f"{read}.out").write_text(response)
     result = assert_incomplete(tmp_path)
     assert "phase=bad-page" in result.stderr
+    assert "client class=" not in result.stderr
 
 
 def test_empty_and_nonmatching_lists_are_successful_reads(tmp_path):
