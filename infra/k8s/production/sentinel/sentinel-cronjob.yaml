@@ -57,10 +57,52 @@ data:
         fi
     }
 
+    # Inspect at most 4 KiB, including across lines. Keep the prefix in
+    # Bash only, then discard it and drain the rest to avoid a broken pipe.
+    client_error_class() {
+        local LC_ALL=C prefix='' reason=unknown
+        IFS= read -r -d '' -n 4096 prefix || :
+        shopt -s nocasematch
+        case "$prefix" in
+            *'(forbidden)'*|*' is forbidden:'*) reason=forbidden ;;
+            *'(unauthorized)'*|*'must be logged in'*|*'provide credentials'*) reason=unauthenticated ;;
+            *'error loading config'*|*'invalid configuration'*|*'no configuration has been provided'*) reason=client-config ;;
+            *'permission denied'*) reason=permission-denied ;;
+            *'(toomanyrequests)'*|*'too many requests'*) reason=throttled ;;
+            # A request can contain a timeout query parameter on any error.
+            *'i/o timeout'*|*'client.timeout exceeded'*|*'tls handshake timeout'*|*'timed out'*|*'deadline exceeded'*|*'(servertimeout)'*|*'(timeout)'*) reason=timeout ;;
+            *'x509:'*|*'tls:'*|*'certificate verification'*) reason=tls ;;
+            *'no such host'*|*'name resolution'*|*'server misbehaving'*) reason=name-resolution ;;
+            *'connection refused'*|*'was refused'*) reason=refused ;;
+            *'network is unreachable'*|*'no route to host'*) reason=unreachable ;;
+            *'(notfound)'*|*'could not find the requested resource'*) reason=not-found ;;
+            *'(serviceunavailable)'*|*'(internalerror)'*|*'server is currently unable'*) reason=server ;;
+        esac
+        unset prefix
+        cat >/dev/null
+        printf '%s' "$reason"
+    }
+
+    client_read() {
+        local reason code=0
+        # fd 3 forwards the response straight to jq. The substitution captures
+        # only a fixed class, and always returns the client's own status.
+        {
+            reason=$(
+                kubectl --request-timeout=30s get --raw "$1" 2>&1 >&3 3>&- |
+                    client_error_class 3>&- || exit "${PIPESTATUS[0]}"
+            ) || code=$?
+        } 3>&1 2>/dev/null
+        if (( code != 0 && code != 126 && code != 127 )); then
+            printf '   ERROR: client class=%s\n' "${reason:-unknown}" >&2
+        fi
+        return "$code"
+    }
+
     # Use known API paths without discovery. Require one typed document
     # and retain both pipeline statuses even after a valid response body.
     read_object() {
-        kubectl --request-timeout=30s get --raw "$3" 2>/dev/null |
+        client_read "$3" |
             jq -rcse --arg version "$4" --arg kind "$5" '
                 if length != 1 then error("expected one document") else .[0] end |
                 if .apiVersion != $version or .kind != $kind or (.metadata | type) != "object"
