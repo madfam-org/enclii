@@ -49,6 +49,10 @@ Tests HTTP path-based routing:
 ### Installation
 
 #### Kind Cluster Setup
+
+The route and domain tests inspect Ingress objects through the Kubernetes API.
+The controller runs inside Kind without reserving host ports 80 or 443.
+
 ```bash
 # Create Kind cluster with ingress support
 cat <<EOF | kind create cluster --config=-
@@ -63,13 +67,6 @@ nodes:
         nodeRegistration:
           kubeletExtraArgs:
             node-labels: "ingress-ready=true"
-    extraPortMappings:
-      - containerPort: 80
-        hostPort: 80
-        protocol: TCP
-      - containerPort: 443
-        hostPort: 443
-        protocol: TCP
 EOF
 ```
 

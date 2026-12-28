@@ -1,4 +1,4 @@
-"""The logical restore drill must restore the newest DATED dump, never latest.sql.gz.
+"""The logical drill must select a dated dump and complete its restore.
 
 Why this file exists
 --------------------
@@ -11,9 +11,8 @@ dump's age from the stamp in the key name and rejects any name that is not
 `<YYYYMMDD_HHMMSS>.sql.gz`, so a monthly run that picked `latest.sql.gz` failed
 seconds after the download.
 
-The tests run the real init-container bash out of the real manifest against a
-stub `aws`, so they cover the shipped artifact and not a copy that can drift
-from it. Nothing here talks to R2 or to a cluster.
+The tests run the container scripts from the manifest against a stub `aws`
+and a synthetic database client. Nothing here talks to R2 or to a cluster.
 """
 
 from __future__ import annotations
@@ -126,6 +125,7 @@ def _run_init(
     proc = subprocess.run(
         [shutil.which("bash") or command[0], *command[1:-1], script],
         env=env,
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
@@ -196,3 +196,94 @@ def test_unusable_download_never_publishes_the_backup_name(
     assert "Downloaded:" not in proc.stdout
     if get_result == "empty":
         assert "FAIL: Downloaded backup is empty" in proc.stdout
+
+
+# Return enough rows to pass the inventory thresholds, even when the client
+# exits unsuccessfully after sending its output. No database engine is used.
+FAKE_RESTORE = r"""
+date() { echo 1735689600; }
+initdb() { :; }
+pg_ctl() {
+    case " $* " in
+        *" start "*) : > started ;;
+        *" stop "*) : > stopped ;;
+        *) return 80 ;;
+    esac
+}
+gunzip() {
+    for i in 1 2 3 4 5; do echo "CREATE DATABASE db$i WITH TEMPLATE template0;"; done
+    if [[ "$CASE" == stream && -f started ]]; then return 1; fi
+}
+psql() {
+    case "$*" in
+        *" -q")
+            cat >/dev/null
+            case "$CASE" in
+                client) return 2 ;;
+                sql) echo 'ERROR:  unexpected statement' >&2 ;;
+                fatal) echo 'FATAL:  connection lost' >&2 ;;
+                panic) echo 'psql:stdin:2: PANIC:  restore aborted' >&2 ;;
+                clean|bad_filter) ;;
+                *) echo 'ERROR:  role "postgres" already exists' >&2 ;;
+            esac ;;
+        *"SELECT count(*) FROM pg_database"*)
+            if [[ "$CASE" == missing ]]; then echo 0; else echo 1; fi
+            if [[ "$CASE" == existence ]]; then return 2; fi ;;
+        *"SELECT datname FROM pg_database"*)
+            echo db1
+            if [[ "$CASE" == listing ]]; then return 2; fi
+            printf '%s\n' db2 db3 db4 db5 ;;
+        *"SELECT count(*) FROM pg_class"*)
+            case "$*" in
+                *" -d db1 "*) if [[ "$CASE" == too_few ]]; then echo 499; else echo 500; fi ;;
+                *) echo 0 ;;
+            esac
+            if [[ "$CASE" == tables ]]; then return 2; fi ;;
+        *) return 81 ;;
+    esac
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "case, failure",
+    [
+        ("clean", None),
+        ("bootstrap", None),
+        ("stream", "dump decompression or psql failed"),
+        ("client", "dump decompression or psql failed"),
+        ("sql", "restore raised SQL errors outside the allowlist"),
+        ("fatal", "cannot verify restore diagnostics"),
+        ("panic", "cannot verify restore diagnostics"),
+        ("bad_filter", "cannot verify restore diagnostics"),
+        ("existence", "cannot check declared database db1"),
+        ("listing", "cannot list restored databases"),
+        ("tables", "cannot query restored database db1"),
+        ("missing", "5 declared databases are missing"),
+        ("too_few", "only 499 user tables restored"),
+    ],
+)
+def test_only_a_complete_restore_can_pass(tmp_path: Path, case: str, failure: str | None) -> None:
+    restore = next(c for c in _pod_spec()["containers"] if c["name"] == "restore-drill")
+    command = restore["command"]
+    script = command[-1].replace("/shared/", "./").replace("/tmp/", "./")
+    (tmp_path / "backup-name.txt").write_text("20250101_000000.sql.gz\n")
+    env = {item["name"]: item["value"] for item in restore["env"] if "value" in item}
+    env.update(PATH="/usr/bin:/bin", PGDATA=".", CASE=case)
+    if case == "bad_filter":
+        env["RESTORE_ERROR_ALLOWLIST"] = "["
+    proc = subprocess.run(
+        [*command[:-1], FAKE_RESTORE + script],
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert (tmp_path / "stopped").exists(), proc.stdout + proc.stderr
+    passed = failure is None
+    assert (proc.returncode == 0) == passed, proc.stdout + proc.stderr
+    assert ("RESTORE DRILL PASSED" in proc.stdout) == passed
+    if failure:
+        assert f"FAIL: {failure}" in proc.stderr

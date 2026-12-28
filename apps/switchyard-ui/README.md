@@ -267,3 +267,17 @@ Production URL: https://app.enclii.dev
 ## License
 
 Apache 2.0 - See [LICENSE](../../LICENSE)
+
+## Search engines
+
+`app.enclii.dev` stays out of search results: `instrumentation.ts` puts
+`X-Robots-Tag: noindex, nofollow` on every response, unless the request is for
+one of the public hosts. `app/robots.txt/route.ts` refuses AI crawlers by name
+but leaves `User-agent: *` open, so that search crawlers can read that header.
+Cloudflare may put its own managed block in front of the file; that block is not
+in this repository. To check a deployment:
+
+```bash
+curl -sI https://app.enclii.dev/ | grep -i x-robots-tag   # noindex, nofollow
+curl -sI https://enclii.dev/ | grep -i x-robots-tag       # nothing
+```

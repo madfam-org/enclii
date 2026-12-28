@@ -60,6 +60,8 @@ jobs:
 
       - name: Create Kind cluster
         run: |
+          # The suites inspect Ingress resources through the Kubernetes API.
+          # Keep ingress inside Kind so a busy runner port cannot block startup.
           cat <<EOF | kind create cluster --config=-
           kind: Cluster
           apiVersion: kind.x-k8s.io/v1alpha4
@@ -73,13 +75,6 @@ jobs:
                   nodeRegistration:
                     kubeletExtraArgs:
                       node-labels: "ingress-ready=true"
-              extraPortMappings:
-                - containerPort: 80
-                  hostPort: 80
-                  protocol: TCP
-                - containerPort: 443
-                  hostPort: 443
-                  protocol: TCP
           EOF
 
       - name: Install local-path-provisioner and create standard StorageClass
