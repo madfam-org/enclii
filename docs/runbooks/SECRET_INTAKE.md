@@ -152,6 +152,7 @@ ESO sources: `enclii-secrets`, `janua-secrets`, `madfam-site-secrets`, `phynd-cr
 | `ops-agents/ceq-brand-kits-client` | `secret/ops-agents` | `ceq_brand_kits_client_id`, `ceq_brand_kits_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform ops-agents-ceq-brand-kits`; see [CEQ brand kits sync client](#ceq-brand-kits-sync-client-2026-12-24)) |
 | `karafiel/dhanam-bank-ledger-client` | `secret/karafiel` | `dhanam_bank_ledger_client_id`, `dhanam_bank_ledger_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-bank-ledger`; see [Karafiel bank-ledger reader and Selva cost events](#karafiel-bank-ledger-reader-and-selva-cost-events-2026-11-11)) |
 | `karafiel/dhanam-scheduled-payments-client` | `secret/karafiel` | `dhanam_scheduled_payments_client_id`, `dhanam_scheduled_payments_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-scheduled-payments`; same section) |
+| `forgesight/dhanam-brands-client` | `secret/forgesight-dhanam-brands` | `dhanam_brands_client_id`, `dhanam_brands_client_secret` via [dedicated Janua provisioning](#forgesight-brand-directory-client) |
 | `karafiel/dhanam-brands-client` | `secret/karafiel` | `dhanam_brands_client_id`, `dhanam_brands_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform karafiel-dhanam-brands`; scope `dhanam-brands:read`, RFC 0083 lane L3; ExternalSecret `karafiel-dhanam-brands`, api only, optional) |
 | `selva/dhanam-cost-events-client` | `secret/selva` | `dhanam_cost_events_client_id`, `dhanam_cost_events_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform selva-dhanam-cost-events`; same section) |
 | `tulana/dhanam-cogs-client` | `secret/tulana` | `dhanam_cogs_client_id`, `dhanam_cogs_client_secret`: **provisioned, never submitted** (`enclii secrets provision oidc --platform tulana-dhanam-cogs`; see [Tulana → Dhanam COGS MCP reader](#tulana--dhanam-cogs-mcp-reader-2026-11-17)) |
@@ -1638,6 +1639,34 @@ record) are in the dhanam repo, `infra/k8s/brands/README.md` steps 2 and 3.
 `secret/dhanam` is already writable. A new token means submitting BOTH token
 targets again from one new local step; the API and the job read the new
 values only when their pods restart.
+
+### ForgeSight brand directory client
+
+The confidential `forgesight-dhanam-brands` client uses only `client_credentials`
+for `dhanam-api` and is bound to the MADFAM organisation. The reserved scope
+`dhanam-brands:read` covers company lookups and the shared-host list.
+`dhanam-brands:propose` permits candidate submissions that can create entries in
+the global directory. An organisation claim alone cannot restrict that directory.
+
+1. Review `enclii secrets provision oidc --platform forgesight-dhanam-brands --dry-run`
+   with a CLI and Switchyard build that include this registration. A dry run
+   validates the local plan only.
+2. An authorised owner must apply and verify the writer policy separately before
+   provisioning. The intake reads and merges a single KV v2 document at
+   `secret/data/forgesight-dhanam-brands`. It needs read, create and update there.
+   Keep the shared application document, child paths and metadata outside this grant.
+3. Use only the reviewed Enclii Janua provisioner for this client. Keep both values
+   in managed custody. Do not manually submit, generate or copy them to a workstation.
+   Review the issued public client identifier separately before pinning it.
+4. Keep projection and both consumers off until the dedicated reader has been
+   verified, both properties exist, and the consumer maps them from this exact
+   document to `forgesight-dhanam-brands-credentials` in namespace `forgesight`.
+   Consumer changes and activation require their own owner review.
+5. Before any directory call, require the exact machine subject on an allowlist
+   and its explicit mapping to the MADFAM organisation. Before showing marks,
+   verify MADFAM staff membership on every request and deny unknown, other-tenant,
+   non-staff, anonymous and machine viewers. Keep the job and embeds off if any
+   check, scoped source approval or required terms review is outstanding.
 
 ### phynd-crm lead-intake key (2026-11-15)
 
