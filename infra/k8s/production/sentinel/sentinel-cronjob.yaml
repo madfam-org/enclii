@@ -46,7 +46,7 @@ data:
         local label=$1 page=$2 client=$3 parser=$4
         # jq exits 4 for bad JSON and 5 for invalid data. A broken local
         # tool can also break the client's pipe, so classify that first.
-        if (( client == 126 || client == 127 )); then
+        if (( client >= 125 && client <= 127 )); then
             incomplete "$label" local-tool "$client" "$page"
         elif (( parser != 0 && parser != 4 && parser != 5 )); then
             incomplete "$label" local-tool "$parser" "$page"
@@ -85,15 +85,21 @@ data:
 
     client_read() {
         local reason code=0
+        # Keep the deadline outside kubectl. In client-go 0.33 a nonzero
+        # request timeout changes the default config comparison and can
+        # skip in-cluster discovery. Use the pod's normal identity.
         # fd 3 forwards the response straight to jq. The substitution captures
         # only a fixed class, and always returns the client's own status.
         {
             reason=$(
-                kubectl --request-timeout=30s get --raw "$1" 2>&1 >&3 3>&- |
+                timeout -k 5s 30s kubectl get --raw "$1" 2>&1 >&3 3>&- |
                     client_error_class 3>&- || exit "${PIPESTATUS[0]}"
             ) || code=$?
         } 3>&1 2>/dev/null
-        if (( code != 0 && code != 126 && code != 127 )); then
+        # timeout returns 124 on expiry, 125 on an internal error and
+        # 126/127 when the command cannot be started.
+        if (( code == 124 )); then reason=timeout; fi
+        if (( code != 0 && (code < 125 || code > 127) )); then
             printf '   ERROR: client class=%s\n' "${reason:-unknown}" >&2
         fi
         return "$code"
