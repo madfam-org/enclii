@@ -31,33 +31,58 @@ jq() {
 }
 
 kubectl() {
-    local resource n
-    if [[ $# != 4 || "$1" != --request-timeout=30s || "$2" != get || "$3" != --raw ]]; then
+    # A direct call would bypass the deadline.
+    echo "$*" >> unexpected
+    return 1
+}
+
+timeout() {
+    if [[ $# != 7 || "$1" != -k || "$2" != 5s || "$3" != 30s ||
+          "$4" != kubectl || "$5" != get || "$6" != --raw ]]; then
         echo "$*" >> unexpected
         return 1
     fi
-    case "$4" in
-        "/api/v1/pods?limit=50"|"/api/v1/pods?limit=50&continue="*) resource=pods ;;
-        "/api/v1/services?limit=50"*) resource=services ;;
-        "/apis/apps/v1/deployments?limit=50"*) resource=deployments ;;
-        "/api/v1/pods?limit=50&labelSelector=app%3Dcloudflared"*) resource=tunnels ;;
-        "/apis/apps/v1/namespaces/janua/deployments/janua-api") resource=janua ;;
-        "/apis/apps/v1/namespaces/enclii/deployments/switchyard-api") resource=switchyard ;;
-        *) echo "$*" >> unexpected; return 1 ;;
-    esac
-    printf '%s\n' "$4" >> "$resource.requests"
-    n=$(wc -l < "$resource.requests")
-    if (( n > 1 )); then resource="$resource-$((n))"; fi
-    if [[ -e "$resource.stderr" ]]; then
-        cat "$resource.stderr" >&2 || return 88
-    fi
-    cat "$resource.out" || return 1
-    if [[ -e "fail-$resource" ]]; then
-        if [[ -e "$resource.stderr" ]]; then return 1; fi
-        echo "private client error: $4" >&2
-        return 19
+    if [[ -e fail-timeout ]]; then return 125; fi
+    # CI runs the real deadline tool around the fixture executable. The
+    # same routing checks run on developer systems without GNU coreutils.
+    if type -P timeout >/dev/null; then
+        command timeout "$1" "$2" "$3" ./kubectl "$5" "$6" "$7"
+    else
+        ./kubectl "$5" "$6" "$7"
     fi
 }
+"""
+
+CLIENT = r"""#!/bin/bash
+if [[ $# != 3 || "$1" != get || "$2" != --raw ]]; then
+    echo "$*" >> unexpected
+    exit 1
+fi
+case "$3" in
+    "/api/v1/pods?limit=50"|"/api/v1/pods?limit=50&continue="*) resource=pods ;;
+    "/api/v1/services?limit=50"*) resource=services ;;
+    "/apis/apps/v1/deployments?limit=50"*) resource=deployments ;;
+    "/api/v1/pods?limit=50&labelSelector=app%3Dcloudflared"*) resource=tunnels ;;
+    "/apis/apps/v1/namespaces/janua/deployments/janua-api") resource=janua ;;
+    "/apis/apps/v1/namespaces/enclii/deployments/switchyard-api") resource=switchyard ;;
+    *) echo "$*" >> unexpected; exit 1 ;;
+esac
+printf '%s\n' "$3" >> "$resource.requests"
+n=$(wc -l < "$resource.requests")
+if (( n > 1 )); then resource="$resource-$((n))"; fi
+if [[ -e "$resource.stderr" ]]; then
+    cat "$resource.stderr" >&2 || exit 88
+fi
+cat "$resource.out" || exit 1
+if [[ -e "expire-$resource" ]]; then
+    echo "private: $3" >&2
+    exit 124
+fi
+if [[ -e "fail-$resource" ]]; then
+    if [[ -e "$resource.stderr" ]]; then exit 1; fi
+    echo "private client error: $3" >&2
+    exit 19
+fi
 """
 
 
@@ -101,6 +126,9 @@ def audit(tmp_path, *pages):
         d for d in yaml.safe_load_all(MANIFEST.read_text()) if d["kind"] == "ConfigMap"
     )
     script = config["data"]["infra-audit.sh"]
+    client = tmp_path / "kubectl"
+    client.write_text(CLIENT)
+    client.chmod(0o700)
     result = subprocess.run(
         ["bash", "-s"],
         cwd=tmp_path,
@@ -187,6 +215,24 @@ def assert_incomplete(tmp_path):
     assert "STATUS:" not in result.stdout
     assert "private" not in result.stderr + result.stdout
     return result
+
+
+def test_deadline_wins_even_if_the_response_looked_complete(tmp_path):
+    (tmp_path / "expire-services").touch()
+    result = assert_incomplete(tmp_path)
+    assert result.stderr.splitlines() == [
+        "   ERROR: client class=timeout",
+        "   ERROR: Incomplete service inventory, audit aborted (phase=client-read code=124 page=1)",
+    ]
+    assert not (tmp_path / "pods.requests").read_text()
+
+
+def test_broken_deadline_tool_aborts_locally(tmp_path):
+    (tmp_path / "fail-timeout").touch()
+    result = assert_incomplete(tmp_path)
+    assert "phase=local-tool code=125 page=1" in result.stderr
+    assert "client class=" not in result.stderr
+    assert not (tmp_path / "services.requests").exists()
 
 
 @pytest.mark.parametrize(
