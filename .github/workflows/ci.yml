@@ -593,6 +593,9 @@ jobs:
             test rules /w/{name}
         run: pytest tests/scripts/test_alert_noise_rules.py tests/scripts/test_pager_path_drill.py tests/scripts/test_retainer_cycle_rules.py tests/scripts/test_cv_rules.py tests/scripts/test_cnpg_project_rules.py tests/scripts/test_critical_coverage_rules.py -v -rs
 
+      - name: Check Sentinel audit pagination with offline fixtures
+        run: pytest tests/scripts/test_sentinel_audit.py -v
+
   prometheus-storage-budget-test:
     name: Prometheus storage budget
     runs-on: ubuntu-24.04
