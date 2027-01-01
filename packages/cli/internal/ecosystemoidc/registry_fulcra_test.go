@@ -20,7 +20,7 @@ func TestFulcraReadOnlyLogin(t *testing.T) {
 		Name: "fulcra-web", ClientKey: "fulcra-web", Audience: "fulcra-api", IsConfidential: &confidential,
 		Description:   "Fulcra confidential web login for read-only access",
 		WebsiteURL:    "https://fulcra.madfam.io",
-		RedirectURIs:  []string{"https://fulcra.madfam.io/auth/callback"},
+		RedirectURIs:  []string{"https://fulcra-app.madfam.io/auth/callback"},
 		AllowedScopes: []string{"openid", "fulcra:read"}, GrantTypes: []string{"authorization_code"},
 	}, p.JanuaClient)
 	require.Equal(t, "fulcra/web-oidc", p.IntakeTarget)

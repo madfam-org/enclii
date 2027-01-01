@@ -2899,7 +2899,7 @@ platforms:
       is_confidential: true
       website_url: https://fulcra.madfam.io
       redirect_uris:
-        - https://fulcra.madfam.io/auth/callback
+        - https://fulcra-app.madfam.io/auth/callback
       allowed_scopes: [openid, fulcra:read]
       grant_types: [authorization_code]
 
