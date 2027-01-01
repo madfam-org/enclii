@@ -47,6 +47,25 @@
 issuer: https://auth.madfam.io
 
 platforms:
+  # Interactive, read-only sign-in. Supply the approved organization during
+  # provisioning. Session signing has a separate intake and rotation cycle.
+  fulcra:
+    intake_target: fulcra/web-oidc
+    intake_key_map:
+      auth_janua_client_id: client_id
+      auth_janua_client_secret: client_secret
+    janua_client:
+      name: fulcra-web
+      client_key: fulcra-web # pragma: allowlist secret -- public OAuth profile name
+      audience: fulcra-api
+      description: Fulcra confidential web login for read-only access
+      is_confidential: true
+      website_url: https://fulcra.madfam.io
+      redirect_uris:
+        - https://fulcra.madfam.io/auth/callback
+      allowed_scopes: [openid, fulcra:read]
+      grant_types: [authorization_code]
+
   # ---------------------------------------------------------------------------
   # Dhanam web (app.dhan.am, admin.dhan.am). Reconciled 2026-10-27 with what the
   # app does and with the client id the app ships: the web signs in through

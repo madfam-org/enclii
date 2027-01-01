@@ -280,6 +280,14 @@ path "secret/data/forgesight-dhanam-brands" {
 path "secret/data/forgesight-brand-pilot" {
   capabilities = ["create"]
 }
+# Fulcra uses separate documents for the login pair and session signing.
+# MergeSecretData reads and posts one document at a time.
+path "secret/data/fulcra-web-oidc" {
+  capabilities = ["create", "update", "read"]
+}
+path "secret/data/fulcra-web-session" {
+  capabilities = ["create", "update", "read"]
+}
 path "secret/data/forj" {
   capabilities = ["create", "update", "patch", "read"]
 }

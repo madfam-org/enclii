@@ -1,6 +1,28 @@
 # Secret intake routing registry — friendly target id → Vault + ESO.
 # Values are NEVER stored here. Add entries via PR review.
 targets:
+  # Keep login and session rollover independent. Neither projection owns
+  # the onboarding Secret. OIDC must never generate a session key.
+  fulcra/web-oidc:
+    label: Fulcra web login
+    description: Confidential Janua pair supplied by the OIDC provisioner
+    vault_path: secret/fulcra-web-oidc
+    namespace: fulcra
+    external_secret: fulcra-web-oidc # pragma: allowlist secret -- ExternalSecret name
+    keys: [auth_janua_client_id, auth_janua_client_secret]
+    generate:
+      disabled: true
+
+  fulcra/web-session:
+    label: Fulcra web session
+    description: Independently generated session signing key
+    vault_path: secret/fulcra-web-session
+    namespace: fulcra
+    external_secret: fulcra-web-session # pragma: allowlist secret -- ExternalSecret name
+    keys: [fulcra_session_secret]
+    generate:
+      bytes: 32
+
   karafiel-staging/core:
     label: Karafiel isolated staging core
     description: Fresh server-generated staging Django and encryption group; create once without rotation
