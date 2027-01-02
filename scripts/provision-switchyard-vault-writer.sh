@@ -782,6 +782,16 @@ path "secret/metadata/money-moves" {
 path "secret/subkeys/coupler" {
   capabilities = ["read"]
 }
+# tezca — added 2027-01-02 with intake target tezca/dhanam-webhook-secret (exact
+# path). Merged in git is not applied in Vault: re-apply this policy
+# (ASSERT_PATH=tezca scripts/apply-switchyard-vault-policy-remote.sh) before the
+# first intake, or it 403s on the Vault merge.
+path "secret/data/tezca" {
+  capabilities = ["create", "update", "patch", "read"]
+}
+path "secret/metadata/tezca" {
+  capabilities = ["read", "list"]
+}
 EOF
 
 log "Writing Vault policy ${POLICY_NAME}..."

@@ -120,6 +120,7 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `karafiel/nauta-panal-client` | `secret/karafiel` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`enclii secrets provision oidc --platform karafiel-nauta-panal`; see [Panal enrollment data](#panal-enrollment-data)) |
 | `dhanam/nauta-panal-pilot` | `secret/dhanam` | `nauta_payment_alert_pilot`, supplied-only space, organization and recipient binding |
 | `dhanam/nauta-panal-client` | `secret/dhanam` | `nauta_payment_alert_client_id`, `nauta_payment_alert_client_secret`, one Janua pair (`--platform dhanam-nauta-panal`; same section) |
+| `tezca/dhanam-webhook-secret` | `secret/tezca` | `dhanam_tezca_signing_secret` (generated; see [Dhanam → Tezca purchase notices key](#dhanam--tezca-purchase-notices-key-2027-01-02)) |
 | `avala/api-runtime` | `secret/avala` | `redis_url` ([shared Redis URL](#shared-redis-url-submitted-by-a-script-2026-12-23)) |
 | `avala/nauta-panal-pilot` | `secret/avala` | `nauta_panal_pilot`, supplied-only organization, client and recipient binding |
 | `avala/nauta-panal-client` | `secret/avala` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`--platform avala-nauta-panal`; same section) |
@@ -1280,6 +1281,45 @@ in its subscription (`subscribe_webhook`, a one-off job of `tezca-api` that
 never prints it), and Avala's API has to restart, since it reads the key when it
 starts. A rotation is the same three steps, and between them Avala refuses
 Tezca's messages.
+
+### Dhanam → Tezca purchase notices key (2027-01-02)
+
+When someone buys a Tezca plan, Dhanam tells Tezca, which then raises the
+buyer's API keys. Dhanam signs each notice with one key that only these two
+hold (`X-Dhanam-Signature`). The key is minted where it is verified, and Dhanam
+reads the same Vault property through an ExternalSecret of its own, so nobody
+copies or sees a value.
+
+| Target | Property | Verifier ExternalSecret (force-synced) | Signer copy |
+|---|---|---|---|
+| `tezca/dhanam-webhook-secret` | `secret/tezca` `dhanam_tezca_signing_secret` | `tezca-dhanam-signing` (tezca api) | `dhanam-tezca-signing` (namespace dhanam) |
+
+`secret/tezca` is new in the `switchyard-secret-writer` policy. **Apply the
+policy first**, or the intake answers 403 on the Vault merge. Once the registry
+change is deployed (switchyard-api digest bump), from an up-to-date checkout:
+
+```bash
+ASSERT_PATH=tezca bash scripts/apply-switchyard-vault-policy-remote.sh < ~/.config/madfam/vault-admin.token
+```
+
+```bash
+enclii secrets intake submit tezca/dhanam-webhook-secret --generate dhanam_tezca_signing_secret --reason "key for dhanam purchase notices to tezca"
+```
+
+**Mint first, project after.** An ExternalSecret whose property does not exist
+reports an error, so the two are merged once the key is in Vault. Until then
+intake reports `external_secret_refreshed: false`, which is expected.
+
+Both ExternalSecrets live in the repository of the product that reads them,
+where Argo CD syncs them. The key does not go into
+`infra/k8s/base/external-secrets/vault-secrets/tezca-secrets.yaml`: Argo CD does
+not sync that file, and one missing property would stop every other secret of
+Tezca's API from refreshing.
+
+Tezca's API answers 500 while it has no key, and it reads the key when it
+starts. Minting it sells nothing: Dhanam sends nothing until its own settings
+name Tezca. After a rotation Tezca refuses the notices until both APIs have
+restarted.
 
 ### Dhanam ↔ Karafiel webhook keys (2026-10-14)
 
