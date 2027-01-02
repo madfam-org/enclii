@@ -2,7 +2,6 @@ package cloudflare
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -113,6 +112,23 @@ func TestMatchesDomain(t *testing.T) {
 	}
 }
 
+func sslPackServer(t *testing.T, packs []SSLCertificatePack) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/zones":
+			writeJSON(t, w, http.StatusOK, APIResponse[[]Zone]{
+				Success: true, Result: []Zone{{ID: "site", Name: "example.test", Status: "active"}},
+			})
+		case "/zones/site/ssl/certificate_packs":
+			writeJSON(t, w, http.StatusOK, APIResponse[[]SSLCertificatePack]{Success: true, Result: packs})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+}
+
 func TestGetSSLStatus(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -123,8 +139,8 @@ func TestGetSSLStatus(t *testing.T) {
 	}{
 		{
 			name:           "wildcard pack covers a single-level subdomain",
-			domain:         "app.madfam.io",
-			packs:          []SSLCertificatePack{{Hosts: []string{"madfam.io", "*.madfam.io"}, Status: "active", CertificateAuthority: "digicert"}},
+			domain:         "app.example.test",
+			packs:          []SSLCertificatePack{{Hosts: []string{"example.test", "*.example.test"}, Status: "active", CertificateAuthority: "digicert"}},
 			wantCert:       true,
 			wantCertStatus: "active",
 		},
@@ -132,15 +148,25 @@ func TestGetSSLStatus(t *testing.T) {
 			// Regression: the old matcher reported HasCertificate=true here,
 			// which is a certificate Cloudflare does not actually serve.
 			name:           "wildcard pack does not cover a nested subdomain",
-			domain:         "a.b.madfam.io",
-			packs:          []SSLCertificatePack{{Hosts: []string{"madfam.io", "*.madfam.io"}, Status: "active"}},
+			domain:         "a.b.example.test",
+			packs:          []SSLCertificatePack{{Hosts: []string{"example.test", "*.example.test"}, Status: "active"}},
 			wantCert:       false,
 			wantCertStatus: "none",
 		},
 		{
+			name:   "pending renewal does not mask an active pack",
+			domain: "app.example.test",
+			packs: []SSLCertificatePack{
+				{Hosts: []string{"app.example.test"}, Status: "pending_validation"},
+				{Hosts: []string{"*.example.test"}, Status: "active"},
+			},
+			wantCert:       true,
+			wantCertStatus: "active",
+		},
+		{
 			name:           "no packs",
-			domain:         "app.madfam.io",
-			packs:          nil,
+			domain:         "app.example.test",
+			packs:          []SSLCertificatePack{},
 			wantCert:       false,
 			wantCertStatus: "none",
 		},
@@ -148,13 +174,7 @@ func TestGetSSLStatus(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(APIResponse[[]SSLCertificatePack]{
-					Success: true,
-					Result:  tt.packs,
-				})
-			}))
+			server := sslPackServer(t, tt.packs)
 			defer server.Close()
 
 			client := newTestClient(t, server)
@@ -181,33 +201,27 @@ func TestVerifyTLS(t *testing.T) {
 	}{
 		{
 			name:   "active wildcard cert on a single-level host",
-			domain: "app.madfam.io",
-			packs:  []SSLCertificatePack{{Hosts: []string{"*.madfam.io"}, Status: "active"}},
+			domain: "app.example.test",
+			packs:  []SSLCertificatePack{{Hosts: []string{"*.example.test"}, Status: "active"}},
 			want:   true,
 		},
 		{
 			name:   "nested host is not covered",
-			domain: "a.b.madfam.io",
-			packs:  []SSLCertificatePack{{Hosts: []string{"*.madfam.io"}, Status: "active"}},
+			domain: "a.b.example.test",
+			packs:  []SSLCertificatePack{{Hosts: []string{"*.example.test"}, Status: "active"}},
 			want:   false,
 		},
 		{
 			name:   "pending cert is not verified",
-			domain: "app.madfam.io",
-			packs:  []SSLCertificatePack{{Hosts: []string{"*.madfam.io"}, Status: "pending_validation"}},
+			domain: "app.example.test",
+			packs:  []SSLCertificatePack{{Hosts: []string{"*.example.test"}, Status: "pending_validation"}},
 			want:   false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(APIResponse[[]SSLCertificatePack]{
-					Success: true,
-					Result:  tt.packs,
-				})
-			}))
+			server := sslPackServer(t, tt.packs)
 			defer server.Close()
 
 			client := newTestClient(t, server)
@@ -219,5 +233,23 @@ func TestVerifyTLS(t *testing.T) {
 				t.Errorf("VerifyTLS(%q) = %v, want %v", tt.domain, ok, tt.want)
 			}
 		})
+	}
+}
+
+func TestTLSInventoryUnknownIsNotAnEmptyList(t *testing.T) {
+	for _, body := range []string{
+		`{"success":false}`,
+		`{"success":true}`,
+		`{"success":true,"result":[],"result_info":{"total_pages":2}}`,
+		`{"success":true,"result":[],"result_info":{"total_count":1}}`,
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		status, err := newTestClient(t, server).GetSSLStatusInZone(context.Background(), "site", "app.example.test")
+		server.Close()
+		if err == nil || status != nil {
+			t.Fatalf("expected unknown TLS status for %s", body)
+		}
 	}
 }

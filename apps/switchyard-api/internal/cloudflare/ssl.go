@@ -29,6 +29,11 @@ func (c *Client) GetSSLCertificatePacksForZone(ctx context.Context, zoneID strin
 		return nil, fmt.Errorf("unknown API error")
 	}
 
+	// A missing or truncated response is not a verified empty inventory.
+	info := resp.ResultInfo
+	if resp.Result == nil || (info != nil && (info.TotalPages > 1 || info.TotalCount > len(resp.Result))) {
+		return nil, fmt.Errorf("incomplete SSL certificate pack listing")
+	}
 	return resp.Result, nil
 }
 
@@ -53,6 +58,15 @@ func (c *Client) GetSSLVerificationStatus(ctx context.Context) ([]SSLVerificatio
 
 // GetSSLStatus returns the SSL status for a specific domain
 func (c *Client) GetSSLStatus(ctx context.Context, domain string) (*SSLStatus, error) {
+	zone, err := c.FindZoneForDomain(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	return c.GetSSLStatusInZone(ctx, zone.ID, domain)
+}
+
+// GetSSLStatusInZone reports provider inventory, not a live TLS handshake.
+func (c *Client) GetSSLStatusInZone(ctx context.Context, zoneID, domain string) (*SSLStatus, error) {
 	result := &SSLStatus{
 		Domain:            domain,
 		HasCertificate:    false,
@@ -61,11 +75,9 @@ func (c *Client) GetSSLStatus(ctx context.Context, domain string) (*SSLStatus, e
 	}
 
 	// Get certificate packs
-	packs, err := c.GetSSLCertificatePacks(ctx)
+	packs, err := c.GetSSLCertificatePacksForZone(ctx, zoneID)
 	if err != nil {
-		logrus.WithError(err).WithField("domain", domain).Warn("Failed to get SSL certificate packs")
-		// Don't fail, just return default status
-		return result, nil
+		return nil, err
 	}
 
 	// Check if domain is covered by any certificate pack
@@ -87,7 +99,11 @@ func (c *Client) GetSSLStatus(ctx context.Context, domain string) (*SSLStatus, e
 					"issuer": pack.CertificateAuthority,
 				}).Debug("Found SSL certificate for domain")
 
-				return result, nil
+				// A pending renewal can precede the active pack.
+				if pack.Status == "active" {
+					return result, nil
+				}
+				break
 			}
 		}
 	}
