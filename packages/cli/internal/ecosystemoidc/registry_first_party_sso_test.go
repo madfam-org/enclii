@@ -50,9 +50,10 @@ var firstPartyBrowserClients = []string{
 // confidentialLoginClientsWithoutSilentSSO are deliberate exclusions: the two
 // isolated staging clients (a production Janua session must not sign anyone
 // into staging silently) and the crea-sim MCP client, whose consent stays
-// independent of the UI.
+// independent of the UI. Fulcra requires interactive sign-in.
 var confidentialLoginClientsWithoutSilentSSO = []string{
 	"crea-sim-mcp",
+	"fulcra",
 	"karafiel-staging-admin",
 	"karafiel-staging-web",
 }

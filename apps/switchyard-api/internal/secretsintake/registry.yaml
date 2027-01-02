@@ -2178,6 +2178,28 @@ targets:
     keys:
       - crea_portal_session_key
 
+  # Keep login and session rollover independent. Neither projection owns
+  # the onboarding Secret. OIDC must never generate a session key.
+  fulcra/web-oidc:
+    label: Fulcra web login
+    description: Confidential Janua pair supplied by the OIDC provisioner
+    vault_path: secret/fulcra-web-oidc
+    namespace: fulcra
+    external_secret: fulcra-web-oidc # pragma: allowlist secret -- ExternalSecret name
+    keys: [auth_janua_client_id, auth_janua_client_secret]
+    generate:
+      disabled: true
+
+  fulcra/web-session:
+    label: Fulcra web session
+    description: Independently generated session signing key
+    vault_path: secret/fulcra-web-session
+    namespace: fulcra
+    external_secret: fulcra-web-session # pragma: allowlist secret -- ExternalSecret name
+    keys: [fulcra_session_secret]
+    generate:
+      bytes: 32
+
   # nuit-one (2026-12-19): both keys land in secret/nuit-one, read by the
   # `nuit-one-janua-oidc` ExternalSecret (namespace nuit-one):
   #   `enclii --profile admin secrets provision oidc --platform nuit-one --intake-profile default`

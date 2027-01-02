@@ -134,6 +134,8 @@ func TestListTargetsSorted(t *testing.T) {
 		"forj/pravara-intake",
 		"forj/web-oidc",
 		"fortuna/github-app",
+		"fulcra/web-oidc",
+		"fulcra/web-session",
 		"janua/internal-api-key",
 		"kalya/internal-api-key",
 		"kalya/phynd-crm-lead-intake",

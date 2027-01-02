@@ -2884,6 +2884,25 @@ platforms:
       grant_types:
         - authorization_code
 
+  # Interactive, read-only sign-in. Supply the approved organization during
+  # provisioning. Session signing has a separate intake and rotation cycle.
+  fulcra:
+    intake_target: fulcra/web-oidc
+    intake_key_map:
+      auth_janua_client_id: client_id
+      auth_janua_client_secret: client_secret
+    janua_client:
+      name: fulcra-web
+      client_key: fulcra-web # pragma: allowlist secret -- public OAuth profile name
+      audience: fulcra-api
+      description: Fulcra confidential web login for read-only access
+      is_confidential: true
+      website_url: https://fulcra.madfam.io
+      redirect_uris:
+        - https://fulcra-app.madfam.io/auth/callback
+      allowed_scopes: [openid, fulcra:read]
+      grant_types: [authorization_code]
+
   # ---------------------------------------------------------------------------
   # Nuit One (nuit.one). CONFIDENTIAL: the SvelteKit server runs
   # authorization_code + PKCE (S256) and exchanges the code with the client
