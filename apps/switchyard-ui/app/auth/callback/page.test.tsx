@@ -5,7 +5,7 @@
  */
 
 import React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { OAUTH_STATE_KEY, storeOAuthState } from '@/lib/oauth-state'
 
 let mockSearch = ''
@@ -50,10 +50,7 @@ beforeEach(() => {
     value: {
       ...originalLocation,
       origin: 'https://app.example.test',
-      get href() {
-        return href
-      },
-      set href(value: string) {
+      replace(value: string) {
         href = value
       },
     } as unknown as Location,
@@ -63,7 +60,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  jest.useRealTimers()
   Object.defineProperty(window, 'location', {
     value: originalLocation,
     writable: true,
@@ -76,7 +72,8 @@ describe('OAuth callback — state verification', () => {
     mockSearch = `code=auth-code&state=${STATE}`
     render(<AuthCallbackPage />)
 
-    await waitFor(() => expect(screen.getByText('Authentication successful!')).toBeInTheDocument())
+    await waitFor(() => expect(href).not.toBe(''))
+    expect(screen.queryByText(/Authentication successful/)).toBeNull()
     const calls = tokenExchangeCalls()
     expect(calls).toHaveLength(1)
     const body = calls[0][1].body as URLSearchParams
@@ -88,7 +85,8 @@ describe('OAuth callback — state verification', () => {
     mockSearch = `code=auth-code&state=${STATE}`
     render(<AuthCallbackPage />)
 
-    await waitFor(() => expect(screen.getByText('Authentication successful!')).toBeInTheDocument())
+    await waitFor(() => expect(href).not.toBe(''))
+    expect(screen.queryByText(/Authentication successful/)).toBeNull()
     expect(sessionStorage.getItem(OAUTH_STATE_KEY)).toBeNull()
     expect(sessionStorage.getItem('enclii_code_verifier')).toBeNull()
   })
@@ -125,32 +123,34 @@ describe('OAuth callback — state verification', () => {
   })
 
   it('clears the pending sign-in when the provider returns an error', async () => {
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
-    mockSearch = 'error=access_denied'
+    mockSearch = 'error=access_denied&error_description=private-diagnostic'
     render(<AuthCallbackPage />)
 
     await waitFor(() => expect(screen.getByText('Authentication failed')).toBeInTheDocument())
     expect(mockFetch).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(OAUTH_STATE_KEY)).toBeNull()
     expect(sessionStorage.getItem('enclii_code_verifier')).toBeNull()
-    consoleError.mockRestore()
+    expect(screen.getByRole('alert')).toHaveTextContent('Access was denied')
+    expect(screen.queryByText(/private-diagnostic/)).toBeNull()
+    expect(href).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(href).toBe('/login')
   })
 })
 
 describe('OAuth callback — return path', () => {
   async function completeSignInWithReturn(stored: string | null) {
-    jest.useFakeTimers()
-    if (stored !== null) localStorage.setItem('auth_return_url', stored)
+    if (stored !== null) sessionStorage.setItem('auth_return_url', stored)
     mockSearch = `code=auth-code&state=${STATE}`
     render(<AuthCallbackPage />)
-    await waitFor(() => expect(screen.getByText('Authentication successful!')).toBeInTheDocument())
-    jest.advanceTimersByTime(600)
+    await waitFor(() => expect(href).not.toBe(''))
+    expect(screen.queryByText(/Authentication successful/)).toBeNull()
     return href
   }
 
   it('returns to the stored same-origin path', async () => {
     expect(await completeSignInWithReturn('/projects/a?tab=logs')).toBe('/projects/a?tab=logs')
-    expect(localStorage.getItem('auth_return_url')).toBeNull()
+    expect(sessionStorage.getItem('auth_return_url')).toBeNull()
   })
 
   it('falls back to / for an off-origin return URL', async () => {
@@ -160,4 +160,63 @@ describe('OAuth callback — return path', () => {
   it('falls back to / when no return path was stored', async () => {
     expect(await completeSignInWithReturn(null)).toBe('/')
   })
+})
+
+
+it.each(['/login', '/login?sso=1', '/auth/callback', '/a/..//other.example.test'])(
+  'replaces a non-destination %s with home', async (path) => {
+    sessionStorage.setItem('auth_return_url', path)
+    mockSearch = `code=auth-code&state=${STATE}`
+    render(<AuthCallbackPage />)
+    await waitFor(() => expect(href).toBe('/'))
+  }
+)
+
+it('returns directly to the originating tab’s team page exactly once', async () => {
+  sessionStorage.setItem('auth_return_url', '/teams')
+  localStorage.setItem('auth_return_url', '/projects')
+  mockSearch = `code=auth-code&state=${STATE}`
+  render(<React.StrictMode><AuthCallbackPage /></React.StrictMode>)
+  expect(screen.getByRole('status')).toHaveClass('sr-only')
+  await waitFor(() => expect(href).toBe('/teams'))
+  expect(tokenExchangeCalls()).toHaveLength(1)
+  expect(sessionStorage.getItem('auth_return_url')).toBeNull()
+})
+
+it.each(['exchange', 'identity', 'session'])('stops on %s failure with no partial sign-in', async (step) => {
+  if (step !== 'exchange') mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'at' }) })
+  if (step === 'session') mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'u1', email: 'user@example.org' }) })
+  mockFetch.mockRejectedValueOnce(new Error('private-diagnostic'))
+  mockSearch = `code=auth-code&state=${STATE}`
+  render(<AuthCallbackPage />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(/try again/)
+  expect(screen.queryByText(/private-diagnostic/)).toBeNull()
+  expect(localStorage.getItem('enclii_tokens')).toBeNull()
+  expect(href).toBe('')
+})
+
+it('offers a manual team retry without replaying the automatic attempt or callback', async () => {
+  sessionStorage.setItem('auth_return_url', '/teams')
+  mockSearch = 'error=access_denied&error_description=private'
+  render(<AuthCallbackPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(href).toBe('/login?from=teams')
+  expect(sessionStorage.getItem('auth_return_url')).toBeNull()
+  expect(mockFetch).not.toHaveBeenCalled()
+})
+
+it('offers recovery when this tab cannot read the pending verification', async () => {
+  const blocked = jest.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+    throw new Error('private-diagnostic')
+  })
+  try {
+    mockSearch = `code=auth-code&state=${STATE}`
+    render(<AuthCallbackPage />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/try again/)
+    expect(screen.queryByText(/private-diagnostic/)).toBeNull()
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(href).toBe('')
+  } finally {
+    blocked.mockRestore()
+  }
 })

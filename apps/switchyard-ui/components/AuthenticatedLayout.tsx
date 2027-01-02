@@ -5,11 +5,12 @@ import { Brand } from "@/components/ascii-art/brand";
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { signInPageFor } from '@/lib/oauth-state';
 import { AuthErrorBanner } from '@/components/AuthErrorBanner';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { CommandPalette } from '@/components/command/command-palette';
 import { SystemHealthBadge } from '@/components/dashboard/system-health';
-import { Spinner } from '@/components/ui/spinner';
+import { SessionPending } from '@/components/SessionPending';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import {
   DropdownMenu,
@@ -110,9 +111,9 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   // Redirect to login if not authenticated
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.push('/login');
+      router.replace(signInPageFor(pathname));
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, pathname, router]);
 
   const handleLogout = async () => {
     await logout();
@@ -129,17 +130,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
         }
       : undefined;
 
-  // Show loading state
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-center">
-          <Spinner size="lg" className="mx-auto" />
-          <p className="mt-4 text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <SessionPending />;
 
   // Don't render protected content if not authenticated
   if (!isAuthenticated) {
