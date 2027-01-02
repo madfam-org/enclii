@@ -26,10 +26,22 @@
 #   - kube-system and kyverno, and every namespace labelled
 #     enclii.dev/type=infrastructure (the exclusion every policy in this
 #     directory uses).
-#   - A Job Argo CD tracks as an ordinary resource (tracking-id annotation, no
-#     hook annotation). If its TTL deleted it, Argo CD would see the resource
-#     missing and self-heal would create it again, re-running a migration or a
-#     seed Job every 7 days. Such a Job should become a hook in its own repo.
+#   - A Job Argo CD tracks as an ordinary resource (no hook annotation). If its
+#     TTL deleted it, Argo CD would see the resource missing and self-heal would
+#     create it again, re-running a migration or a seed Job every 7 days. Such a
+#     Job should become a hook in its own repo.
+#     Argo CD marks what it tracks in one of two ways, and an installation uses
+#     one of them (`application.resourceTrackingMethod` in argocd-cm): the
+#     annotation argocd.argoproj.io/tracking-id, or the label
+#     app.kubernetes.io/instance. Either one is enough here. Until 2027-01 only
+#     the annotation was read, and this cluster uses the label, so the exception
+#     never applied.
+#     That label is also a common one that other tools set. A Job that has it and
+#     is not Argo CD's gets no default TTL: it stays until somebody deletes it.
+#
+# A Job made by a CronJob still gets the TTL when its template carries that
+# label. Argo CD tracks the CronJob, not the Jobs it makes, so nothing makes a
+# deleted one again.
 #
 # failurePolicy Ignore: this is housekeeping. If the Kyverno admission
 # controller is down, Jobs (backups among them) must still be created, just
@@ -77,10 +89,15 @@ spec:
             operator: Equals
             value: CREATE
         any:
-          # Not tracked by Argo CD as an ordinary resource ...
-          - key: "{{ request.object.metadata.annotations.\"argocd.argoproj.io/tracking-id\" || '' }}"
+          # Not tracked by Argo CD as an ordinary resource, by annotation or by
+          # label ...
+          - key: "{{ request.object.metadata.annotations.\"argocd.argoproj.io/tracking-id\" || request.object.metadata.labels.\"app.kubernetes.io/instance\" || '' }}"
             operator: Equals
             value: ""
+          # ... or made by a CronJob, which is what Argo CD tracks in its place ...
+          - key: "{{ request.object.metadata.ownerReferences[0].kind || '' }}"
+            operator: Equals
+            value: CronJob
           # ... or an Argo CD / Helm hook, which Argo CD does not recreate.
           - key: "{{ request.object.metadata.annotations.\"argocd.argoproj.io/hook\" || '' }}"
             operator: NotEquals

@@ -79,6 +79,60 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
+  name: argo-label-tracked-job
+  namespace: tenant-a
+  labels:
+    app.kubernetes.io/instance: tenant-a-services
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: main
+          image: busybox
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: argo-label-hook-job
+  namespace: tenant-a
+  labels:
+    app.kubernetes.io/instance: tenant-a-services
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: main
+          image: busybox
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cronjob-label-job
+  namespace: tenant-a
+  labels:
+    app.kubernetes.io/instance: tenant-a-services
+  ownerReferences:
+    - apiVersion: batch/v1
+      kind: CronJob
+      name: nightly
+      uid: 00000000-0000-4000-8000-000000000001
+      controller: true
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: main
+          image: busybox
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
   name: system-job
   namespace: kube-system
 spec:

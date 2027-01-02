@@ -31,16 +31,31 @@ results:
     resources: [helm-hook-job]
     patchedResource: patched-helm-hook-job.yaml
     result: pass
+  # The same where Argo CD tracks by label instead of by annotation.
+  - policy: job-ttl-default
+    rule: add-ttl-seconds-after-finished
+    kind: Job
+    resources: [argo-label-hook-job]
+    patchedResource: patched-argo-label-hook-job.yaml
+    result: pass
+  # A Job made by a CronJob gets it even when its template carries that label:
+  # Argo CD tracks the CronJob and never makes the Job again.
+  - policy: job-ttl-default
+    rule: add-ttl-seconds-after-finished
+    kind: Job
+    resources: [cronjob-label-job]
+    patchedResource: patched-cronjob-label-job.yaml
+    result: pass
   # A Job's own TTL wins (the +( ) anchor adds only when absent).
   - policy: job-ttl-default
     rule: add-ttl-seconds-after-finished
     kind: Job
     resources: [own-ttl-job]
     result: skip
-  # Argo-tracked ordinary Jobs, kube-system, kyverno and infrastructure
-  # namespaces are skipped.
+  # Ordinary Jobs that Argo CD tracks, by annotation or by label, and the
+  # kube-system, kyverno and infrastructure namespaces are skipped.
   - policy: job-ttl-default
     rule: add-ttl-seconds-after-finished
     kind: Job
-    resources: [argo-tracked-job, system-job, kyverno-job, infra-job]
+    resources: [argo-tracked-job, argo-label-tracked-job, system-job, kyverno-job, infra-job]
     result: skip
