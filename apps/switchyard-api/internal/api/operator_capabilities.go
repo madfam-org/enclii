@@ -33,8 +33,8 @@ var opsCapabilities = []operatorCapability{
 	{
 		Name:        "jobs",
 		Status:      "partial",
-		Description: "Kubernetes CronJob reads, audited triggers, durable service-job suspension and independent operator Jobs from verified runtime targets (closed API request)",
-		Actions:     []string{"list", "trigger", "suspend", "run-target"},
+		Description: "Kubernetes CronJob reads, audited triggers, durable service-job suspension, a fixed pause for the retired ReplicaSet cleanup, and independent operator Jobs from verified runtime targets (closed API request)",
+		Actions:     []string{"list", "trigger", "suspend", "run-target", "pause-retired-cleanup"},
 		Scopes:      []string{"namespace", "project", "service", "environment", "target"},
 	},
 	{
