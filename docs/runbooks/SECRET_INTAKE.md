@@ -123,6 +123,7 @@ Canonical routing: `apps/switchyard-api/internal/secretsintake/registry.yaml`
 | `avala/api-runtime` | `secret/avala` | `redis_url` ([shared Redis URL](#shared-redis-url-submitted-by-a-script-2026-12-23)) |
 | `avala/nauta-panal-pilot` | `secret/avala` | `nauta_panal_pilot`, supplied-only organization, client and recipient binding |
 | `avala/nauta-panal-client` | `secret/avala` | `nauta_panal_client_id`, `nauta_panal_client_secret`, one Janua pair (`--platform avala-nauta-panal`; same section) |
+| `avala/tezca-webhook-secret` | `secret/avala` | `tezca_webhook_secret` (generated; see [Tezca → Avala webhook key](#tezca--avala-webhook-key-2027-01-02)) |
 | `phynd-crm/lead-intake` | `secret/phynd-crm` | `lead_intake_secret` (shared group `phynd-crm/lead-intake-hmac`: one generated value for the four rows; see [phynd-crm lead-intake key](#phynd-crm-lead-intake-key-2026-11-15)) |
 | `kalya/phynd-crm-lead-intake` | `secret/kalya` | `phynd_crm_lead_intake_secret` (same group and section) |
 | `madfam-site/phynd-crm-lead-intake` | `secret/madfam-site` | `phynd_crm_lead_intake_secret` (same group and section) |
@@ -1250,6 +1251,35 @@ in both registry copies. Until selva-office ships `selva-service-clients`,
 intake reports `external_secret_refreshed: false`, which is expected. Re-running
 the provision command rotates the secret; the workers' Reloader annotation rolls
 them onto the new value.
+
+### Tezca → Avala webhook key (2027-01-02)
+
+Tezca tells Avala when a federal law it follows is reformed. It signs each
+message with one key that Avala's API verifies (`X-Tezca-Signature`). The key is
+minted where it is verified, and Tezca reads the same Vault property through an
+ExternalSecret of its own, so nobody copies or sees a value.
+
+| Target | Property | Verifier ExternalSecret (force-synced) | Sender copy |
+|---|---|---|---|
+| `avala/tezca-webhook-secret` | `secret/avala` `tezca_webhook_secret` | `avala-tezca-webhook` (avala api) | `tezca-webhook-secrets` (namespace tezca) |
+
+`secret/avala` is already in the `switchyard-secret-writer` policy, so no policy
+re-apply is needed. Once the registry change is deployed (switchyard-api digest
+bump):
+
+```bash
+enclii secrets intake submit avala/tezca-webhook-secret --generate tezca_webhook_secret --reason "key for tezca webhooks to avala"
+```
+
+**Mint first, project after.** An ExternalSecret whose property does not exist
+reports an error, so both are merged once the key is in Vault. Until then intake
+reports `external_secret_refreshed: false`, which is expected.
+
+Nothing is sent or accepted yet at that point. Tezca also has to store the key
+in its subscription (`subscribe_webhook`, a one-off job of `tezca-api` that
+never prints it), and Avala's API has to restart, since it reads the key when it
+starts. A rotation is the same three steps, and between them Avala refuses
+Tezca's messages.
 
 ### Dhanam ↔ Karafiel webhook keys (2026-10-14)
 

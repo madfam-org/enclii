@@ -116,6 +116,20 @@ targets:
     generate:
       disabled: true
 
+  # avala/tezca-webhook-secret (2027-01-02, RFC 0115): the key Tezca signs the
+  # messages of a law that changed with, and Avala's API verifies. Minted where
+  # it is verified, like the Dhanam <-> Karafiel keys: Tezca reads the same
+  # property through its own ExternalSecret, so no value is copied by hand.
+  # Tezca stores 64 characters at most, and a 32-byte value has 43.
+  avala/tezca-webhook-secret:
+    label: Avala webhook key for Tezca
+    description: HMAC key Tezca signs its version.created webhooks to Avala with (X-Tezca-Signature, hex HMAC-SHA256 of the raw body) and Avala's api verifies as TEZCA_WEBHOOK_SECRET, projected by avala-tezca-webhook. Tezca holds a read-only copy through its own ExternalSecret tezca-webhook-secrets (namespace tezca). Mint server-side with --generate tezca_webhook_secret, then run subscribe_webhook in Tezca, which stores it.
+    vault_path: secret/avala
+    namespace: avala
+    external_secret: avala-tezca-webhook # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - tezca_webhook_secret
+
   # Avala and Dhanam Panal enrollment is split like Karafiel's: the pilot
   # binding (owner-attested recipients, never in this public repo) and the Janua
   # client pair are separate writes, so `enclii secrets provision oidc` can file
