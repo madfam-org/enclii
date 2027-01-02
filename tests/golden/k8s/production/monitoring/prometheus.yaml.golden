@@ -3677,7 +3677,7 @@ data:
           - alert: PrometheusRuleFileNotInGit
             expr: |
               count by (rule_group) (
-                prometheus_rule_group_rules{job="prometheus", rule_group!~"/etc/prometheus/rules/(alert-delivery-rules|arc-pool-health-rules|chronic-restart-rules|client-slo-rules|cloudflared-tunnel-rules|courier-page-budget-rules|courier-receiver-rules|critical-coverage-rules|cv-rules|deploy-parity-alerts|deploy-pipeline-freshness-rules|enclii-alerts|geometry-probe-rules|logging-delivery-rules|longhorn-filesystem-health|maintenance-alerts|pager-path-drill-rules|pgbackrest-health-rules|postgres-wal-archive-rules|retainer-cycle-rules|revenue-probe-rules|secret-integrity-rules|synthetic-flow-probe-rules|synthetic-journeys-rules)\\.yml;.*"}
+                prometheus_rule_group_rules{job="prometheus", rule_group!~"/etc/prometheus/rules/(alert-delivery-rules|arc-pool-health-rules|chronic-restart-rules|client-slo-rules|cloudflared-tunnel-rules|courier-page-budget-rules|courier-receiver-rules|critical-coverage-rules|cv-rules|deploy-parity-alerts|deploy-pipeline-freshness-rules|dhanam-retention-rules|enclii-alerts|geometry-probe-rules|logging-delivery-rules|longhorn-filesystem-health|maintenance-alerts|pager-path-drill-rules|pgbackrest-health-rules|postgres-wal-archive-rules|retainer-cycle-rules|revenue-probe-rules|secret-integrity-rules|synthetic-flow-probe-rules|synthetic-journeys-rules)\\.yml;.*"}
               ) > 0
             for: 15m
             labels:
@@ -4005,6 +4005,110 @@ data:
                 two hours, reports a failure, or found no retainer workspace.
                 The cycle gauges are stale or empty, so the retainer rules see
                 nothing. Read the worker's log (retainer-cycle-status job).
+
+  # =========================================================================
+  # Dhanam's account-erasure job (03:30 daily, apps/api retention job).
+  #
+  # Two API replicas, one runs the job each day (Redis lock), and each keeps
+  # its own counters and gauges until it restarts. That shapes the rules:
+  #   * a counter is born at 1, so increase() reads 0 for the first event of a
+  #     pod's life. «New in the last day» is written out instead: the highest
+  #     value of the day minus the value a day ago, or minus 0 when there was
+  #     none. It also keeps an event visible after the pod that saw it is gone;
+  #   * a gauge of the replica that did not run is old. The pending rule reads
+  #     only the replicas that ran in the last 25 hours.
+  # =========================================================================
+  dhanam-retention-rules.yml: |
+    groups:
+      - name: dhanam-retention
+        interval: 1m
+        rules:
+          - alert: DhanamRetentionRunFailed
+            expr: |
+              sum(
+                max_over_time(dhanam_retention_runs_total{namespace="dhanam", result="failed"}[1d])
+                -
+                (
+                  dhanam_retention_runs_total{namespace="dhanam", result="failed"} offset 1d
+                  or
+                  max_over_time(dhanam_retention_runs_total{namespace="dhanam", result="failed"}[1d]) * 0
+                )
+              ) > 0
+            for: 1m
+            labels:
+              severity: critical
+              service: dhanam-api
+              category: data-protection
+            annotations:
+              summary: "Dhanam's account-erasure job failed in the last day"
+              description: |
+                A person's erasure, the deletion of a stored file, or the whole
+                run failed. Nothing is half erased: each person's erasure is one
+                transaction, and files that could not be deleted stay queued.
+
+                Next: read the `retention_run_failed` line in the API's log
+                (enclii logs dhanam-api) and the RETENTION_RUN_FAILED audit
+                event, then fix the cause before the next run at 03:30. This
+                alert clears by itself a day after the failure.
+                Document: docs/ACCOUNT_DELETION_DATA_CLASSIFICATION.md (dhanam).
+
+          - alert: DhanamErasureRefused
+            expr: |
+              sum by (outcome) (
+                max_over_time(dhanam_retention_users_total{namespace="dhanam", outcome=~"refused_.*"}[1d])
+                -
+                (
+                  dhanam_retention_users_total{namespace="dhanam", outcome=~"refused_.*"} offset 1d
+                  or
+                  max_over_time(dhanam_retention_users_total{namespace="dhanam", outcome=~"refused_.*"}[1d]) * 0
+                )
+              ) > 0
+            for: 1m
+            labels:
+              severity: warning
+              service: dhanam-api
+              category: data-protection
+            annotations:
+              summary: "Dhanam did not erase an account: {{ $labels.outcome }}"
+              description: |
+                The job does not erase an account while a subscription can still
+                charge, or while Stripe cannot confirm that none can. The
+                account stays closed and the job tries again each day.
+
+                Next: with `refused_live_subscription`, somebody has to end the
+                subscription. With `refused_subscription_unverified`, check that
+                the API can reach Stripe.
+
+          - alert: DhanamErasedFilesPending
+            expr: |
+              max(
+                dhanam_retention_storage_deletions_pending{namespace="dhanam"}
+                and on (pod)
+                (
+                  sum by (pod) (
+                    max_over_time(dhanam_retention_runs_total{namespace="dhanam", result!="skipped"}[25h])
+                    -
+                    (
+                      dhanam_retention_runs_total{namespace="dhanam", result!="skipped"} offset 25h
+                      or
+                      max_over_time(dhanam_retention_runs_total{namespace="dhanam", result!="skipped"}[25h]) * 0
+                    )
+                  ) > 0
+                )
+              ) > 0
+            for: 2d
+            labels:
+              severity: warning
+              service: dhanam-api
+              category: data-protection
+            annotations:
+              summary: "Files of erased Dhanam accounts are still stored after two days"
+              description: |
+                The rows are gone and some of their files are not. The job tries
+                again each day and keeps the last error of each one.
+
+                Next: read `last_error` in Dhanam's `storage_deletions` table,
+                and check the API's storage credentials.
 
   # =========================================================================
   # cv (cv.madfam.io, cv-app.madfam.io, cv-api.madfam.io) availability and
