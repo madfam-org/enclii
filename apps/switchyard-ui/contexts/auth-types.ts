@@ -51,6 +51,8 @@ export type LoginPrompt = "login" | "select_account";
 
 export interface LoginWithOIDCOptions {
   prompt?: LoginPrompt;
+  /** Omit an automatic sign-in page from browser history. */
+  replace?: boolean;
 }
 
 export interface AuthContextType {

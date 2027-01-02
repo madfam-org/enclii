@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net/netip"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -40,4 +42,10 @@ func ConfigureClientIP(engine *gin.Engine, trusted []string) error {
 // same list DefaultSecurityConfig uses.
 func TrustedProxiesFromEnv() []string {
 	return getTrustedProxies()
+}
+
+// TrustedProxyPrefixesFromEnv provides the same parsed ingress trust boundary
+// to HTTP handlers that check the protocol of a forwarded request.
+func TrustedProxyPrefixesFromEnv() []netip.Prefix {
+	return parseTrustedProxies(getTrustedProxies())
 }

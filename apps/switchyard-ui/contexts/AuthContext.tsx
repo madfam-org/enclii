@@ -21,7 +21,7 @@ import React, {
 } from "react";
 import type { AuthMode, AuthContextType, User, RedirectTokens, LoginWithOIDCOptions } from "./auth-types";
 import { apiFetchResponse, apiPublicFetchResponse, attemptTokenRefresh } from "@/lib/api";
-import { generateOAuthState, storeOAuthState, safeReturnPath } from "@/lib/oauth-state";
+import { AUTH_RETURN_KEY, generateOAuthState, storeOAuthState, signInReturnPath } from "@/lib/oauth-state";
 
 // =============================================================================
 // CONFIGURATION
@@ -180,6 +180,9 @@ function OIDCAuthProvider({ children }: { children: ReactNode }) {
 
   // Check auth on mount — single /auth/me call with Bearer token (not cookie-based polling)
   useEffect(() => {
+    // The callback is establishing its own session. Checking an old cookie here
+    // can race the exchange and delete the new session.
+    if (window.location.pathname === "/auth/callback") return;
     checkAuth();
   }, []);
 
@@ -199,6 +202,7 @@ function OIDCAuthProvider({ children }: { children: ReactNode }) {
       // Verify token with Janua using Bearer header (not cookie-based session)
       const response = await fetch(`${JANUA_BASE_URL}/api/v1/auth/me`, {
         headers: { Authorization: `Bearer ${cookieToken}` },
+        signal: AbortSignal.timeout?.(15_000),
       });
 
       if (response.ok) {
@@ -227,12 +231,14 @@ function OIDCAuthProvider({ children }: { children: ReactNode }) {
           foundry_tier: (userData.user_metadata?.foundry_tier as User["foundry_tier"]) || null,
         });
       } else {
-        // Token invalid — clear cookies via server-side route
-        await fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
-        clearStorage();
+        // An expired session can start sign-in again. A refusal or an outage cannot.
+        if (response.status !== 401) setAuthError("Authentication check failed");
+        if (response.status === 401 || response.status === 403) {
+          await fetch("/api/auth/session", { method: "DELETE", signal: AbortSignal.timeout?.(10_000) }).catch(() => {});
+          clearStorage();
+        }
       }
-    } catch (err) {
-      console.error("Auth check failed:", err);
+    } catch {
       setAuthError("Authentication check failed");
     } finally {
       setIsLoading(false);
@@ -252,10 +258,8 @@ function OIDCAuthProvider({ children }: { children: ReactNode }) {
     sessionStorage.setItem("enclii_code_verifier", codeVerifier);
     storeOAuthState(state);
 
-    // Store return URL (same-origin relative path only)
-    if (typeof window !== "undefined") {
-      localStorage.setItem("auth_return_url", safeReturnPath(window.location.pathname, window.location.origin));
-    }
+    // Bind the destination to the same tab as the verifier.
+    sessionStorage.setItem(AUTH_RETURN_KEY, signInReturnPath(window.location));
 
     // Redirect to Janua OAuth authorize endpoint with PKCE
     const params = new URLSearchParams({
@@ -276,7 +280,9 @@ function OIDCAuthProvider({ children }: { children: ReactNode }) {
       params.set("prompt", options.prompt);
     }
 
-    window.location.href = `${JANUA_BASE_URL}/api/v1/oauth/authorize?${params.toString()}`;
+    const authorize = `${JANUA_BASE_URL}/api/v1/oauth/authorize?${params.toString()}`;
+    if (options?.replace) window.location.replace(authorize);
+    else window.location.href = authorize;
   }, []);
 
   const logout = useCallback(async () => {
@@ -508,7 +514,7 @@ function LocalAuthProvider({ children }: { children: ReactNode }) {
     // switch). The `LoginWithOIDCOptions` arg from the interface is simply not
     // read here; local login has no chooser.
     loginWithOIDC: () => {
-      if (typeof window !== "undefined") localStorage.setItem("auth_return_url", safeReturnPath(window.location.pathname, window.location.origin));
+      if (typeof window !== "undefined") sessionStorage.setItem(AUTH_RETURN_KEY, signInReturnPath(window.location));
       clearStorage();
       window.location.href = `${API_BASE_URL}/v1/auth/login`;
     },

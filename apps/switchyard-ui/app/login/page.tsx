@@ -1,23 +1,37 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { SignIn } from "@janua/ui";
+import { SessionPending } from "@/components/SessionPending";
 import { Brand } from "@/components/ascii-art/brand";
-import { Spinner } from "@/components/ui/spinner";
+import { signInReturnPath } from "@/lib/oauth-state";
+import type { LoginWithOIDCOptions } from "@/contexts/auth-types";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { loginWithOIDC, isAuthenticated, isLoading, authMode } = useAuth();
+  const { loginWithOIDC, isAuthenticated, isLoading, authMode, authError } = useAuth();
 
   const [error, setError] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const handled = useRef(false);
+
+  const signIn = useCallback(async (options?: LoginWithOIDCOptions) => {
+    try {
+      await loginWithOIDC(options);
+    } catch {
+      setError("Could not start Janua SSO. Try signing in again.");
+    }
+  }, [loginWithOIDC]);
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || handled.current) return;
+    handled.current = true;
 
     const url = new URL(window.location.href);
-    const launchSSO = authMode === "oidc" && url.searchParams.get("sso") === "1";
+    const launchSSO = authMode === "oidc" && url.searchParams.getAll("sso").length === 1 &&
+      url.searchParams.get("sso") === "1";
     if (launchSSO) {
       // Consume the launcher flag before leaving so Back and retries stay on the login page.
       url.searchParams.delete("sso");
@@ -25,28 +39,19 @@ export default function LoginPage() {
     }
 
     if (isAuthenticated) {
-      router.push("/");
-    } else if (launchSSO) {
+      router.replace(signInReturnPath(window.location));
+    } else if (launchSSO && !authError && !url.searchParams.has("error") && !url.searchParams.has("prompt")) {
       // Use the same top-level PKCE flow as the button so Janua can reuse its browser session.
-      void Promise.resolve()
-        .then(() => loginWithOIDC())
-        .catch(() => setError("Could not start Janua SSO. Try signing in again."));
+      void signIn({ replace: true });
+    } else {
+      if (authError) setError("We couldn’t verify your session. Try signing in again.");
+      setManual(true);
     }
-  }, [authMode, isAuthenticated, isLoading, loginWithOIDC, router]);
+  }, [authError, authMode, isAuthenticated, isLoading, router, signIn]);
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-center">
-          <Spinner size="lg" className="mx-auto" />
-          <p className="mt-4 text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (isAuthenticated) {
-    return null;
+  // The server and the first client render agree even before the session resolves.
+  if (isLoading || isAuthenticated || (!manual && !error)) {
+    return <SessionPending />;
   }
 
   return (
@@ -60,7 +65,7 @@ export default function LoginPage() {
 
         {/* Error message */}
         {error && (
-          <div className="bg-status-error-muted border border-status-error/30 rounded-md p-4">
+          <div role="alert" className="bg-status-error-muted border border-status-error/30 rounded-md p-4">
             <div className="flex">
               <div className="flex-shrink-0">
                 <svg
@@ -77,7 +82,7 @@ export default function LoginPage() {
                 </svg>
               </div>
               <div className="ml-3">
-                <p className="text-sm text-status-error-foreground">{error}</p>
+                <p className="text-sm text-status-error-muted-foreground">{error}</p>
               </div>
             </div>
           </div>
@@ -89,7 +94,7 @@ export default function LoginPage() {
             {/* Default sign-in: no `prompt`, so Janua may silently reuse an
                 existing SSO session. */}
             <button
-              onClick={() => loginWithOIDC()}
+              onClick={() => void signIn()}
               className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-enclii-blue hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-enclii-blue transition-colors"
             >
               <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -104,7 +109,7 @@ export default function LoginPage() {
                 forces a fresh credential entry. */}
             <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={() => loginWithOIDC({ prompt: "select_account" })}
+                onClick={() => void signIn({ prompt: "select_account" })}
                 className="flex justify-center items-center gap-2 py-2.5 px-4 border border-border rounded-md text-sm font-medium text-foreground bg-transparent hover:bg-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-enclii-blue transition-colors"
               >
                 <svg aria-hidden="true" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -113,7 +118,7 @@ export default function LoginPage() {
                 Switch account
               </button>
               <button
-                onClick={() => loginWithOIDC({ prompt: "login" })}
+                onClick={() => void signIn({ prompt: "login" })}
                 className="flex justify-center items-center gap-2 py-2.5 px-4 border border-border rounded-md text-sm font-medium text-foreground bg-transparent hover:bg-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-enclii-blue transition-colors"
               >
                 <svg aria-hidden="true" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -133,7 +138,7 @@ export default function LoginPage() {
           /* Local Login Form (Bootstrap mode) — uses Janua SignIn component */
           <SignIn
             apiUrl={process.env.NEXT_PUBLIC_API_URL || "http://localhost:4200"}
-            afterSignIn={() => router.push("/")}
+            afterSignIn={() => router.replace(signInReturnPath(window.location))}
             onError={(err) => setError(err.message)}
             socialProviders={{ google: true, github: true, microsoft: true, apple: true }}
             showRememberMe={false}

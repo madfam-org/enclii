@@ -40,6 +40,9 @@ function TestConsumer() {
   return (
     <div>
       <div data-testid="loading">{String(isLoading)}</div>
+      <button data-testid="login-auto-btn" onClick={() => loginWithOIDC({ replace: true })}>
+        Continue
+      </button>
       <button data-testid="login-default-btn" onClick={() => loginWithOIDC()}>
         Sign in with Janua SSO
       </button>
@@ -98,6 +101,9 @@ describe('AuthContext OIDC login — prompt (account switching)', () => {
         ...originalLocation,
         origin: 'https://app.enclii.dev',
         pathname: '/dashboard',
+        replace(value: string) {
+          href = value
+        },
         get href() {
           return href
         },
@@ -197,8 +203,20 @@ describe('AuthContext OIDC login — prompt (account switching)', () => {
     expect(storedState()).toBe(second)
   })
 
+  it.each([
+    ['', '/'],
+    ['?from=teams', '/teams'],
+    ['?from=//other.example.test', '/'],
+  ])('omits login from history and keeps only named app destinations for %s', async (search, target) => {
+    Object.assign(window.location, { pathname: '/login', search })
+    const url = await clickAndReadAuthorizeUrl('login-auto-btn')
+    expect(url.searchParams.has('prompt')).toBe(false)
+    expect(url.searchParams.has('from')).toBe(false)
+    expect(sessionStorage.getItem('auth_return_url')).toBe(target)
+  })
+
   it('stores a same-origin relative return path', async () => {
     await clickAndReadAuthorizeUrl('login-default-btn')
-    expect(localStorage.getItem('auth_return_url')).toBe('/dashboard')
+    expect(sessionStorage.getItem('auth_return_url')).toBe('/dashboard')
   })
 })

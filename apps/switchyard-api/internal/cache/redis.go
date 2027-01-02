@@ -265,6 +265,21 @@ func (r *RedisCache) Exists(ctx context.Context, keys ...string) (int64, error) 
 	return r.client.Exists(ctx, keys...).Result()
 }
 
+// ClaimAssignmentNonce consumes a signed request ID across replicas. Replay
+// protection must fail closed even when the general cache can be bypassed.
+func (r *RedisCache) ClaimAssignmentNonce(ctx context.Context, id string, ttl time.Duration) (bool, error) {
+	if r == nil {
+		return false, fmt.Errorf("assignment replay store unavailable")
+	}
+	r.mu.RLock()
+	client := r.client
+	r.mu.RUnlock()
+	if client == nil {
+		return false, fmt.Errorf("assignment replay store unavailable")
+	}
+	return client.SetNX(ctx, "assignment:used:"+id, "1", ttl).Result()
+}
+
 func (r *RedisCache) Expire(ctx context.Context, key string, ttl time.Duration) error {
 	return r.client.Expire(ctx, key, ttl).Err()
 }

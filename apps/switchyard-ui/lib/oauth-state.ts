@@ -10,6 +10,7 @@
  */
 
 export const OAUTH_STATE_KEY = "enclii_oauth_state";
+export const AUTH_RETURN_KEY = "auth_return_url";
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
 interface StoredState {
@@ -78,7 +79,7 @@ export function consumeOAuthState(returned: string | null | undefined, now: numb
 /**
  * Accept a post-login return path only when it is a same-origin relative path
  * (`/projects?x=1`). Anything else — absolute or protocol-relative URLs,
- * backslashes, control characters, or the callback route itself — falls back
+ * backslashes, control characters, or another sign-in route — falls back
  * to `/`.
  */
 export function safeReturnPath(raw: string | null | undefined, origin: string): string {
@@ -92,7 +93,17 @@ export function safeReturnPath(raw: string | null | undefined, origin: string): 
   } catch {
     return "/";
   }
-  if (url.origin !== origin) return "/";
-  if (url.pathname.startsWith("/auth/callback")) return "/";
+  if (url.origin !== origin || url.pathname.startsWith("//")) return "/";
+  if (url.pathname.startsWith("/auth/callback") || /^\/login(?:\/|$)/.test(url.pathname)) return "/";
   return `${url.pathname}${url.search}${url.hash}`;
+}
+
+// A named destination keeps the team link intact without accepting a redirect URL.
+export function signInPageFor(pathname: string): string {
+  return pathname === "/teams" ? "/login?from=teams" : "/login";
+}
+
+export function signInReturnPath({ pathname, search, origin }: Location): string {
+  if (pathname === "/login" && new URLSearchParams(search).get("from") === "teams") return "/teams";
+  return safeReturnPath(pathname, origin);
 }
