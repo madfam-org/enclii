@@ -3102,6 +3102,20 @@ targets:
     generate:
       disabled: true
 
+  # Dhanam -> Tezca purchase notices (2027-01-02, RFC 0116): one dedicated HMAC
+  # key, minted where it is VERIFIED, like the Dhanam <-> Karafiel keys. Dhanam
+  # reads the same property through its own read-only ExternalSecret, so no
+  # value is ever copied by hand. Never the webhook key Dhanam shares with other
+  # products: whoever holds that one can forge a paid plan.
+  tezca/dhanam-webhook-secret:
+    label: Tezca webhook key for Dhanam
+    description: HMAC key Dhanam signs its purchase notices to Tezca with (X-Dhanam-Signature, hex HMAC-SHA256 of the raw body) and Tezca's api verifies as DHANAM_WEBHOOK_SECRET, projected by tezca-dhanam-signing. Dhanam holds a read-only copy through its own ExternalSecret dhanam-tezca-signing (namespace dhanam). Mint server-side with --generate dhanam_tezca_signing_secret.
+    vault_path: secret/tezca
+    namespace: tezca
+    external_secret: tezca-dhanam-signing  # pragma: allowlist secret -- Kubernetes object name, not a credential
+    keys:
+      - dhanam_tezca_signing_secret
+
 # Shared groups: one server-generated value that several targets must hold
 # identically. `enclii secrets intake group <id>` mints it once (crypto/rand,
 # hex-encoded, never returned) and writes it to every member with a
