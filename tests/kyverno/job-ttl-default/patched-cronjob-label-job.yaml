@@ -1,0 +1,21 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cronjob-label-job
+  namespace: tenant-a
+  labels:
+    app.kubernetes.io/instance: tenant-a-services
+  ownerReferences:
+    - apiVersion: batch/v1
+      kind: CronJob
+      name: nightly
+      uid: 00000000-0000-4000-8000-000000000001
+      controller: true
+spec:
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: main
+          image: busybox
