@@ -166,3 +166,41 @@ func TestNewServer_MountsResourceUsageUnderAPIV1(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the production middleware chain. resourceRouter mounts the
+// handlers in isolation and cannot detect a route added outside the guard.
+func TestNewServer_ProtectsDailyResourceUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name, configuredKey, header, value string
+		want                               int
+	}{
+		{"missing", testServiceKey, "", "", http.StatusUnauthorized},
+		{"wrong", testServiceKey, "X-API-Key", "wrong", http.StatusUnauthorized},
+		{"wrong bearer", testServiceKey, "Authorization", "Bearer wrong", http.StatusUnauthorized},
+		{"bare key", testServiceKey, "Authorization", testServiceKey, http.StatusUnauthorized},
+		{"unsupported scheme", testServiceKey, "Authorization", "Basic " + testServiceKey, http.StatusUnauthorized},
+		{"unconfigured", "", "X-API-Key", testServiceKey, http.StatusServiceUnavailable},
+		{"api key", testServiceKey, "X-API-Key", testServiceKey, http.StatusOK},
+		{"bearer", testServiceKey, "Authorization", "Bearer " + testServiceKey, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &fakeResourceReader{}
+			log := zap.NewNop()
+			server := NewServer(NewHandlers(nil, nil, log), nil, &ServerConfig{InternalAPIKey: tc.configuredKey},
+				log, NewResourceUsageHandlers(reader, time.UTC, log))
+			for _, path := range []string{"/api/v1/resource-usage/daily", "/api/v1/resource-usage/nodes/daily"} {
+				reader.filter = resourceusage.Filter{}
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				if tc.header != "" {
+					req.Header.Set(tc.header, tc.value)
+				}
+				if got := serve(server.Router(), req); got != tc.want {
+					t.Errorf("%s returned %d, want %d", path, got, tc.want)
+				}
+				if tc.want != http.StatusOK && reader.filter.From != "" {
+					t.Errorf("%s queried the ledger on a denied request", path)
+				}
+			}
+		})
+	}
+}
