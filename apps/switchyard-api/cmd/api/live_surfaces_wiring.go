@@ -42,7 +42,7 @@ func wireLiveSurfaces(cfg *config.Config, repos *db.Repositories, database *sql.
 		// filter to SQL — this is just the safety net for the others.
 		auditAgg := audit.NewAggregator(logrus.StandardLogger(), auditSources...).
 			WithTeamResolver(repos.Projects)
-		auditH := audit.NewHandler(auditAgg, audit.NewGinAuthz(), logrus.StandardLogger())
+		auditH := audit.NewHandler(auditAgg, audit.NewGinAuthz(apiHandler.CallerIsPlatformAdmin), logrus.StandardLogger())
 		auditH.SetActingReader(audit.GinActingTeamReader{})
 		apiHandler.SetAuditHandler(auditH)
 		logrus.Infof("✓ Consolidated audit surface wired at /v1/audit (sources=%d)", len(auditSources))

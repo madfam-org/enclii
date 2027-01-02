@@ -151,9 +151,11 @@ func (j *JWTManager) handleAPITokenAuth(c *gin.Context, tokenString string, isAd
 	c.Set("api_token_name", apiToken.Name)
 	c.Set("user_role", string(userRole))
 
-	// Update last used timestamp (async, don't block the request)
+	// Update last used timestamp (async, don't block the request). The address
+	// is read here: gin reuses c for another request once this one ends.
+	clientIP := c.ClientIP()
 	go func() {
-		if err := j.apiTokenValidator.UpdateLastUsed(context.Background(), apiToken.ID, c.ClientIP()); err != nil {
+		if err := j.apiTokenValidator.UpdateLastUsed(context.Background(), apiToken.ID, clientIP); err != nil {
 			logrus.WithFields(logrus.Fields{
 				"token_id": apiToken.ID,
 				"error":    err.Error(),

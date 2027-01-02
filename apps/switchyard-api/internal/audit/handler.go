@@ -21,6 +21,8 @@ import (
 //
 // RBAC model (see P1.5 decision in the task prompt):
 //   - Admin callers: can query any actor (or leave “?actor=“ unset).
+//     "Admin" here is the ADR-003 platform rank, because the view covers
+//     every team. Administering one team does not grant it.
 //   - Non-admin callers: server-side forces “actor = request.user.sub“
 //     regardless of what was passed. They can still read their own
 //     audit trail — useful for SOC 2 "subject access" evidence.
@@ -38,8 +40,8 @@ type Handler struct {
 
 	// authz provides the shim to decide "is this caller an admin?".
 	// It's injected so tests can stub it without dragging in the whole
-	// auth package. In production we wire it to a function that reads
-	// c.Get("role") and compares to types.RoleAdmin.
+	// auth package. In production it is NewGinAuthz over the API's
+	// platform-rank resolver.
 	authz AuthzChecker
 
 	// actingReader, when non-nil, scopes admin queries to the tenant the
